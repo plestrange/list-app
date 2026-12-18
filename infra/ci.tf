@@ -62,6 +62,7 @@ resource "google_project_iam_member" "deployer" {
     "roles/firebaserules.admin",               # deploy firestore.rules
     "roles/datastore.indexAdmin",              # deploy firestore.indexes.json
     "roles/serviceusage.serviceUsageConsumer", # the Firebase CLI checks the project's APIs
+    "roles/firebase.viewer",                   # and looks the Firebase project up first
   ])
   project = var.project_id
   role    = each.value
