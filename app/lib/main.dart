@@ -1,29 +1,33 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
-import 'home_screen.dart';
+import 'auth/auth_service.dart';
+import 'auth/firebase_auth_service.dart';
+import 'router.dart';
 import 'theme.dart';
 
-void main() {
-  runApp(const ProviderScope(child: ListsApp()));
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final auth = await FirebaseAuthService.start();
+  runApp(
+    ProviderScope(
+      overrides: [authServiceProvider.overrideWithValue(auth)],
+      child: const ListsApp(),
+    ),
+  );
 }
 
-final _router = GoRouter(
-  routes: [GoRoute(path: '/', builder: (context, state) => const HomeScreen())],
-);
-
-class ListsApp extends StatelessWidget {
+class ListsApp extends ConsumerWidget {
   const ListsApp({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return MaterialApp.router(
       title: 'Lists',
       theme: buildLightTheme(),
       darkTheme: buildDarkTheme(),
       themeMode: ThemeMode.system,
-      routerConfig: _router,
+      routerConfig: ref.watch(routerProvider),
     );
   }
 }

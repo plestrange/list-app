@@ -1,11 +1,12 @@
-# Tests the app on every push and pull request that touches it. Later tasks add the release
-# build, its launch check and delivery to the phones on main.
+# Tests the app on every push and pull request that touches it; on main, then builds the
+# release APK once, opens it on an emulator (android-build.yml) and sends that same APK to
+# the phones through Firebase App Distribution (phone).
 name: App
 
 on:
   push:
     branches: [main]
-    paths: [app/**, .github/workflows/app.yml]
+    paths: [app/**, .github/workflows/app.yml, .github/workflows/android-build.yml]
   pull_request:
     paths: [app/**, .github/workflows/app.yml]
   workflow_dispatch:
@@ -35,3 +36,42 @@ jobs:
       - run: dart format --output=none --set-exit-if-changed lib test
       - run: flutter analyze
       - run: flutter test
+
+  # The release build and its launch check (android-build.yml). Only here on main: on pull
+  # requests the Android workflow runs them, and only when Android code or the app's
+  # dependencies change.
+  android:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    uses: ./.github/workflows/android-build.yml
+    permissions:
+      contents: read
+      id-token: write # to sign in to Google Cloud and fetch the signing key
+
+  # Sends the checked APK to Firebase App Distribution; App Tester on each phone offers it.
+  phone:
+    needs: [test, android]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    concurrency: distribute-phone
+    permissions:
+      contents: read
+      id-token: write # to sign in to Google Cloud (Workload Identity Federation)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: app-release
+          path: ${{ runner.temp }}
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ vars.WIF_PROVIDER }}
+          service_account: ${{ vars.DEPLOYER }}
+      - run: npm install --global firebase-tools@15.34.0
+      - run: printf '%s' "$PROD_CONFIG" > prod.json
+        env:
+          PROD_CONFIG: ${{ vars.PROD_CONFIG }}
+      - run: ./tool/distribute_phone.sh "$RUNNER_TEMP/app-release.apk"
+        env:
+          GCP_PROJECT: ${{ vars.GCP_PROJECT }}
+          RELEASE_NOTES: ${{ github.event.head_commit.message }}
