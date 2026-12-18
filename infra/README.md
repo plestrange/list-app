@@ -25,8 +25,14 @@ Expected cost is $0/month: two people's lists fit well inside Firestore's free t
    SHA-1 in `android_sha1_hashes`.
 5. Copy `terraform.tfvars.example` to `terraform.tfvars` and `backend.hcl.example` to
    `backend.hcl`, and fill them in. Neither is committed.
-6. `terraform init -backend-config=backend.hcl`, then `terraform apply`.
-7. `../app/tool/upload_signing_key.sh` puts the key into Secret Manager for CI.
+6. A new project needs three APIs on before Terraform's first plan can read it:
+   `gcloud services enable serviceusage.googleapis.com cloudresourcemanager.googleapis.com billingbudgets.googleapis.com --project PROJECT`
+7. `terraform init -backend-config=backend.hcl`, then `terraform plan -out=change.tfplan` and
+   `terraform apply change.tfplan`.
+8. `../app/tool/upload_signing_key.sh` puts the key into Secret Manager for CI.
+9. In the Firebase console, switch on Google sign-in (below), then
+   `./set_github_variables.sh`: it writes `../app/prod.json` (which needs sign-in on) and gives
+   the GitHub Actions deploys their settings. Rerun it when an output changes.
 
 ## The signing key
 
@@ -56,11 +62,13 @@ terraform apply change.tfplan
 
 ## Done by hand
 
-- **No unrestricted keys**: after the first apply, check Google Cloud console → APIs &
-  Services → Credentials. Only "Lists Android app" should be there; delete any "auto created
-  by Firebase" key.
+- **API keys**: after the first apply, Google Cloud console → APIs & Services → Credentials
+  shows "Lists Android app" (restricted here) and Firebase's "Browser key (auto created by
+  Firebase)". Keep the browser key: the web version (PR 4b) restricts it to the site.
 
 - **Google sign-in**: in the Firebase console, Authentication → Sign-in method → Google →
   Enable. This also creates its OAuth client, which Terraform can't.
-- **App Distribution testers**: in the Firebase console, App Distribution → Testers & Groups →
-  add a group with the alias `phone` and add yourself (your partner joins in stage 5).
+- **App Distribution testers**: the group with the alias `phone`, made from the command line:
+  `firebase appdistribution:group:create "Phone" phone --project PROJECT`, then
+  `firebase appdistribution:testers:add EMAIL --group-alias phone --project PROJECT`
+  (your partner joins in stage 5). Laptop calls need `GOOGLE_CLOUD_QUOTA_PROJECT=PROJECT`.

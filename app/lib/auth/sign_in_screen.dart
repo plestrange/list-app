@@ -1,0 +1,62 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'auth_service.dart';
+
+class SignInScreen extends ConsumerStatefulWidget {
+  const SignInScreen({super.key});
+
+  @override
+  ConsumerState<SignInScreen> createState() => _SignInScreenState();
+}
+
+class _SignInScreenState extends ConsumerState<SignInScreen> {
+  var _busy = false;
+
+  Future<void> _signIn() async {
+    setState(() => _busy = true);
+    final result = await ref.read(authServiceProvider).signIn();
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (result == SignInResult.failed) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            "Couldn't sign in. Check your connection and try again.",
+          ),
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Scaffold(
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('Lists', style: theme.textTheme.displaySmall),
+              const SizedBox(height: 8),
+              Text(
+                'Notes and shopping lists for the two of you.',
+                style: theme.textTheme.bodyLarge?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 32),
+              FilledButton(
+                onPressed: _busy ? null : _signIn,
+                child: const Text('Sign in with Google'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
