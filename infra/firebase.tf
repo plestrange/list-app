@@ -7,7 +7,9 @@ resource "google_firebase_project" "this" {
 }
 
 # Firebase Authentication. The Google sign-in provider itself is switched on
-# once in the Firebase console, which also creates its OAuth client.
+# once in the Firebase console, which also creates its OAuth client. Sign-up stays open:
+# closing it would mean making both Google accounts by hand first. Instead, every Firestore
+# rule requires a members/{uid} document that only the owner can add.
 resource "google_identity_platform_config" "auth" {
   project = var.project_id
 
@@ -30,11 +32,13 @@ resource "google_firebase_android_app" "phone" {
   depends_on      = [google_firebase_project.this]
 }
 
-# The API key built into the app. Anyone with the APK can read it, so it only works from this
-# app signed with our key, and only for what the app uses: signing in (Identity Toolkit, and
-# Secure Token to refresh it), Firestore, and Firebase Installations. The Firestore rules are
-# still what protects the data; this stops the key being used from anywhere else. Giving it
-# to the Android app (api_key_id above) stops Firebase making an unrestricted one.
+# The API key built into the app, limited to what the app uses: signing in (Identity Toolkit,
+# and Secure Token to refresh it), Firestore, and Firebase Installations. The Android
+# restriction only checks the package name and signing SHA-1 a request claims, which anyone
+# can copy from the APK, so this cuts down casual misuse but is NOT access control. Signing in
+# is open to any Google account too. What keeps strangers out is the member allowlist in
+# ../firestore.rules. Giving the key to the Android app (api_key_id above) stops Firebase
+# making an unrestricted one.
 resource "google_apikeys_key" "android" {
   name         = "lists-android"
   display_name = "Lists Android app"
