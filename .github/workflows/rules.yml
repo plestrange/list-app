@@ -11,11 +11,12 @@ on:
     paths: [firestore.rules, firestore.indexes.json, firebase.json, rules-tests/**, .github/workflows/rules.yml]
   workflow_dispatch:
 
-# A newer push to a pull request cancels its run still going. Runs on main share one group and
+# A newer push to a pull request cancels its run still going. Runs on a branch (main, or a
+# manual run elsewhere) share that branch's group and
 # are never cancelled mid-deploy, so they deploy in order: a newer run waiting in the queue
 # replaces an older waiting one, and the newest commit's rules always deploy last.
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('rules-pr-{0}', github.event.pull_request.number) || 'rules-main' }}
+  group: ${{ github.event_name == 'pull_request' && format('rules-pr-{0}', github.event.pull_request.number) || format('rules-{0}', github.ref) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:

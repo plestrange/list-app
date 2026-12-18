@@ -27,3 +27,8 @@ test('a signed-in user cannot read or write anything yet', async () => {
   await assertFails(getDoc(doc(db, 'users/alice')));
   await assertFails(setDoc(doc(db, 'users/alice'), { a: 1 }));
 });
+
+test('no one can add themselves to the member allowlist', async () => {
+  const db = env.authenticatedContext('stranger').firestore();
+  await assertFails(setDoc(doc(db, 'members/stranger'), { name: 'Stranger' }));
+});
