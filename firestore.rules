@@ -1,0 +1,18 @@
+rules_version = '2';
+
+// Security rules: the app's only server-side code. Nothing is readable or writable
+// yet; stage 2 opens each collection to its owner, stage 5 to the people it's shared
+// with. Every change needs tests in rules-tests/.
+//
+// Signing in is open to any Google account (Firebase can't stop that for Google
+// sign-in without pre-made accounts), and the app's API key is readable from the APK,
+// so neither keeps strangers out. Every rule that allows anything must also require
+// isMember(): the signed-in account has a document in members/, which only the owner
+// can add, from the Firebase console. No rule may let anyone write to members/.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
