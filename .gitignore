@@ -1,0 +1,43 @@
+.DS_Store
+
+# Secrets and local settings
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+
+# Editors
+.vscode/
+.idea/
+
+# Flutter / Android
+.dart_tool/
+build/
+app/prod.json
+app/android/key.properties
+*.jks
+*.keystore
+
+# Node (rules tests)
+node_modules/
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+backend.hcl
+!backend.hcl.example
+*.tfplan
+
+# Firebase emulator logs
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+
+# Plan-execution scratch
+.superpowers/
+
+# Scratch files, e.g. screen renders
+/tmp/

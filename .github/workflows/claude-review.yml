@@ -1,0 +1,108 @@
+# Claude (Opus 5.5) reviews a pull request when it opens (or is reopened, or leaves draft),
+# and again whenever someone with write access comments "/review" on it; later pushes alone
+# don't trigger a review. It leaves inline comments on specific lines and one summary
+# comment, all marked with its name. Signs in with CLAUDE_CODE_OAUTH_TOKEN (from
+# `claude setup-token`), so reviews count against the plan.
+#
+# Opus only, as in Dead Bug (where Sonnet added nothing Opus didn't find). To add a second
+# model, add it to the matrix below (and say in the prompt that another model reviews too).
+#
+# A "/review" comment runs this file as it is on main, so changes to it take effect once
+# merged; a PR that changes it is skipped by the action until then.
+#
+# Pull requests from forks are never reviewed: they aren't started on open (no secrets), and
+# the action skips them on "/review" too (allow_fork_prs is off), so a fork's code never runs
+# here.
+#
+# Dependabot's pull requests aren't reviewed either: they get no secrets, and the action
+# refuses runs started by a bot. They only change lockfiles; the tests check them.
+name: Claude review
+
+on:
+  pull_request:
+    types: [opened, ready_for_review, reopened]
+  issue_comment:
+    types: [created]
+
+jobs:
+  review:
+    if: |
+      (github.event_name == 'pull_request' && github.event.pull_request.draft == false &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.user.login != 'dependabot[bot]') ||
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
+       startsWith(github.event.comment.body, '/review') &&
+       contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association))
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - model: claude-opus-5-5
+            name: Opus 5.5
+    env:
+      PR: ${{ github.event.pull_request.number || github.event.issue.number }}
+    concurrency:
+      group: claude-review-${{ github.event.pull_request.number || github.event.issue.number }}-${{ matrix.model }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+      id-token: write
+    steps:
+      # A thumbs-up on the "/review" comment, so it's clear the review started.
+      - if: github.event_name == 'issue_comment' && matrix.model == 'claude-opus-5-5'
+        run: >-
+          gh api --silent -X POST
+          repos/${{ github.repository }}/issues/comments/${{ github.event.comment.id }}/reactions
+          -f content=+1
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      # The PR's latest commit, whichever event started the review.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/pull/${{ env.PR }}/head
+          fetch-depth: 1
+
+      - uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt: |
+            REPO: ${{ github.repository }}
+            PR NUMBER: ${{ env.PR }}
+            YOUR NAME: ${{ matrix.name }}
+
+            Review this pull request as it stands now. If this is a repeat review, the PR
+            already has earlier review comments: don't repeat a point that has been fixed or
+            that is already made, and say in the summary which earlier points still apply.
+
+            This is a two-person household list and notes app: a Flutter app for Android
+            (app/, Riverpod and go_router) that talks straight to Firebase (Google sign-in and
+            Cloud Firestore with offline persistence). There is no custom backend: the
+            Firestore security rules (firestore.rules, tested in rules-tests/) are the only
+            server-side code, and they are what keeps one person's private notes from the
+            other. Merging to main deploys the rules and sends a release build to both phones,
+            where there is real data, so look hardest at:
+
+            - Bugs: wrong results, crashes, edge cases (empty lists, nulls, very long text,
+              duplicate names, items with no aisle or no store).
+            - Security rules: anything that lets a user read or write a card, list, folder or
+              household that isn't theirs or shared with them; rule changes without tests.
+            - Sync and offline: edits made offline must survive and merge when signal returns;
+              two people editing the same list must not overwrite each other's changes; the
+              other phone may run an older build.
+            - Data shape changes that existing Firestore documents or older app builds can't
+              handle.
+            - Missing tests for the behaviour that changed.
+
+            Skip style nits that the linters (flutter analyze, actionlint) already catch, and don't
+            praise. Put each problem as an inline comment on the line it is about, starting
+            with "**${{ matrix.name }}:**", saying what goes wrong and when. Then leave one
+            short summary comment with `gh pr comment`, headed "### Review by
+            ${{ matrix.name }}": the most serious problems first, or say plainly that you
+            found nothing worth fixing.
+          claude_args: |
+            --model ${{ matrix.model }}
+            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*)"
