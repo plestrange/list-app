@@ -5,8 +5,8 @@ Terraform for everything the app runs on, in its own GCP project (separate from 
 - **Firestore** `(default)` database in `us-west1`, with delete protection (`firestore.tf`) and
   nightly backups kept 7 days (`backups.tf`). Its security rules live in `../firestore.rules`
   and are deployed by GitHub Actions, not Terraform.
-- **Firebase**: the project, Authentication (Identity Platform) and the Android app
-  (`firebase.tf`).
+- **Firebase**: the project, Authentication (Identity Platform) and the Android app, with
+  its API key restricted to the signed app and the services it uses (`firebase.tf`).
 - **Phone builds**: App Distribution and the signing-key secrets (`phone.tf`).
 - **Deploys from GitHub Actions**: the `lists-deployer` service account, which this
   repository's `main` branch signs in as through Workload Identity Federation (`ci.tf`).
@@ -55,6 +55,10 @@ terraform apply change.tfplan
 ```
 
 ## Done by hand
+
+- **No unrestricted keys**: after the first apply, check Google Cloud console → APIs &
+  Services → Credentials. Only "Lists Android app" should be there; delete any "auto created
+  by Firebase" key.
 
 - **Google sign-in**: in the Firebase console, Authentication → Sign-in method → Google →
   Enable. This also creates its OAuth client, which Terraform can't.

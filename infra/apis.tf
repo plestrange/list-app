@@ -2,6 +2,7 @@
 # turning APIs off can break things outside Terraform's view.
 locals {
   services = [
+    "apikeys.googleapis.com",
     "billingbudgets.googleapis.com",
     "cloudresourcemanager.googleapis.com",
     "firebase.googleapis.com",
