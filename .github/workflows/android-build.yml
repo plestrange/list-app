@@ -29,6 +29,9 @@ jobs:
       id-token: write # to sign in to Google Cloud (Workload Identity Federation)
     env:
       RELEASE: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+      # Pull request builds are never distributed, so the debug key is fine there; on main the
+      # build fails if the upload key is missing (app/android/app/build.gradle.kts).
+      LISTS_DEBUG_SIGNED: ${{ (github.ref == 'refs/heads/main' && github.event_name != 'pull_request') && '0' || '1' }}
     steps:
       # The release build filled the runner's disk (12 MB left on 2026-12-13), so the Gradle
       # cache couldn't be saved and every main build started from nothing. Remove preinstalled

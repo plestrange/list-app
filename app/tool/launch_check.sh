@@ -23,8 +23,17 @@ for _ in $(seq 1 30); do
 done
 sleep 10 # then stay up a while, to catch a crash just after the first frame
 
+if [ "$(adb get-state 2>/dev/null)" != device ]; then
+  echo "adb lost the emulator (device offline), so nothing was checked: rerun the job." >&2
+  exit 1
+fi
 crashes=$(adb logcat -d -b crash)
-dart_errors=$(adb logcat -d | grep -E 'E/flutter|Unhandled Exception' || true)
+# Errors Flutter logged (brief format puts the level first, e.g. "E/flutter"), and any
+# unhandled Dart exception, whichever tag it came under.
+dart_errors=$(
+  adb logcat -d -v brief -s flutter:E | grep -v '^--------- ' || true
+  adb logcat -d | grep 'Unhandled Exception' || true
+)
 if [ -n "$crashes" ] || [ -n "$dart_errors" ] || [ -z "$drawn" ] ||
   [ -z "$(adb shell pidof "$app")" ]; then
   echo "The app crashed, hit an error, or never drew its first screen:" >&2
