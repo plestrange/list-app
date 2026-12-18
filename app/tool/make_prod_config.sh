@@ -11,7 +11,11 @@ android_app=$(terraform -chdir="$infra" output -raw firebase_android_app_id)
 
 android=$(firebase apps:sdkconfig ANDROID "$android_app" --project "$project" 2>/dev/null)
 
-python3 - "$android" > prod.json <<'PY'
+# Written to a temporary file and moved into place only if it all worked, so a failure
+# (e.g. Google sign-in not on yet, so no web client) never leaves an empty prod.json behind.
+tmp=$(mktemp prod.json.XXXXXX)
+trap 'rm -f "$tmp"' EXIT
+python3 - "$android" > "$tmp" <<'PY'
 import json, sys
 
 android = json.loads(sys.argv[1])
@@ -32,4 +36,5 @@ json.dump(
     indent=2,
 )
 PY
+mv "$tmp" prod.json
 echo "Wrote prod.json"

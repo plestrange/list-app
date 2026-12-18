@@ -15,7 +15,15 @@ Future<void> main() async {
       child: const ListsApp(),
     ),
   );
+  // tool/launch_check.sh waits for this line: it proves startup got as far as drawing a
+  // screen, which a live process alone doesn't (a throw above leaves the splash up).
+  WidgetsBinding.instance.addPostFrameCallback(
+    (_) => debugPrint(firstFrameMarker),
+  );
 }
+
+/// Logged once the first frame is drawn; see tool/launch_check.sh.
+const firstFrameMarker = 'Lists: first frame drawn';
 
 class ListsApp extends ConsumerWidget {
   const ListsApp({super.key});

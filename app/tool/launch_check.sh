@@ -11,12 +11,26 @@ app=com.plestrange.lists
 adb install -r "$apk"
 adb logcat -c
 adb shell am start -W -n "$app/.MainActivity"
-sleep 20
+
+# The app logs this once it has drawn its first screen (lib/main.dart). A live process
+# isn't enough: if startup throws in Dart (Firebase or sign-in failing after R8, a bad
+# prod.json), the process stays up on the splash screen and nothing reaches the crash log.
+marker='Lists: first frame drawn'
+drawn=
+for _ in $(seq 1 30); do
+  if grep -q "$marker" <<<"$(adb logcat -d -s flutter)"; then drawn=1; break; fi
+  sleep 1
+done
+sleep 10 # then stay up a while, to catch a crash just after the first frame
 
 crashes=$(adb logcat -d -b crash)
-if [ -n "$crashes" ] || [ -z "$(adb shell pidof "$app")" ]; then
-  echo "The app crashed or isn't running:" >&2
+dart_errors=$(adb logcat -d | grep -E 'E/flutter|Unhandled Exception' || true)
+if [ -n "$crashes" ] || [ -n "$dart_errors" ] || [ -z "$drawn" ] ||
+  [ -z "$(adb shell pidof "$app")" ]; then
+  echo "The app crashed, hit an error, or never drew its first screen:" >&2
   echo "$crashes" >&2
+  echo "$dart_errors" >&2
+  [ -n "$drawn" ] || echo "No '$marker' in the log." >&2
   exit 1
 fi
-echo "Opened and still running after 20 s."
+echo "Drew its first screen and still running 10 s later."

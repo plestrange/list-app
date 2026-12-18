@@ -12,10 +12,12 @@ on:
       - app/pubspec.yaml
       - app/pubspec.lock
       - app/tool/launch_check.sh
-      # The app's entry point, which starts Firebase and sign-in. Add any Dart that Android
+      # The app's entry point and the code it runs to start Firebase and sign-in. Add any Dart that Android
       # starts by name (@pragma('vm:entry-point')) here too: breaking it only shows in a
       # release build.
       - app/lib/main.dart
+      - app/lib/auth/firebase_auth_service.dart
+      - app/lib/config.dart
       - .github/workflows/android-build.yml
       - .github/workflows/android-pr.yml
 
