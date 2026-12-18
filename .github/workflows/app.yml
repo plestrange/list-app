@@ -1,0 +1,37 @@
+# Tests the app on every push and pull request that touches it. Later tasks add the release
+# build, its launch check and delivery to the phones on main.
+name: App
+
+on:
+  push:
+    branches: [main]
+    paths: [app/**, .github/workflows/app.yml]
+  pull_request:
+    paths: [app/**, .github/workflows/app.yml]
+  workflow_dispatch:
+
+# A newer push to a pull request cancels its run still going; runs on main always finish.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('app-pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: app
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: 3.47.7
+          cache: true
+      - run: flutter pub get
+      - run: dart format --output=none --set-exit-if-changed lib test
+      - run: flutter analyze
+      - run: flutter test
