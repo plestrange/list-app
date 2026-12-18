@@ -10,7 +10,7 @@
 
 **Spec:** [docs/superpowers/specs/2026-12-18-list-app-design.md](../specs/2026-12-18-list-app-design.md) · **Roadmap:** [2026-12-18-list-app-roadmap.md](2026-12-18-list-app-roadmap.md)
 
-**Reference implementation:** Deadbug at `/Users/patricklestrange/Documents/deadbug`. Where a step says "port from Deadbug", copy the named file, then strip what's specific to Deadbug (API, Neon, web hosting, Health Connect, workout colours) and rename identifiers.
+**Reference implementation:** Deadbug, checked out next to this repo at `../deadbug` (github.com/plestrange/deadbug). Where a step says "port from Deadbug", copy the named file, then strip what's specific to Deadbug (API, Neon, web hosting, Health Connect, workout colours) and rename identifiers.
 
 ## Global Constraints
 

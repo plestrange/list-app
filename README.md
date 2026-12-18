@@ -15,3 +15,15 @@ and shared between the two phones, with offline use and sync through Cloud Fires
 | `infra/` | Terraform for the GCP / Firebase project |
 | `rules-tests/` | Tests for the Firestore security rules (`firestore.rules`), run against the emulator |
 | `docs/` | [Design](docs/superpowers/specs/2026-12-18-list-app-design.md), [roadmap](docs/superpowers/plans/2026-12-18-list-app-roadmap.md) and stage plans |
+
+## About
+
+It's a personal project, built around one household's needs. You're welcome to read it, run
+it or borrow from it. Issues are welcome; pull requests may not be merged, since the app
+follows two people's needs.
+
+To report a vulnerability, see [SECURITY.md](SECURITY.md).
+
+## License
+
+[MIT](LICENSE)
