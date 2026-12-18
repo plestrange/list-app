@@ -14,8 +14,10 @@ Plan: [2026-12-18-stage-1-foundations.md](2026-12-18-stage-1-foundations.md)
 2. **Infrastructure:** Terraform for the new Firebase/GCP project: Firestore, Google sign-in, Android app, budget alert, App Distribution, signing-key secrets, GitHub deploy identity, nightly Firestore backups. You run `terraform apply`.
 3. **Firestore rules gate:** deny-all rules, emulator tests in CI, rules deployed from main only after the tests pass.
 4. **Sign-in + phone delivery:** Google sign-in, release build, emulator launch check, App Distribution on push to main. **Milestone: installed on your phone.**
+4b. **Web foundations** (added 2026-12-18): the Firebase web app and Hosting in Terraform, the browser key restricted to the site and the Firebase services, popup sign-in on the web, a web build and deploy on main, web tests in CI. **Milestone: the same signed-in app in your browser.**
 
 ## Stage 2: Notes for one person
+**Before planning this stage:** talk through the database design together (the owner asked for this on 2026-12-18). From here on, every feature PR is built and checked on both the phone and the web.
 5. **Data layer:** Firestore repositories for folders, items, sections and entries (owner only), device-made IDs, `updatedAt`/`deletedAt`, offline persistence; rules + rule tests for owner-only access.
 6. **Folders + home screen:** create, rename, drag to reorder, sort mode per folder, delete a folder (contents go to Unfiled).
 7. **Cards:** title + text and checklist sections; add, reorder, remove sections; checked entries drop to the bottom of their section.
