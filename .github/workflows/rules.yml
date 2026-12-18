@@ -1,0 +1,63 @@
+# Tests the Firestore security rules against the emulator on every push and pull request
+# that touches them; on main, deploys them (and the indexes) only after the tests pass. The
+# rules are the app's only server-side code: they keep each person's private notes private.
+name: Rules
+
+on:
+  push:
+    branches: [main]
+    paths: [firestore.rules, firestore.indexes.json, firebase.json, rules-tests/**, .github/workflows/rules.yml]
+  pull_request:
+    paths: [firestore.rules, firestore.indexes.json, firebase.json, rules-tests/**, .github/workflows/rules.yml]
+  workflow_dispatch:
+
+# A newer push to a pull request cancels its run still going; runs on main always finish.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('rules-pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: rules-tests
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: rules-tests/package-lock.json
+      - run: npm ci
+      # The emulator needs Java, which the runner image has.
+      - run: npx firebase emulators:exec --only firestore --project demo-lists "npm test"
+
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    concurrency: deploy-rules
+    permissions:
+      contents: read
+      id-token: write # to sign in to Google Cloud (Workload Identity Federation)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: rules-tests/package-lock.json
+      - run: npm ci
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ vars.WIF_PROVIDER }}
+          service_account: ${{ vars.DEPLOYER }}
+      - working-directory: .
+        run: rules-tests/node_modules/.bin/firebase deploy --only firestore --project "$GCP_PROJECT" --non-interactive
+        env:
+          GCP_PROJECT: ${{ vars.GCP_PROJECT }}
