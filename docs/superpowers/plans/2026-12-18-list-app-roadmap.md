@@ -16,7 +16,7 @@ Plan: [2026-12-18-stage-1-foundations.md](2026-12-18-stage-1-foundations.md)
 4. **Sign-in + phone delivery:** Google sign-in, release build, emulator launch check, App Distribution on push to main. **Milestone: installed on your phone.**
 
 ## Stage 2: Notes for one person
-5. **Data layer:** Firestore repositories for folders, items, sections and entries (owner only), device-made IDs, `updatedAt`/`deletedAt`, offline persistence; rules + rule tests for owner-only access.
+5. **Data layer:** Firestore repositories for folders, items, sections and entries (owner only), device-made IDs, `updatedAt`/`deletedAt`, offline persistence; rules + rule tests for owner-only access, **every rule also requiring `members/{uid}`** (a signed-in stranger is refused; no one can write to `members/`), and a "This account isn't set up for Lists" screen for a signed-in account that isn't a member. Before this PR merges, the owner adds their own member document by hand (below).
 6. **Folders + home screen:** create, rename, drag to reorder, sort mode per folder, delete a folder (contents go to Unfiled).
 7. **Cards:** title + text and checklist sections; add, reorder, remove sections; checked entries drop to the bottom of their section.
 8. **Trash, undo, search, sync mark:** undo snackbar, 30-day Trash, search across titles and text, "not synced yet" mark.
@@ -33,10 +33,14 @@ Plan: [2026-12-18-stage-1-foundations.md](2026-12-18-stage-1-foundations.md)
 **Milestone: your grocery and hardware lists live here.**
 
 ## Stage 5: Sharing
-13. **Household:** invite your partner by Google email, they join on first sign-in; household data moves under rules for members; rule tests.
+13. **Household:** your partner signs in once, you add them to `members/` (above) and invite them by Google email, and they join; household data moves under rules for members; rule tests.
 14. **Share and unshare:** share a card or list with your partner, per-person folder placement, unsharing removes it from their phone; rule tests; partner added to the App Distribution group.
 15. **Two-phone check and fixes:** the manual two-phone test from the spec (both edit Grocery, one offline, reconnect, nothing lost) plus whatever it finds.
 **Milestone: you both switch over from AnyList and Keep.**
+
+## Adding a member (by hand, in the Firebase console)
+
+Sign in on the phone once, then: Firebase console → Authentication → Users, copy the account's User UID → Firestore → Start collection `members` (first time) → Add document with that UID as the document ID and one field `name` (string). The owner does this for themselves before PR 5 merges and for the partner in stage 5. Removing the document removes access.
 
 ## Second round (planned after switching over)
 Store search links (Home Depot, Lowe's) → recipes (scaling, keep screen on, add to list) → Send to shopping list from a card.
