@@ -4,7 +4,7 @@ Date: 2026-12-18 · Status: draft for review
 
 ## Intent
 
-One Android app that replaces both Google Keep and AnyList for two people who share a household. The owner wants to control the app and change it as their needs change. Specifically:
+One app, on Android and the web, that replaces both Google Keep and AnyList for two people who share a household. The owner wants to control the app and change it as their needs change. Specifically:
 
 - **From Keep:** quick notes and checklists. Keep's weak points: cards can't be sorted or grouped, a card's type can't change after it's created, and the owner doesn't like how it looks.
 - **From AnyList:** the shopping list, with aisles, store tags and remembered items, and later recipes. AnyList's weak points: the owner dislikes its look, and sharing with a second person needs a paid plan.
@@ -17,6 +17,7 @@ Success: both phones use this app for the weekly grocery list, the owner's notes
 - **The owner and their partner**, both on Android, both signed in with Google.
 - Both edit the shared grocery list during the week, sometimes at the same time, and sometimes in a store with poor signal.
 - Each person has private cards and lists that the other never sees unless they're shared.
+- **On the web (added 2026-12-18):** mostly the owner on a laptop, the partner now and then. Used to edit a shopping list or a note, and (once recipes exist) to type recipes in.
 
 ## Goals (first version)
 
@@ -33,6 +34,7 @@ Success: both phones use this app for the weekly grocery list, the owner's notes
 4. **Sharing** of an individual card or shopping list with the partner. Edits appear on the other phone within seconds when online, and edits made offline merge when signal returns.
 5. **Keep import:** a one-off import of the owner's Google Takeout export of Keep into a folder named **Imported**.
 6. **Dead Bug's look** (see below).
+7. **A web version** (added 2026-12-18) with the same features as the phone, from the same Flutter code, hosted on Firebase Hosting. Sign-in is a Google popup; the same members allowlist applies. Every feature from stage 2 on is built and checked on both. It caches what's been opened and syncs when back online, but it isn't held to the phone's "works in a store with no signal" standard. Layout: a centred column like Dead Bug's web build; a wider desktop layout can come later if it feels cramped.
 
 ## Second round (not in the first version)
 
@@ -44,7 +46,7 @@ In the order the owner is likely to want them:
 
 ## Non-goals
 
-- iPhone, or a laptop or web version. Flutter web could come later; nothing here should rule it out, but nothing is built for it.
+- iPhone, and a laptop app (macOS/Windows). The browser covers the laptop.
 - Quantities as a field, reminders, images, drawings and voice notes on cards, and colours on cards.
 - Real-time editing of the same text section by two people at once with characters merging. If both edit the same text section, the last save wins (see Sync).
 - Meal planning.
@@ -67,10 +69,11 @@ In the order the owner is likely to want them:
 
 ## How it is built (decided)
 
-- **App:** Flutter (Dart), Android only. Riverpod and go_router, as in Dead Bug.
+- **App:** Flutter (Dart) for Android and the web. Riverpod and go_router, as in Dead Bug.
 - **Data and sync:** Cloud Firestore with its offline persistence on. No custom API.
 - **Sign-in:** Firebase Authentication with Google sign-in.
 - **Infrastructure:** a new, separate Firebase/GCP project managed with Terraform, with a $5/month budget alert, following Dead Bug's `infra/`. *Builder's call: separate from Dead Bug's project so the two apps can't affect each other.*
+- **Web hosting:** Firebase Hosting on the default site (`lists-k7m2qp.web.app`), deployed by CI from main after the tests pass, as Dead Bug's web build is. Its API key (Firebase's browser key) is restricted to that site's address and the same Firebase services as the Android key.
 - **Installing on phones:** Firebase App Distribution through CI on push to main, as Dead Bug does (`.github/workflows/app.yml`, `infra/phone.tf`). Both the owner and the partner are in the tester group.
 - **Look:** port Dead Bug's `app/lib/theme.dart`: warm off-white ground `#F5F4EF`, white cards with soft corners, one green accent `#2E7D6B`, ink `#1C1E1D`, muted `#5E625F`, line `#E3E1DA`, soft accent `#E1EFEB`, Manrope throughout, and the matching dark theme. Leave out Dead Bug's workout-only colours (phase colours, resistance lines).
 
