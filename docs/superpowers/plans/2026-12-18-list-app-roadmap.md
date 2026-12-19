@@ -17,11 +17,11 @@ Plan: [2026-12-18-stage-1-foundations.md](2026-12-18-stage-1-foundations.md)
 4b. **Web foundations** (added 2026-12-18): the Firebase web app and Hosting in Terraform, the browser key restricted to the site and the Firebase services, popup sign-in on the web, a web build and deploy on main, web tests in CI. **Milestone: the same signed-in app in your browser.**
 
 ## Stage 2: Notes for one person
-**Before planning this stage:** talk through the database design together (the owner asked for this on 2026-12-18). From here on, every feature PR is built and checked on both the phone and the web.
-5. **Data layer:** Firestore repositories for folders, items, sections and entries (owner only), device-made IDs, `updatedAt`/`deletedAt`, offline persistence (on the web it's off by default, so turn it on explicitly); rules + rule tests for owner-only access, **every rule also requiring `members/{uid}`** (a signed-in stranger is refused; no one can write to `members/`), and a "This account isn't set up for Lists" screen for a signed-in account that isn't a member. Before this PR merges, the owner adds their own member document by hand (below).
-6. **Folders + home screen:** create, rename, drag to reorder, sort mode per folder, delete a folder (contents go to Unfiled).
-7. **Cards:** title + text and checklist sections; add, reorder, remove sections; checked entries drop to the bottom of their section.
-8. **Trash, undo, search, sync mark:** undo snackbar, 30-day Trash, search across titles and text, "not synced yet" mark.
+The database design was talked through on 2026-12-18 and 2026-12-19; the result is [docs/data-model.md](../../data-model.md). From here on, every feature PR is built and checked on both the phone and the web.
+5. **Data layer:** Firestore repositories for folders and pages, with notes' `body`, `saveId` and `baseSaveId` (owner only), device-made IDs, `createdAt`/`updatedAt`, fractional positions, offline persistence (on the web it's off by default, so turn it on explicitly); rules + rule tests for owner-only access, **every rule also requiring `members/{uid}`** (a signed-in stranger is refused; no one can write to `members/`), pages created with `folderPos: {}`, `newFor: []`, `sharedWith: []`, and a "This account isn't set up for Lists" screen for a signed-in account that isn't a member. Before this PR merges, the owner adds their own member document by hand (below).
+6. **Folders + home screen:** create, rename, drag to reorder, sort mode per folder and for Unfiled (`users.views`), delete a folder (its pages go to Unfiled).
+7. **Notes:** title + Markdown body; formatted view with raw-text editing, ticking checkboxes in the formatted view; saves guarded by `saveId`/`baseSaveId`, with the conflicted-copy path and unsaved text kept until a save is confirmed (rules tests for the save check, including two queued saves and `lastSaveBy`; the editor's `baseSaveId` stays put while the partner's save arrives).
+8. **Trash, undo, search, sync mark:** undo snackbar, 30-day Trash for pages (`deletedAt` on the page; the app empties pages trashed 30+ days ago when it starts), search across titles and note text, "not synced yet" mark.
 **Milestone: your notes live here.**
 
 ## Stage 3: Keep import
@@ -30,19 +30,19 @@ Plan: [2026-12-18-stage-1-foundations.md](2026-12-18-stage-1-foundations.md)
 
 ## Stage 4: Shopping lists
 10. **Aisle rules engine:** `aisle_rules.json` starter set and the matcher (case, plurals, word matching, longest match wins), pure Dart with unit tests. No UI.
-11. **Shopping list basics:** household aisles, items grouped by aisle, add box with remembered-item suggestions (remembered → rule → Other), item notes, "Checked (n)" group, Clear checked, default aisle order.
-12. **Stores:** household stores, store tags on items, store filter (tagged + untagged), per-store aisle order (copied from default), aisle and store management, "items in Other" view.
+11. **Shopping list basics:** the list's own aisles (grocery starter set or none), items grouped by aisle, add box with suggestions (the list's remembered items, then the catalog; aisle from remembered → rule → Other), the remembered-item key, item notes, `addedBy`/`checkedBy`, "Checked (n)" group, Clear checked, default aisle order.
+12. **Stores:** the household (created on sign-in from your `members` document's `householdId`; add that field first), household stores, store tags on items (remembered too), store filter (tagged + untagged, deleted stores ignored), per-store aisle order on the list (copied from default), aisle and store management, "items in Other" view.
 **Milestone: your grocery and hardware lists live here.**
 
 ## Stage 5: Sharing
-13. **Household:** your partner signs in once, you add them to `members/` (above) and invite them by Google email, and they join; household data moves under rules for members; rule tests.
-14. **Share and unshare:** share a card or list with your partner, per-person folder placement, unsharing removes it from their phone; rule tests; partner added to the App Distribution group.
+13. **Household:** your partner signs in once, you add their `members` document (above) with the same `householdId`, and signing in joins them to the household; household rules for two members; rule tests.
+14. **Share and unshare:** share any page with your partner, per-person folder placement (each person edits only their own `folderPos` entry), the "new" badge (`newFor`), a shared page in the owner's Trash shown read-only with an "In <owner>'s Trash" banner, unsharing removes it from their phone; rule tests; partner added to the App Distribution group.
 15. **Two-phone check and fixes:** the manual two-phone test from the spec (both edit Grocery, one offline, reconnect, nothing lost) plus whatever it finds.
 **Milestone: you both switch over from AnyList and Keep.**
 
 ## Adding a member (by hand, in the Firebase console)
 
-Sign in on the phone once, then: Firebase console → Authentication → Users, copy the account's User UID → Firestore → Start collection `members` (first time) → Add document with that UID as the document ID and one field `name` (string). The owner does this for themselves before PR 5 merges and for the partner in stage 5. Removing the document removes access.
+Sign in on the phone once, then: Firebase console → Authentication → Users, copy the account's User UID → Firestore → Start collection `members` (first time) → Add document with that UID as the document ID and two string fields: `name`, and `householdId` (the same value for both of you, e.g. `home`; it can be added to an existing document later). The owner does this for themselves before PR 5 merges and for the partner in stage 5. Removing the document removes access.
 
 ## Second round (planned after switching over)
-Store search links (Home Depot, Lowe's) → recipes (scaling, keep screen on, add to list) → Send to shopping list from a card.
+Store search links (Home Depot, Lowe's) → recipes (import, tags and the Recipes view, scaling, keep screen on, add to list) → Send to shopping list from a note's checkbox line.

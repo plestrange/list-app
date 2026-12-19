@@ -1,6 +1,6 @@
 # List app: design
 
-Date: 2026-12-18 · Status: draft for review
+Date: 2026-12-18 · Status: approved. Updated 2026-12-19 after the data model walkthrough: notes are Markdown, aisles and remembered items belong to each list, "cards" are now notes and every note, list or recipe is a **page**. The full data model is in [docs/data-model.md](../../data-model.md).
 
 ## Intent
 
@@ -16,22 +16,22 @@ Success: both phones use this app for the weekly grocery list, the owner's notes
 
 - **The owner and their partner**, both on Android, both signed in with Google.
 - Both edit the shared grocery list during the week, sometimes at the same time, and sometimes in a store with poor signal.
-- Each person has private cards and lists that the other never sees unless they're shared.
+- Each person has private pages (notes, lists, recipes) that the other never sees unless they're shared.
 - **On the web (added 2026-12-18):** mostly the owner on a laptop, the partner now and then. Used to edit a shopping list or a note, and (once recipes exist) to type recipes in.
 
 ## Goals (first version)
 
-1. **Folders.** One level, simple categories. Each card or list lives in exactly one folder. The order is set by dragging. Each folder also has a sort option: manual (default), recently edited, A–Z.
-2. **Cards.** A title plus a stack of sections, each either **text** or a **checklist**. Sections can be added, reordered and removed freely, so there are no card types to choose or convert. Typical use: woodworking project plans that mix notes and TODOs.
-3. **Shopping lists**, a separate kind of item from cards:
-   - Items are grouped by **aisle** (Produce, Dairy, …) under headings.
+1. **Folders.** One level, simple categories, each person's own. Each note or shopping list sits in one of your folders, or in **Unfiled**; a shared page can sit in a different folder for each person. Folders are ordered by dragging. Each folder (and Unfiled) has a sort option: manual (default), title, recently edited, recently created.
+2. **Notes.** A title plus one **Markdown** text: paragraphs, headings, bullets, numbered lists, tables, checkboxes (`- [ ]`) and images by URL, mixed freely, so there are no note types to choose or convert. Typical use: woodworking project plans that mix notes and TODOs. The phone shows the note formatted and edits the raw text; a checkbox can be ticked in the formatted view. The web edits the raw text too, with a fuller editor possible later. *(Changed 2026-12-19 from stacks of text and checklist sections: the owner preferred Markdown's simplicity to per-line checklist features.)*
+3. **Shopping lists**, a separate kind of page from notes:
+   - Items are grouped by **aisle** (Produce, Dairy, …) under headings. **Each list has its own aisles**, so Hardware's Lumber never shows on Grocery.
    - Each item can carry **zero or more store tags** (milk: Costco, Safeway).
    - A **store filter** at the top: All, or one store. Filtering shows items tagged with that store **plus untagged items**, so nothing gets missed because it was never tagged. The filter only offers stores used in this list.
    - **Aisle order:** each list has a default aisle order, used in the All view. Each store can have its own aisle order, used when filtered to that store. A new store starts with a copy of the default.
-   - **Remembered items:** typing suggests past items. Picking one restores its aisle and store tags.
+   - **Remembered items**, per list: typing suggests this list's past items first, newest first, each with its aisle, store chips and an "on list" or "checked" mark, then common items from the built-in catalog (the aisle rules' data). Matching works anywhere in the name, offline. Picking one restores its aisle and store tags, never the note. Changing an item's aisle or store tags updates what's remembered.
    - **Item note:** one optional line of free text shown under the item ("2 cans, for chili", "Tillamook only"). No quantity field.
    - There can be several shopping lists (Grocery, Hardware), because they barely overlap and the owner doesn't want to filter just to find things.
-4. **Sharing** of an individual card or shopping list with the partner. Edits appear on the other phone within seconds when online, and edits made offline merge when signal returns.
+4. **Sharing** of any page with the partner. A page shared with you shows in your Unfiled with a "new" badge until you open it. Edits appear on the other phone within seconds when online, and edits made offline merge when signal returns. Shopping items merge one by one; two saves of the same note never overwrite each other (the later one becomes a conflicted copy, see Data model).
 5. **Keep import:** a one-off import of the owner's Google Takeout export of Keep into a folder named **Imported**.
 6. **Dead Bug's look** (see below).
 7. **A web version** (added 2026-12-18) with the same features as the phone, from the same Flutter code, hosted on Firebase Hosting. Sign-in is a Google popup; the same members allowlist applies. Every feature from stage 2 on is built and checked on both. It caches what's been opened and syncs when back online, but it isn't held to the phone's "works in a store with no signal" standard. Layout: a centred column like Dead Bug's web build; a wider desktop layout can come later if it feels cramped.
@@ -41,14 +41,14 @@ Success: both phones use this app for the weekly grocery list, the owner's notes
 In the order the owner is likely to want them:
 
 1. **Store search links.** Each store has an optional search link pattern (Home Depot `https://www.homedepot.com/s/{item}`, Lowe's `https://www.lowes.com/search?searchTerm={item}`). Shopping items get a small button for each linked store. Tapping it opens the search, in the store's Android app if it accepts web links, otherwise in the browser. The purpose is to find the item's aisle in the store. Before building, check on the phone whether the Home Depot and Lowe's apps open these links.
-2. **Recipes**, a third kind of item: ingredients with parsed amount, unit and name; steps; **½× / 1× / 2×** scaling; the screen stays on while a recipe is open; **Add ingredients to shopping list**, where you pick which ingredients and each one's scaled amount goes into the item note ("3 cups, for bread").
-3. **Send to shopping list** from any checklist item in a card (e.g. pocket screws from a project plan go to Hardware in their remembered aisle; the card item stays).
+2. **Recipes**, a third kind of page: mostly imported from recipe websites (schema.org Recipe), with Claude extracting one from a link as the fallback; ingredients keep the site's line plus a parsed amount, unit and name; steps; **½× / 1× / 2×** scaling; the screen stays on while a recipe is open; **Add ingredients to shopping list**, where you pick which ingredients and each one's scaled amount goes into the item note ("3 cups, for bread"). Recipes live in their **own Recipes view**, never in folders, and carry any number of **tags** (the partner's idea: baby, breakfast): filter by several tags at once (a recipe must have all of them), sort by title, added or edited, and optionally group under a heading per tag. Importing on the web needs a small server function (a browser can't fetch another site); decide then.
+3. **Send to shopping list** from a checkbox line in a note (e.g. pocket screws from a project plan go to Hardware in their remembered aisle; the note's line stays).
 
 ## Non-goals
 
 - iPhone, and a laptop app (macOS/Windows). The browser covers the laptop.
-- Quantities as a field, reminders, images, drawings and voice notes on cards, and colours on cards.
-- Real-time editing of the same text section by two people at once with characters merging. If both edit the same text section, the last save wins (see Sync).
+- Quantities as a field, reminders, uploaded photos, drawings and voice notes on notes, and colours on notes. Images by URL in a note's Markdown work, since nothing is stored. Uploaded photos would need Firebase Storage and are a separate, later decision.
+- Real-time editing of the same note by two people at once with characters merging. If both save the same note from the same version, the later save becomes a conflicted copy (see Data model).
 - Meal planning.
 - Publishing to the Play Store, or any users beyond the household.
 
@@ -77,39 +77,41 @@ In the order the owner is likely to want them:
 - **Installing on phones:** Firebase App Distribution through CI on push to main, as Dead Bug does (`.github/workflows/app.yml`, `infra/phone.tf`). Both the owner and the partner are in the tester group.
 - **Look:** port Dead Bug's `app/lib/theme.dart`: warm off-white ground `#F5F4EF`, white cards with soft corners, one green accent `#2E7D6B`, ink `#1C1E1D`, muted `#5E625F`, line `#E3E1DA`, soft accent `#E1EFEB`, Manrope throughout, and the matching dark theme. Leave out Dead Bug's workout-only colours (phase colours, resistance lines).
 
-## Data model (proposed: builder's calls unless noted)
+## Data model (decided 2026-12-19)
 
-**Household.** One household holds the owner and partner. Stores, aisles, per-store aisle orders and remembered items belong to the household, so both people see the same tags and the same aisle order on a shared list. *Builder's call: otherwise a shared list would show tags only one person defined.*
-
-Firestore layout (sketch):
+The full layout, every field and the reasons are in **[docs/data-model.md](../../data-model.md)** (working page: `docs/data-model.html`). In short:
 
 ```
-users/{uid}                      name, email, householdId
+members/{uid}                    name, householdId              (owner writes, in the console)
+users/{uid}                      name, email, views{recipes, unfiled}
 households/{hid}                 memberUids[]
-  stores/{storeId}               name, aisleOrder[] (aisleIds; empty = use list default), searchUrl (round 2)
-  aisles/{aisleId}               name
-  rememberedItems/{key}          name, aisleId, storeIds[], lastUsed
+  stores/{storeId}               name, position, searchUrl (round 2)
 folders/{folderId}               ownerUid, name, position, sortMode
-items/{itemId}                   kind: card|shopping, ownerUid, sharedWith[uid], title,
-                                 folderPos{uid: {folderId, position}}, updatedAt, deletedAt
-  sections/{sectionId}           (cards) type: text|checklist, position, text | (entries below)
-    entries/{entryId}            (checklist) text, checked, position
-  shoppingEntries/{entryId}      (shopping) name, aisleId, storeIds[], note, checked, position, checkedAt
-  (shopping lists also carry defaultAisleOrder[] on the item document)
+pages/{pageId}                   kind: note|shopping|recipe, title, ownerUid, sharedWith[],
+                                 folderPos{uid: {folderId, position}}, newFor[]
+                                 note:     body (Markdown), saveId, baseSaveId, lastSaveBy{uid: saveId}
+                                 shopping: defaultAisleOrder[], storeAisleOrders{storeId: [aisleIds]}
+                                 recipe:   servings, sourceUrl, tags[]
+  aisles/{aisleId}               (shopping) name
+  rememberedItems/{key}          (shopping) name, aisleId, storeIds[], lastUsed; key = cleaned-up name
+  shoppingEntries/{entryId}      (shopping) storeIds[], name, aisleId, note, checked, checkedAt,
+                                 position, addedBy, checkedBy
+  ingredients/{ingredientId}     (recipe) text, amount, unit, name, position
+  steps/{stepId}                 (recipe) text, position
 ```
 
-- **Folders are personal.** A shared item sits in a different folder for each person (`folderPos` keyed by user). The owner's folder layout never changes the partner's.
-- **Each checklist and shopping entry is its own document**, so two people checking off different items never overwrite each other. Firestore merges at the document level; within a single document the last write wins.
-- **Text sections** are one document each. If both people edit the same text section at the same moment, the last save wins. This is acceptable because text sections are rarely shared and rarely edited at the same time.
-- **Device-made IDs and `updatedAt` everywhere**, so offline-created items keep their identity when they sync.
-- **Security rules:** an item can be read and written by `ownerUid` and anyone in `sharedWith`; household data by its members; folders by their owner only. Rules need tests (the Firestore emulator).
+- **Household:** the owner and partner, and the stores, shared so both see the same store tags. Aisles, walking orders and remembered items belong to each shopping list instead, so lists that share nothing (Grocery, Hardware) don't mix.
+- **Folders are personal.** A shared page sits in a different folder for each person (`folderPos` keyed by user, each person changing only their own entry). The owner's folder layout never changes the partner's.
+- **Each shopping item is its own document**, so two people checking off different items never overwrite each other.
+- **A note is one document.** Each save carries a new `saveId` and the `baseSaveId` it was edited from; the rules refuse a save that didn't start from the latest version (even the second of two saves queued offline), and the app keeps the refused text, stored on the device until confirmed, as "Title (conflicted copy)" beside the original. Nothing is lost.
+- **Device-made IDs, `createdAt` and `updatedAt` everywhere**, so offline-created things keep their identity when they sync. Order is a fractional `position`.
+- **Security rules:** a page and everything under it can be read and written by `ownerUid` and anyone in `sharedWith`; only the owner changes `sharedWith`; household data by its members; folders by their owner only. Rules need tests (the Firestore emulator).
 - **Member allowlist (from the PR #3 review, 2026-12-18):** any Google account can sign in, and the API key can be copied out of the APK, so neither keeps strangers out. Every rule that allows anything also requires the signed-in account to have a document at `members/{uid}`. The owner adds those by hand in the Firebase console (theirs after first sign-in, the partner's in stage 5; steps in the roadmap); no rule lets anyone write to `members/`, and the list stays out of the public repo. A signed-in stranger sees a short "This account isn't set up for Lists" screen and nothing else.
-- Indexes, exact field names and how positions are stored (fractional ordering vs integers) are the builder's choice.
 
 ## Behaviour details (builder's calls, shown to the owner for review)
 
-- **Checked items** move to the bottom everywhere (owner's decision). In a card's checklist section, they drop to the bottom of that section with a strikethrough; unchecking puts the item back among the unchecked ones. In shopping lists, they drop into a collapsed "Checked (n)" group at the bottom; **Clear checked** deletes them from the list, but they stay in remembered items.
-- **Adding to a shopping list:** a single input at the top or bottom with suggestions from remembered items. A new item's aisle comes from, in order: (1) the household's remembered item, (2) the **aisle rules** below, (3) **Other**. Once you give an item an aisle, it's remembered from then on.
+- **Checked items** in shopping lists drop into a collapsed "Checked (n)" group at the bottom; **Clear checked** deletes them from the list, but they stay in remembered items. A note's checkboxes stay where they are written (Markdown).
+- **Adding to a shopping list:** a single input at the top or bottom with suggestions (remembered items, then the catalog). A new item's aisle comes from, in order: (1) this list's remembered item, (2) the **aisle rules** below, (3) **Other**. Once you give an item an aisle, it's remembered from then on.
 
 ### Aisle rules (owner's request)
 
@@ -117,12 +119,13 @@ Common grocery items are put in the right aisle automatically; fruits and vegeta
 
 - Rules ship with the app as a data file in the repo (e.g. `app/assets/aisle_rules.json`): a list of aisles, each with the words that belong to it (`Produce: apple, banana, onion, cilantro, …`). The starter set covers the common aisles: Produce, Meat & seafood, Dairy & eggs, Bakery, Frozen, Pantry, Snacks, Beverages, Household, Personal care. Adding a rule is a one-line change to that file and a new build.
 - Matching ignores case and plurals, and looks at the words of the item, so "red onions" and "Onion, yellow" both match `onion`. If several rules match, the longest wins ("onion powder" → Pantry beats "onion" → Produce).
-- What you choose always beats a rule: once you move an item to another aisle, that's remembered for the household and the rule no longer applies to it.
-- The rule aisles are the household's starting aisles. You can rename, add or reorder aisles as usual; a rule pointing at an aisle you deleted falls back to Other.
+- What you choose always beats a rule: once you move an item to another aisle, that's remembered for that list and the rule no longer applies to it.
+- The rule aisles are a new list's starting aisles (or it starts with none). You can rename, add or reorder aisles as usual; a rule pointing at an aisle you deleted falls back to Other.
 - Developing the rules over time: items that ended up in Other, or that someone moved away from a rule's aisle, are good candidates for new rules. A small "items in Other" view in settings makes them easy to spot. *Builder's call.*
-- **Deleting** a card, list, folder or entry shows an undo snackbar. Deleted cards and lists go to a **Trash** view for 30 days (soft delete via `deletedAt`). Deleting a folder moves its contents to an "Unfiled" area, never deletes them.
-- **Sharing flow:** the owner shares a card or list by choosing the partner, who is already in the household. The household is set up once: the owner invites the partner by Google email, and the partner joins on first sign-in. Unsharing removes the item from the partner's phone.
-- **Search:** one search box across titles and text of all your items (done on the phone over the cached data; the volume is small).
+- **Deleting** anything shows an undo snackbar. Only pages go to a **Trash** view, for 30 days: deleting one sets `deletedAt` on the page alone (restoring clears it, one atomic write; owner only), writes under a trashed page still land (so offline edits survive a mistaken delete), and the owner's app permanently deletes pages that have been in Trash 30 days when it starts, children first and the page last, with no server. Your partner sees a shared page you've trashed read-only, with a banner "In <owner>'s Trash, deleted on <date>", until you restore it or it's emptied. Everything else (shopping items, aisles, remembered items, folders) is deleted for real once the snackbar is gone. Deleting a folder moves its pages to Unfiled, never deletes them.
+- **Deleting a store:** its tags fall away (the app ignores IDs of stores that no longer exist and drops them on the next save); an item tagged only with it becomes any-store, so nothing vanishes from the list.
+- **Sharing flow:** the owner of a page shares it by choosing the partner, who is already in the household. The household needs no invites: the owner puts `householdId` on each `members` document in the console, and signing in joins (or creates) that household. Unsharing removes the page from the partner's phone.
+- **Search:** one search box across titles and note text of all your pages (done on the phone over the cached data; the volume is small).
 - **Theme:** follows the phone's light or dark setting.
 - **Offline:** everything works offline, including creating items. A small "not synced yet" mark on the home screen while writes are pending, like Dead Bug's pending-upload colour.
 
@@ -130,16 +133,16 @@ Common grocery items are put in the right aisle automatically; fruits and vegeta
 
 - Input: the owner's Google Takeout export of Keep (a folder of one JSON file per note, plus HTML and attachments).
 - A one-off script run on the laptop that writes to Firestore as the owner. Builder's choice of language (the owner is comfortable with Python). Not a feature in the app.
-- Each Keep note becomes a card in the **Imported** folder: the title becomes the title, text becomes a text section, and a checklist becomes a checklist section with its checked state kept.
-- Keep's creation and edit times become `updatedAt` so "recently edited" sorting is meaningful.
+- Each Keep note becomes a note in the **Imported** folder: the title becomes the title, text becomes the Markdown body as written, and a checklist becomes `- [ ]` / `- [x]` lines with the checked state kept.
+- Keep's creation and edit times become `createdAt` and `updatedAt` so sorting by them is meaningful.
 - Images, drawings, audio, reminders and colours are dropped. The script prints a count of what it dropped, for each note.
-- **Only active notes are imported** (owner's decision). Archived and trashed notes are skipped. Pinned notes come in as normal cards. Labels are ignored (the owner doesn't use them), and everything goes into Imported.
+- **Only active notes are imported** (owner's decision). Archived and trashed notes are skipped. Pinned notes come in as normal notes. Labels are ignored (the owner doesn't use them), and everything goes into Imported.
 - The script can be re-run safely (it skips notes it already imported, keyed by Keep's note ID).
 
 ## Testing
 
-- Firestore security rules tested against the emulator: the partner can't see unshared items, can't see the owner's folders, and can edit shared ones.
-- Unit tests for aisle rules (plurals, multi-word items, longest match wins, your choice beats a rule), the store filter (tagged + untagged), aisle ordering (store order falling back to list default), remembered-item suggestions, and section reordering.
+- Firestore security rules tested against the emulator: the partner can't see unshared pages, can't see the owner's folders, and can edit shared ones; each person can change only their own `folderPos` entry and remove only themselves from `newFor`; a note save whose `baseSaveId` isn't the stored `saveId` is refused (including the second of two queued saves, and a stale save that leaves the body unchanged); every body save sets `lastSaveBy.<your uid>` to its `saveId`, and nobody writes another person's entry; a page created without `folderPos`, `newFor` or `sharedWith`, or a note without `saveId` and its creator's `lastSaveBy` entry, is refused; `ownerUid` and `kind` never change; nothing can be written under a page that no longer exists; only the owner trashes, restores or deletes a page; a new note must carry a `saveId`; a household member can add only themselves to `memberUids` and never remove anyone; only someone whose `members` document names a household can create or join it.
+- Unit tests for aisle rules (plurals, multi-word items, longest match wins, your choice beats a rule), the store filter (tagged + untagged, deleted stores ignored), aisle ordering (store order falling back to list default), the remembered-item key (cleanup and plural exceptions), suggestions, fractional positions (respacing, ties), ticking a Markdown checkbox, and the conflicted-copy path, and the editor keeping its `baseSaveId` when the partner's save arrives during unsaved typing.
 - The Keep importer tested on a small sample export, including a checklist note and a note with an image.
 - A manual check on two phones before switching: both edit the Grocery list at once, one in airplane mode, then reconnect. Nothing is lost.
 
@@ -149,7 +152,7 @@ Copy Dead Bug's setup (`../deadbug/.github/`), adapted for Firestore instead of 
 
 **On every pull request**
 - **App checks** (`app.yml`): `flutter analyze` with Dead Bug's strict analyzer settings (`strict-casts`, `strict-inference`, `strict-raw-types`) and `flutter test`.
-- **Firestore rules tests** against the Firestore emulator. This takes the place of Dead Bug's API tests: the rules are this app's only server-side code, and they're what keeps private cards private.
+- **Firestore rules tests** against the Firestore emulator. This takes the place of Dead Bug's API tests: the rules are this app's only server-side code, and they're what keeps private pages private.
 - **Keep importer checks**, if it's written in Python: `ruff check`, `ruff format --check`, `mypy` and `pytest`, as in Dead Bug's `api.yml`.
 - **Release launch check** (`android-build.yml`, called from `android-pr.yml` only when Android files, `pubspec` or the launch script change): build the release APK once and open it on an emulator with a `launch_check.sh` script, so a build that crashes on launch (as R8 once caused in Dead Bug) never reaches a phone.
 - **Workflow lint** (`workflows.yml`): actionlint over the workflows and their scripts.
@@ -170,5 +173,5 @@ Copy Dead Bug's setup (`../deadbug/.github/`), adapted for Firestore instead of 
 
 ## Left to the builder
 
-Screen layouts beyond the sketches agreed in conversation, widget structure, Firestore field names and indexes, position encoding, CI details, repo layout, and the importer's language.
+Screen layouts beyond the sketches agreed in conversation, widget structure, indexes, CI details, repo layout, and the importer's language. Field names and position encoding were settled in the data model walkthrough.
 
