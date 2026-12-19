@@ -13,9 +13,10 @@ _Last updated: 2026-12-19_
 - **Members only.** Every rule that allows anything also requires a document at `members/{uid}`. Only the owner adds those, by hand in the Firebase console; no rule lets anyone write to `members/`. A signed-in stranger sees "This account isn't set up for Lists" and nothing else.
 - **IDs are made on the device** (Firestore's random 20-character IDs), so something created offline keeps its identity when it syncs. The exception is `rememberedItems`, whose ID is the item's cleaned-up name (see below).
 - **Every document has `createdAt` and `updatedAt`.** Keep's own times carry over on import. These fields are left out of the tables below.
-- **Only pages go to Trash.** Deleting a page sets `deletedAt` and `purgeAt` (30 days later) on the page and on every document under it. Restoring clears both. A Firestore TTL policy on `purgeAt` deletes them, so no server is needed; TTL doesn't cascade, which is why every child document gets `purgeAt` too. Everything else (a shopping item, cleared checked items, an aisle, a remembered item, a folder) is deleted for real, with an undo snackbar.
+- **Only pages go to Trash.** Deleting a page sets `deletedAt` on the page alone, and restoring clears it, so both are one atomic write however many documents sit under the page. While a page is in Trash, the rules refuse writes to its subcollections (so nothing added offline lands under it). Emptying needs no server: when the owner's app starts, it permanently deletes each of their pages that has been in Trash for 30 days or more, deleting the subcollections first and the page last, in batches. If the app stops partway, the page is still in Trash and the next start finishes the job. Everything else (a shopping item, cleared checked items, an aisle, a remembered item, a folder) is deleted for real, with an undo snackbar. *(Changed 2026-12-19 from a Firestore TTL policy after the PR #10 review: TTL doesn't cascade, and stamping and clearing hundreds of child documents isn't atomic.)*
+- **Page writes change named fields only:** `update()` with dotted paths (`folderPos.<uid>`, `storeAisleOrders.<storeId>`, `title`), never `set()` on an existing page and never a whole map. Firestore merges concurrent writes to different fields of a document only this way, so one person filing a page doesn't undo the other's change.
 - **Each shopping item is its own document**, so checking off milk in the store while your partner adds eggs at home never overwrite each other. Firestore merges at the document level.
-- **A note is one Markdown text** in `body` on its page. Saves are guarded by `rev` (below), so two edits of the same note never silently overwrite each other.
+- **A note is one Markdown text** in `body` on its page. Saves are guarded by `saveId` and `baseSaveId` (below), so two edits of the same note never silently overwrite each other.
 - **Order is a `position` number with gaps** (fractional ordering): dragging one thing rewrites one document. The app respaces a group when the gaps run out and breaks ties by document ID. The exception is a list's aisle orders, which stay arrays of aisle IDs: they're short and rarely edited by two people at once.
 - **Field names are camelCase.** A field holding another document's ID ends in `Id` (one) or `Ids` (several) and is named after the target: `aisleId → aisles`, `storeIds → stores`. Fields holding user IDs say what the user did: `ownerUid`, `addedBy`, `checkedBy`, `sharedWith`, `memberUids`, `newFor`.
 
@@ -64,7 +65,8 @@ erDiagram
         map folderPos
         array newFor
         string body
-        number rev
+        string saveId
+        string baseSaveId
         array defaultAisleOrder
         map storeAisleOrders
         number servings
@@ -157,7 +159,7 @@ Deleting a store leaves its ID in tags the phone may not be allowed to edit (the
 
 ## Pages
 
-A page is anything opened from the home screen: a note, a shopping list or (round 2) a recipe. Readable and writable by `ownerUid` and anyone in `sharedWith`; only the owner can change `sharedWith`. A page's kind never changes.
+A page is anything opened from the home screen: a note, a shopping list or (round 2) a recipe. Readable and writable by `ownerUid` and anyone in `sharedWith`; only the owner can change `sharedWith`. `ownerUid` is set to the creator and, like `kind`, never changes.
 
 ### `pages/{pageId}`: every kind
 
@@ -167,7 +169,7 @@ A page is anything opened from the home screen: a note, a shopping list or (roun
 | `title` | string | |
 | `ownerUid` | string | → `users` |
 | `sharedWith` | array of string | → `users`. Empty = private |
-| `folderPos` | map | `{uid: {folderId, position}}`: where the page sits for each person. No entry = Unfiled. Each person may change only their own entry. Notes and shopping lists only |
+| `folderPos` | map | `{uid: {folderId, position}}`: where the page sits for each person. `folderId: null` = Unfiled with a manual position; no entry = Unfiled too, after the positioned pages (a page just shared with you). Each person may change only their own entry. Notes and shopping lists only |
 | `newFor` | array of string | → `users`. Shared with them and not opened yet, shown with a "new" badge in Unfiled (or the Recipes view). The owner adds the person when sharing; each person may remove only themselves |
 
 Anyone who can read a page can read all of it, so the other person can see your folder's ID on a shared page (never its name: folders are private).
@@ -179,9 +181,12 @@ No subcollections.
 | Field | Type | Notes |
 |---|---|---|
 | `body` | string | Markdown: paragraphs, headings, bullets, numbered lists, tables, checkboxes (`- [ ]`, `- [x]`), and images by URL (`![](https://…)`, nothing stored). A document holds up to 1 MiB |
-| `rev` | number | Goes up by 1 with each save. The rules refuse a save of `body` unless the new `rev` is the stored one plus 1, so a save that started from an older version is refused |
+| `saveId` | string | A fresh random ID written with every save of `body` |
+| `baseSaveId` | string | The `saveId` of the version this save was edited from. The rules refuse a change to `body` unless `baseSaveId` equals the stored `saveId` and `saveId` is new |
 
-When a save is refused (the other person saved first, or both edited offline), the app saves its text as a new page "Title (conflicted copy)" beside the original, in the same folder and shared the same way. A refused write is rolled back in Firestore's local cache, so the app keeps unsaved text on its own until the save is confirmed.
+Why IDs and not a counter: a phone that saves twice offline queues two writes, each worked out from its own cache. With a counter, if the other phone saved in between, the first queued write is refused but the second (stored + 1) would pass and overwrite. With IDs, the second names a save that never landed, so it's refused too. *(Changed 2026-12-19 from `rev` after the PR #10 review.)*
+
+When a save is refused (the other person saved first, or both edited offline), the app saves its text as a new page "Title (conflicted copy)" beside the original, in the same folder and shared the same way. A refused write is rolled back in Firestore's local cache, and the app may have been closed by the time it's refused. So each unsaved text is also **stored on the device** (keyed by page) until the save is confirmed, and at startup, once queued writes have settled, the app compares any stored text with the server's copy and makes the conflicted copy if they differ.
 
 ### Shopping lists: fields on the page when `kind` is `shopping`
 
@@ -202,7 +207,7 @@ Each list has its own aisles, so Hardware's Lumber never shows on Grocery. A new
 
 Everything ever added to this list, kept after its entries are cleared. Used for suggestions and to remember your aisle and store choices. Access as its page.
 
-The document ID is the **cleaned-up name**: lowercase, trimmed, spaces collapsed, and plurals made singular by a few cautious rules plus an exception list (so "hummus" and "glasses" survive). Characters not allowed in a document ID, such as `/`, are escaped. A name-based ID means the app can look an item up directly while you type, and two phones adding the same thing offline write to the same document instead of making duplicates.
+The document ID is the **cleaned-up name**: lowercase, trimmed, spaces collapsed, and plurals made singular by a few cautious rules plus an exception list (so "hummus" and "glasses" survive), then escaped into a valid ID (`%` and `/` percent-encoded, an `i-` prefix so `.`, `..` and `__…__` can't occur, cut to 400 bytes). **The key function is frozen once shipped:** both phones may run different builds, so changing the rules would give the same thing two keys. Better plural handling goes into how suggestions match, never into the key; a key change would need a migration. A name-based ID means the app can look an item up directly while you type, and two phones adding the same thing offline write to the same document instead of making duplicates.
 
 | Field | Type | Notes |
 |---|---|---|

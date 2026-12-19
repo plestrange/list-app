@@ -106,7 +106,8 @@ td:nth-child(2){color:var(--muted);font-size:13px;white-space:nowrap}
     <ul class="conv">
       <li><span class="pill decided">Decided</span><div><b>Members only.</b> Every rule also requires a document at <code>members/{uid}</code>, which only the owner adds, by hand. A signed-in stranger sees "This account isn't set up for Lists" and nothing else.</div></li>
       <li><span class="pill decided">Decided</span><div><b>IDs are made on the device</b> (random, like a UUID), so something created offline keeps its identity when it syncs. Remembered items are the exception: their ID is the cleaned-up name.</div></li>
-      <li><span class="pill decided">Decided</span><div><b>Every document has <code>createdAt</code> and <code>updatedAt</code></b> (Keep's own times carry over on import). <b>Only pages go to Trash:</b> deleting one sets <code>deletedAt</code> and <code>purgeAt</code> (30 days on) on it and everything under it, and Firestore's built-in expiry (TTL) removes them, with no server. Everything else (a shopping item, cleared checked items, an aisle, a remembered item, a folder) is deleted for real, with an undo snackbar. These fields are left out of the cards below.</div></li>
+      <li><span class="pill decided">Decided</span><div><b>Every document has <code>createdAt</code> and <code>updatedAt</code></b> (Keep's own times carry over on import). <b>Only pages go to Trash:</b> deleting one sets <code>deletedAt</code> on the page alone, and restoring clears it. The rules refuse writes under a trashed page, and the owner's app permanently deletes pages trashed 30+ days ago when it starts (children first, page last), with no server. Everything else (a shopping item, cleared checked items, an aisle, a remembered item, a folder) is deleted for real, with an undo snackbar. These fields are left out of the cards below.</div></li>
+      <li><span class="pill decided">Decided</span><div><b>Page writes change named fields only</b> (<code>update()</code> with paths like <code>folderPos.&lt;uid&gt;</code>), never a whole page or map, so two people changing different fields of one page both keep their change.</div></li>
       <li><span class="pill decided">Decided</span><div><b>Each shopping item is its own document.</b> Firestore merges separate documents, so you checking off milk in the store while your partner adds eggs at home never overwrite each other. Opening a 60-item list costs 60 reads, well inside the free 50,000 a day.</div></li>
       <li><span class="pill decided">Decided</span><div><b>A note is one Markdown text on its page (Q14).</b> If you both edit the same note at once, or both offline, the second save becomes a conflicted copy instead of overwriting (Q15).</div></li>
       <li><span class="pill decided">Decided</span><div><b>Order is a <code>position</code> number with room between</b> (fractional ordering), so dragging one thing rewrites one document, not the whole list. The app respaces a group when gaps run out and breaks ties by ID. Exception: a list's aisle orders stay arrays of aisle IDs, being short and rarely edited by both of you at once.</div></li>
@@ -126,6 +127,7 @@ td:nth-child(2){color:var(--muted);font-size:13px;white-space:nowrap}
   <section>
     <h2>Change log</h2>
     <div class="log">
+      <div><time>2026-12-19</time><span>From the PR #10 review: notes' <code>rev</code> becomes <code>saveId</code> + <code>baseSaveId</code> (a counter let the second of two queued offline saves overwrite); Trash marks only the page and the app empties it, instead of TTL on every child; <code>ownerUid</code> never changes; page writes name their fields; the remembered-item key function is frozen.</span></div>
       <div><time>2026-12-19</time><span>Q18 decided: <code>users.recipeView</code> renamed <code>views</code>, also holding Unfiled's sort. Folders marked decided: every card is now decided.</span></div>
       <div><time>2026-12-19</time><span>Q17 decided: deleting a store lets its tags fall away lazily; items tagged only with it become any-store. Stores marked decided.</span></div>
       <div><time>2026-12-19</time><span><code>users.householdId</code> dropped (the members document holds it). Users marked decided.</span></div>
@@ -176,7 +178,7 @@ const ZONES = [
       ["searchUrl", "string", "Round 2. e.g. https://www.homedepot.com/s/{item}"] ] },
   ]},
   { key: "pages", color: "pages", title: "Pages: common to every kind", blurb: "A page is anything you open from the home screen: a note, a shopping list or (round 2) a recipe. One owner each, and any kind can be shared with the other person (Q4). These fields are on every page; the groups below add their own.", cols: [
-    { name: "pages/{pageId}", status: "decided", who: ["The owner and anyone in sharedWith", "The same; only the owner can change sharedWith"], why: "One note, shopping list or recipe. A page's kind can't change after the fact, ", fields: [
+    { name: "pages/{pageId}", status: "decided", who: ["The owner and anyone in sharedWith", "The same; only the owner can change sharedWith"], why: "One note, shopping list or recipe. ownerUid (set to the creator) and kind never change.", fields: [
       ["kind", "string", "note | shopping | recipe (round 2)"],
       ["title", "string", "e.g. Grocery, Woodworking bench, Banana bread"],
       ["ownerUid", "string", "→ users"],
@@ -187,7 +189,8 @@ const ZONES = [
   { key: "notes", color: "pages", title: "Notes (kind = note)", blurb: "One Markdown text per note (Q14): paragraphs, headings, bullets, checkboxes (- [ ]), tables and links to images on the web. The phone shows it formatted, with raw text for editing; checkboxes can be ticked in the formatted view.", cols: [
     { name: "pages/{pageId}: note fields", status: "decided", who: ["As the page", "As the page"], why: "On the page itself, only when it's a note. No subcollections.", fields: [
       ["body", "string", "Markdown. A Firestore document holds up to 1 MiB, roughly a novel's worth of text"],
-      ["rev", "number", "Goes up by 1 with each save; the rules refuse a save that doesn't start from the latest. A refused save becomes a \"(conflicted copy)\" page beside the original, so no edit is lost (Q15)"] ] },
+      ["saveId", "string", "A fresh random ID with every save (Q15)"],
+      ["baseSaveId", "string", "The saveId this save was edited from. The rules refuse a save unless it matches the stored saveId, even the second of two saves queued offline. A refused save becomes a \"(conflicted copy)\" page; unsaved text is kept on the device until confirmed"] ] },
   ]},
   { key: "shopping", color: "pages", title: "Shopping lists (kind = shopping)", blurb: "Things to buy, grouped by aisle and tagged by store. Each list has its own aisles and remembered items (Q2, Q3); stores are the household's.", cols: [
     { name: "pages/{pageId}: shopping fields", status: "decided", who: ["As the page", "As the page"], why: "On the page itself, only when it's a shopping list.", fields: [
@@ -195,7 +198,7 @@ const ZONES = [
       ["storeAisleOrders", "map", "{storeId: [aisleIds]}: a store's own walking order on this list, e.g. Safeway on Grocery. No entry = the default order"] ] },
     { name: "…/aisles/{aisleId}", status: "decided", who: ["As its page", "As its page"], why: "Each list has its own, so Hardware's Lumber never shows on Grocery. A new list starts with the aisle rules' grocery set, or with none.", fields: [
       ["name", "string", "e.g. Produce, Lumber"] ] },
-    { name: "…/rememberedItems/{key}", status: "decided", who: ["As its page", "As its page"], why: "Everything ever added to this list, for suggestions and to remember your aisle and store choices. The key is the cleaned-up name, so \"Red onions\" and \"red onion\" are one entry.", fields: [
+    { name: "…/rememberedItems/{key}", status: "decided", who: ["As its page", "As its page"], why: "Everything ever added to this list, for suggestions and to remember your aisle and store choices. The key is the cleaned-up name, so \"Red onions\" and \"red onion\" are one entry. The key function is frozen once shipped, since both phones may run different builds.", fields: [
       ["name", "string", "As last typed, e.g. Red onions"],
       ["aisleId", "string", "→ this list's aisles. Your choice; beats the aisle rules"],
       ["storeIds", "array<string>", "→ stores. Learned from your last change to an entry's tags, copied onto it when it's added again (Q9)"],
@@ -250,7 +253,7 @@ const QUESTIONS = [
   ["Do recipes go in folders too?", "No. Recipes are their own area, apart from notes and lists: a Recipes view lists every recipe with the tag filter on top, and tags do the sorting that folders do elsewhere. Recipes don't use folderPos, and folders hold only notes and shopping lists.", "decided"],
   ["How do you sort recipes without folders?", "The Recipes view filters by tags (all picked tags must match), sorts by title, recently added or recently edited, and can group under a heading per tag: a recipe tagged baby and breakfast shows under both, untagged ones under No tag. Your choice is kept on your user record (views.recipes) so phone and web match; your partner's is separate.", "decided"],
   ["What kinds of sections can a note have?", "None: a note is one Markdown text. Bullets, numbered lists, headings, tables, checkboxes (- [ ] / - [x]) and image links all come from Markdown. The phone shows it formatted and edits the raw text; the web can do the same, with a fuller editor later. Checked lines no longer move down, and who checked what isn't kept for notes (shopping lists keep both). Photos you upload are a separate, later decision; an image link stores only its URL.", "decided"],
-  ["What if you both edit the same note at once?", "Nothing is lost. Each save says which revision it started from; if the note moved on meanwhile (your partner saved, or you were both offline), the rules refuse it and the app saves your text as \"Title (conflicted copy)\" next to the original, in the same folder and shared the same way. You merge by hand and delete the copy. The phone keeps your unsaved text until the save is confirmed.", "decided"],
+  ["What if you both edit the same note at once?", "Nothing is lost. Each save carries a new saveId and the saveId it started from; if the note moved on meanwhile (your partner saved, or you were both offline), the rules refuse it and the app saves your text as \"Title (conflicted copy)\" next to the original, in the same folder and shared the same way. You merge by hand and delete the copy. The phone keeps your unsaved text until the save is confirmed.", "decided"],
   ["How does your partner join the household?", "No invites. You add their members document in the Firebase console (needed anyway for the allowlist) with name and householdId; on sign-in the app adds them to that household's memberUids. The rules allow that only when your own members document names the household, and only the owner can write members documents.", "decided"],
   ["What happens when a store is deleted?", "Its tags quietly fall away: the app ignores store IDs that no longer exist and removes them the next time it saves that item or remembered item. An item tagged only with that store becomes any-store and shows under every filter, never vanishing. The list's walking order for it goes unused.", "decided"],
   ["Where does Unfiled keep its sort setting?", "Unfiled isn't a folder document, so its sort lives with the Recipes view settings on your user record: recipeView became views, with recipes and unfiled entries. Manual order in Unfiled uses folderPos positions, as in folders.", "decided"],
@@ -303,7 +306,7 @@ box("shopfields", "pages", 308, 216, 224, "on pages/{pageId}", ["defaultAisleOrd
 box("aisles", "pages", 308, 308, 224, "aisles/{aisleId}", ["name"]);
 box("remembered", "pages", 308, 382, 224, "rememberedItems/{key}", ["name", "aisleId", "storeIds[]", "lastUsed"]);
 box("shopping", "pages", 308, 510, 224, "shoppingEntries/{entryId}", ["storeIds[]", "name · note", "aisleId", "checked · checkedAt", "position", "addedBy · checkedBy"]);
-box("notefields", "pages", 584, 216, 224, "on pages/{pageId}", ["body (Markdown)", "rev"], true);
+box("notefields", "pages", 584, 216, 224, "on pages/{pageId}", ["body (Markdown)", "saveId · baseSaveId"], true);
 box("recipefields", "pages", 860, 216, 224, "on pages/{pageId}", ["servings · sourceUrl", "tags[]"], true);
 box("ingredients", "pages", 860, 308, 224, "ingredients/{ingredientId}", ["text", "amount · unit · name", "position"]);
 box("steps", "pages", 860, 418, 224, "steps/{stepId}", ["text · position"]);

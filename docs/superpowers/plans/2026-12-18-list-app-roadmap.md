@@ -18,10 +18,10 @@ Plan: [2026-12-18-stage-1-foundations.md](2026-12-18-stage-1-foundations.md)
 
 ## Stage 2: Notes for one person
 The database design was talked through on 2026-12-18 and 2026-12-19; the result is [docs/data-model.md](../../data-model.md). From here on, every feature PR is built and checked on both the phone and the web.
-5. **Data layer:** Firestore repositories for folders and pages, with notes' `body` and `rev` (owner only), device-made IDs, `createdAt`/`updatedAt`, fractional positions, offline persistence (on the web it's off by default, so turn it on explicitly); rules + rule tests for owner-only access, **every rule also requiring `members/{uid}`** (a signed-in stranger is refused; no one can write to `members/`), and a "This account isn't set up for Lists" screen for a signed-in account that isn't a member. Before this PR merges, the owner adds their own member document by hand (below).
+5. **Data layer:** Firestore repositories for folders and pages, with notes' `body`, `saveId` and `baseSaveId` (owner only), device-made IDs, `createdAt`/`updatedAt`, fractional positions, offline persistence (on the web it's off by default, so turn it on explicitly); rules + rule tests for owner-only access, **every rule also requiring `members/{uid}`** (a signed-in stranger is refused; no one can write to `members/`), and a "This account isn't set up for Lists" screen for a signed-in account that isn't a member. Before this PR merges, the owner adds their own member document by hand (below).
 6. **Folders + home screen:** create, rename, drag to reorder, sort mode per folder and for Unfiled (`users.views`), delete a folder (its pages go to Unfiled).
-7. **Notes:** title + Markdown body; formatted view with raw-text editing, ticking checkboxes in the formatted view; saves guarded by `rev`, with the conflicted-copy path and unsaved text kept until a save is confirmed (rules tests for the `rev` check).
-8. **Trash, undo, search, sync mark:** undo snackbar, 30-day Trash for pages (`deletedAt` + `purgeAt` on the page and everything under it, the Firestore TTL policy in Terraform), search across titles and note text, "not synced yet" mark.
+7. **Notes:** title + Markdown body; formatted view with raw-text editing, ticking checkboxes in the formatted view; saves guarded by `saveId`/`baseSaveId`, with the conflicted-copy path and unsaved text kept until a save is confirmed (rules tests for the save check, including two queued saves).
+8. **Trash, undo, search, sync mark:** undo snackbar, 30-day Trash for pages (`deletedAt` on the page; the app empties pages trashed 30+ days ago when it starts), search across titles and note text, "not synced yet" mark.
 **Milestone: your notes live here.**
 
 ## Stage 3: Keep import

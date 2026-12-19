@@ -89,7 +89,7 @@ households/{hid}                 memberUids[]
 folders/{folderId}               ownerUid, name, position, sortMode
 pages/{pageId}                   kind: note|shopping|recipe, title, ownerUid, sharedWith[],
                                  folderPos{uid: {folderId, position}}, newFor[]
-                                 note:     body (Markdown), rev
+                                 note:     body (Markdown), saveId, baseSaveId
                                  shopping: defaultAisleOrder[], storeAisleOrders{storeId: [aisleIds]}
                                  recipe:   servings, sourceUrl, tags[]
   aisles/{aisleId}               (shopping) name
@@ -103,7 +103,7 @@ pages/{pageId}                   kind: note|shopping|recipe, title, ownerUid, sh
 - **Household:** the owner and partner, and the stores, shared so both see the same store tags. Aisles, walking orders and remembered items belong to each shopping list instead, so lists that share nothing (Grocery, Hardware) don't mix.
 - **Folders are personal.** A shared page sits in a different folder for each person (`folderPos` keyed by user, each person changing only their own entry). The owner's folder layout never changes the partner's.
 - **Each shopping item is its own document**, so two people checking off different items never overwrite each other.
-- **A note is one document.** Each save carries `rev`; the rules refuse a save that didn't start from the latest version, and the app keeps the refused text as "Title (conflicted copy)" beside the original. Nothing is lost.
+- **A note is one document.** Each save carries a new `saveId` and the `baseSaveId` it was edited from; the rules refuse a save that didn't start from the latest version (even the second of two saves queued offline), and the app keeps the refused text, stored on the device until confirmed, as "Title (conflicted copy)" beside the original. Nothing is lost.
 - **Device-made IDs, `createdAt` and `updatedAt` everywhere**, so offline-created things keep their identity when they sync. Order is a fractional `position`.
 - **Security rules:** a page and everything under it can be read and written by `ownerUid` and anyone in `sharedWith`; only the owner changes `sharedWith`; household data by its members; folders by their owner only. Rules need tests (the Firestore emulator).
 - **Member allowlist (from the PR #3 review, 2026-12-18):** any Google account can sign in, and the API key can be copied out of the APK, so neither keeps strangers out. Every rule that allows anything also requires the signed-in account to have a document at `members/{uid}`. The owner adds those by hand in the Firebase console (theirs after first sign-in, the partner's in stage 5; steps in the roadmap); no rule lets anyone write to `members/`, and the list stays out of the public repo. A signed-in stranger sees a short "This account isn't set up for Lists" screen and nothing else.
@@ -122,7 +122,7 @@ Common grocery items are put in the right aisle automatically; fruits and vegeta
 - What you choose always beats a rule: once you move an item to another aisle, that's remembered for that list and the rule no longer applies to it.
 - The rule aisles are a new list's starting aisles (or it starts with none). You can rename, add or reorder aisles as usual; a rule pointing at an aisle you deleted falls back to Other.
 - Developing the rules over time: items that ended up in Other, or that someone moved away from a rule's aisle, are good candidates for new rules. A small "items in Other" view in settings makes them easy to spot. *Builder's call.*
-- **Deleting** anything shows an undo snackbar. Only pages go to a **Trash** view, for 30 days: deleting one sets `deletedAt` and `purgeAt` on it and everything under it, and a Firestore TTL policy removes them after 30 days, with no server. Everything else (shopping items, aisles, remembered items, folders) is deleted for real once the snackbar is gone. Deleting a folder moves its pages to Unfiled, never deletes them.
+- **Deleting** anything shows an undo snackbar. Only pages go to a **Trash** view, for 30 days: deleting one sets `deletedAt` on the page alone (restoring clears it, one atomic write), the rules refuse writes under a trashed page, and the owner's app permanently deletes pages that have been in Trash 30 days when it starts, children first and the page last, with no server. Everything else (shopping items, aisles, remembered items, folders) is deleted for real once the snackbar is gone. Deleting a folder moves its pages to Unfiled, never deletes them.
 - **Deleting a store:** its tags fall away (the app ignores IDs of stores that no longer exist and drops them on the next save); an item tagged only with it becomes any-store, so nothing vanishes from the list.
 - **Sharing flow:** the owner of a page shares it by choosing the partner, who is already in the household. The household needs no invites: the owner puts `householdId` on each `members` document in the console, and signing in joins (or creates) that household. Unsharing removes the page from the partner's phone.
 - **Search:** one search box across titles and note text of all your pages (done on the phone over the cached data; the volume is small).
@@ -141,7 +141,7 @@ Common grocery items are put in the right aisle automatically; fruits and vegeta
 
 ## Testing
 
-- Firestore security rules tested against the emulator: the partner can't see unshared pages, can't see the owner's folders, and can edit shared ones; each person can change only their own `folderPos` entry and remove only themselves from `newFor`; a note save with a stale `rev` is refused; only someone whose `members` document names a household can create or join it.
+- Firestore security rules tested against the emulator: the partner can't see unshared pages, can't see the owner's folders, and can edit shared ones; each person can change only their own `folderPos` entry and remove only themselves from `newFor`; a note save whose `baseSaveId` isn't the stored `saveId` is refused (including the second of two queued saves); `ownerUid` and `kind` never change; nothing can be written under a trashed page; only someone whose `members` document names a household can create or join it.
 - Unit tests for aisle rules (plurals, multi-word items, longest match wins, your choice beats a rule), the store filter (tagged + untagged, deleted stores ignored), aisle ordering (store order falling back to list default), the remembered-item key (cleanup and plural exceptions), suggestions, fractional positions (respacing, ties), ticking a Markdown checkbox, and the conflicted-copy path.
 - The Keep importer tested on a small sample export, including a checklist note and a note with an image.
 - A manual check on two phones before switching: both edit the Grocery list at once, one in airplane mode, then reconnect. Nothing is lost.
