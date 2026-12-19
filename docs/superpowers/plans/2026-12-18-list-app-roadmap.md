@@ -30,8 +30,7 @@ The database design was talked through on 2026-12-18 and 2026-12-19; the result 
 
 ## Stage 4: Shopping lists
 10. **Aisle rules engine:** `aisle_rules.json` starter set and the matcher (case, plurals, word matching, longest match wins), pure Dart with unit tests. No UI.
-11. **Shopping list basics:** the list's own aisles (grocery starter set or none), items grouped by aisle, add box with suggestions (the list's remembered items, then the catalog; aisle from remembered → rule → Other), the remembered-item key, item notes, `addedBy`/`checkedBy`, "Checked (n)" group, Clear checked, default aisle order.
-11b. *(in PR 11)* rules tests for batches at real size (new list with starter aisles, clearing 50 checked items, a purge batch), and the app's batch size set to what passes.
+11. **Shopping list basics:** the list's own aisles (grocery starter set or none), items grouped by aisle, add box with suggestions (the list's remembered items, then the catalog; aisle from remembered → rule → Other), the remembered-item key, item notes, `addedBy`/`checkedBy`, "Checked (n)" group, Clear checked, default aisle order; rules tests for batches at real size (a new list with its starter aisles, clearing 50 checked items, a purge batch), with the app's batch size set to what passes.
 12. **Stores:** the household (created on sign-in from your `members` document's `householdId`; add that field first), household stores, store tags on items (remembered too), store filter (tagged + untagged, deleted stores ignored), per-store aisle order on the list (copied from default), aisle and store management, "items in Other" view.
 **Milestone: your grocery and hardware lists live here.**
 
