@@ -18,14 +18,17 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     final result = await ref.read(authServiceProvider).signIn();
     if (!mounted) return;
     setState(() => _busy = false);
-    if (result == SignInResult.failed) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            "Couldn't sign in. Check your connection and try again.",
-          ),
-        ),
-      );
+    final message = switch (result) {
+      SignInResult.signedIn || SignInResult.cancelled => null,
+      SignInResult.popupBlocked =>
+        'Your browser blocked the sign-in window. '
+            'Allow pop-ups for this site and try again.',
+      SignInResult.failed =>
+        "Couldn't sign in. Check your connection and try again.",
+    };
+    if (message != null) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
     }
   }
 
@@ -34,26 +37,31 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     final theme = Theme.of(context);
     return Scaffold(
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text('Lists', style: theme.textTheme.displaySmall),
-              const SizedBox(height: 8),
-              Text(
-                'Notes and shopping lists for the two of you.',
-                style: theme.textTheme.bodyLarge?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 400),
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text('Lists', style: theme.textTheme.displaySmall),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Notes and shopping lists for the two of you.',
+                    style: theme.textTheme.bodyLarge?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 32),
+                  FilledButton(
+                    onPressed: _busy ? null : _signIn,
+                    child: const Text('Sign in with Google'),
+                  ),
+                ],
               ),
-              const SizedBox(height: 32),
-              FilledButton(
-                onPressed: _busy ? null : _signIn,
-                child: const Text('Sign in with Google'),
-              ),
-            ],
+            ),
           ),
         ),
       ),

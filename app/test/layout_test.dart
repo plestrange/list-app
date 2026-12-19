@@ -1,0 +1,44 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:lists/main.dart';
+
+import 'fake_auth.dart';
+
+void main() {
+  Future<void> pumpAt(WidgetTester t, Size size, FakeAuth auth) async {
+    t.view.physicalSize = size;
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    await pumpApp(t, auth);
+  }
+
+  testWidgets('a wide browser window shows a centred column', (t) async {
+    await pumpAt(
+      t,
+      const Size(1400, 900),
+      FakeAuth(user: FakeAuth.signedInUser),
+    );
+    final screen = t.getRect(find.byType(Scaffold).first);
+    expect(screen.width, ListsApp.maxContentWidth);
+    expect(screen.center.dx, 700);
+  });
+
+  testWidgets('a phone uses the full width', (t) async {
+    await pumpAt(
+      t,
+      const Size(400, 800),
+      FakeAuth(user: FakeAuth.signedInUser),
+    );
+    expect(t.getRect(find.byType(Scaffold).first).width, 400);
+  });
+
+  testWidgets('the sign-in button stays button-sized on a wide window', (
+    t,
+  ) async {
+    await pumpAt(t, const Size(1400, 900), FakeAuth(user: null));
+    final button = t.getRect(
+      find.widgetWithText(FilledButton, 'Sign in with Google'),
+    );
+    expect(button.width, lessThanOrEqualTo(400));
+  });
+}

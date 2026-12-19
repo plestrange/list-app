@@ -73,7 +73,7 @@ In the order the owner is likely to want them:
 - **Data and sync:** Cloud Firestore with its offline persistence on. No custom API.
 - **Sign-in:** Firebase Authentication with Google sign-in.
 - **Infrastructure:** a new, separate Firebase/GCP project managed with Terraform, with a $5/month budget alert, following Dead Bug's `infra/`. *Builder's call: separate from Dead Bug's project so the two apps can't affect each other.*
-- **Web hosting:** Firebase Hosting on the default site (`lists-k7m2qp.web.app`), deployed by CI from main after the tests pass, as Dead Bug's web build is. Its API key (Firebase's browser key) is restricted to that site's address and the same Firebase services as the Android key.
+- **Web hosting:** Firebase Hosting on the default site (`lists-k7m2qp.web.app`), deployed by CI from main after the tests pass, as Dead Bug's web build is. Its own API key ("Lists web app", made by Terraform in place of Firebase's auto-made browser key) is restricted to that site's address, Firebase's sign-in pages and localhost, and the same Firebase services as the Android key.
 - **Installing on phones:** Firebase App Distribution through CI on push to main, as Dead Bug does (`.github/workflows/app.yml`, `infra/phone.tf`). Both the owner and the partner are in the tester group.
 - **Look:** port Dead Bug's `app/lib/theme.dart`: warm off-white ground `#F5F4EF`, white cards with soft corners, one green accent `#2E7D6B`, ink `#1C1E1D`, muted `#5E625F`, line `#E3E1DA`, soft accent `#E1EFEB`, Manrope throughout, and the matching dark theme. Leave out Dead Bug's workout-only colours (phase colours, resistance lines).
 

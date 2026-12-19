@@ -43,6 +43,22 @@ void main() {
     );
   });
 
+  testWidgets('a blocked popup asks to allow pop-ups', (t) async {
+    await pumpApp(
+      t,
+      FakeAuth(user: null, nextResult: SignInResult.popupBlocked),
+    );
+    await t.tap(find.text('Sign in with Google'));
+    await t.pumpAndSettle();
+    expect(
+      find.text(
+        'Your browser blocked the sign-in window. '
+        'Allow pop-ups for this site and try again.',
+      ),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('sign out returns to the sign-in screen', (t) async {
     await pumpApp(t, FakeAuth(user: FakeAuth.signedInUser));
     await t.tap(find.byTooltip('Account'));

@@ -18,7 +18,7 @@ Plan: [2026-12-18-stage-1-foundations.md](2026-12-18-stage-1-foundations.md)
 
 ## Stage 2: Notes for one person
 **Before planning this stage:** talk through the database design together (the owner asked for this on 2026-12-18). From here on, every feature PR is built and checked on both the phone and the web.
-5. **Data layer:** Firestore repositories for folders, items, sections and entries (owner only), device-made IDs, `updatedAt`/`deletedAt`, offline persistence; rules + rule tests for owner-only access, **every rule also requiring `members/{uid}`** (a signed-in stranger is refused; no one can write to `members/`), and a "This account isn't set up for Lists" screen for a signed-in account that isn't a member. Before this PR merges, the owner adds their own member document by hand (below).
+5. **Data layer:** Firestore repositories for folders, items, sections and entries (owner only), device-made IDs, `updatedAt`/`deletedAt`, offline persistence (on the web it's off by default, so turn it on explicitly); rules + rule tests for owner-only access, **every rule also requiring `members/{uid}`** (a signed-in stranger is refused; no one can write to `members/`), and a "This account isn't set up for Lists" screen for a signed-in account that isn't a member. Before this PR merges, the owner adds their own member document by hand (below).
 6. **Folders + home screen:** create, rename, drag to reorder, sort mode per folder, delete a folder (contents go to Unfiled).
 7. **Cards:** title + text and checklist sections; add, reorder, remove sections; checked entries drop to the bottom of their section.
 8. **Trash, undo, search, sync mark:** undo snackbar, 30-day Trash, search across titles and text, "not synced yet" mark.

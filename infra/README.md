@@ -62,9 +62,10 @@ terraform apply change.tfplan
 
 ## Done by hand
 
-- **API keys**: after the first apply, Google Cloud console → APIs & Services → Credentials
-  shows "Lists Android app" (restricted here) and Firebase's "Browser key (auto created by
-  Firebase)". Keep the browser key: the web version (PR 4b) restricts it to the site.
+- **API keys**: Google Cloud console → APIs & Services → Credentials shows "Lists Android
+  app" and "Lists web app" (both restricted here), and Firebase's "Browser key (auto created
+  by Firebase)", which nothing uses once the web app has its own key. Delete that one after
+  the web version is signing in.
 
 - **Google sign-in**: in the Firebase console, Authentication → Sign-in method → Google →
   Enable. This also creates its OAuth client, which Terraform can't.

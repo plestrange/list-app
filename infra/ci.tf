@@ -2,9 +2,9 @@
 # in as the deployer service account through Workload Identity Federation: GitHub's token
 # for the run is exchanged for a short-lived Google one, so no key is stored anywhere.
 #
-# The deployer can deploy Firestore rules and indexes (rules.yml) and sign and send phone
-# builds to App Distribution (phone.tf). It can't change anything else; Terraform stays a
-# manual step.
+# The deployer can deploy Firestore rules and indexes (rules.yml), publish the web version to
+# Firebase Hosting (app.yml), and sign and send phone builds to App Distribution (phone.tf).
+# It can't change anything else; Terraform stays a manual step.
 
 resource "google_iam_workload_identity_pool" "github" {
   workload_identity_pool_id = "github"
@@ -63,6 +63,7 @@ resource "google_project_iam_member" "deployer" {
     "roles/datastore.indexAdmin",              # deploy firestore.indexes.json
     "roles/serviceusage.serviceUsageConsumer", # the Firebase CLI checks the project's APIs
     "roles/firebase.viewer",                   # and looks the Firebase project up first
+    "roles/firebasehosting.admin",             # publish the web version (app/tool/deploy_web.sh)
   ])
   project = var.project_id
   role    = each.value
