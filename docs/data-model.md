@@ -142,7 +142,7 @@ Made on first sign-in. Readable by that person and the other member of their hou
 
 ### `households/{hid}`
 
-One per home. There are no invites: a person may create the household, or add themselves to `memberUids`, only if their own `members` document names it. Readable by its members. A create may only be `memberUids: [request.auth.uid]`, and an update may only add `request.auth.uid`, never remove anyone; removing someone is done in the console, like `members`.
+One per home. There are no invites: a person may create the household, or add themselves to `memberUids`, only if their own `members` document names it. Readable by its members. A create may only be `memberUids: [request.auth.uid]`, and an update may only add `request.auth.uid` (or leave the list unchanged, since the app repeats the join on every sign-in), never remove anyone; removing someone is done in the console, like `members`.
 
 | Field | Type | Notes |
 |---|---|---|
@@ -184,14 +184,14 @@ No subcollections.
 
 | Field | Type | Notes |
 |---|---|---|
-| `body` | string | Markdown: paragraphs, headings, bullets, numbered lists, tables, checkboxes (`- [ ]`, `- [x]`), and images by URL (`![](https://…)`, nothing stored). A document holds up to 1 MiB |
+| `body` | string | Markdown: paragraphs, headings, bullets, numbered lists, tables, checkboxes (`- [ ]`, `- [x]`), and images by URL (`![](https://…)`, nothing stored). Capped at 900,000 bytes of UTF-8 (a document holds up to 1 MiB): the editor says so and stops saving past it |
 | `saveId` | string | A fresh random ID written with every save of `body`. Required when a note is created (the rules check), so the first save has something to match |
 | `baseSaveId` | string | The `saveId` of the version this save was edited from. Any write that changes `body`, `saveId` or `baseSaveId` must change all three as a save: a new `saveId`, `baseSaveId` equal to the stored `saveId`, and `lastSaveBy.<your uid>` set to the new `saveId`. Otherwise the rules refuse it. (The app also skips saves whose body hasn't changed.) |
 | `lastSaveBy` | map | `{uid: saveId}`: each person's latest save that landed. The rules require every body save to set `lastSaveBy.<your uid>` to its `saveId`, so the app can tell later whether a save landed however many saves came after it |
 
 Why IDs and not a counter: a phone that saves twice offline queues two writes, each worked out from its own cache. With a counter, if the other phone saved in between, the first queued write is refused but the second (stored + 1) would pass and overwrite. With IDs, the second names a save that never landed, so it's refused too. *(Changed 2026-12-19 from `rev` after the PR #10 review.)*
 
-When a save is refused (the other person saved first, or both edited offline), the app saves its text as a new page "Title (conflicted copy)" beside the original, in the same folder and shared the same way. A refused write is rolled back in Firestore's local cache, and the app may have been closed by the time it's refused. So each page's unsaved text is also **stored on the device**, one per page and overwritten by each save, with the `saveId` of the save that carries it, until the save is confirmed. Autosaves queued offline form a chain (each based on the one before), so if the first is refused all the rest are too; they fold into **one** conflicted copy holding the newest text. At startup, the next time the phone is online and its queued writes have settled, the app checks each stored text against the server's copy: if `lastSaveBy.<your uid>` is the stored `saveId`, or the bodies match, the save landed and the stored text is dropped; otherwise it becomes the conflicted copy. If the page is gone (emptied from Trash) or can no longer be read (it was unshared from you), the stored text becomes a new private note in Unfiled.
+Only a `permission-denied` refusal counts as a conflict; any other failure (too big, a network error that outlasts retries) keeps the stored text and shows an error on the note. When a save is refused (the other person saved first, or both edited offline), the app saves its text as a new page "Title (conflicted copy)" beside the original, in the same folder and shared the same way. A refused write is rolled back in Firestore's local cache, and the app may have been closed by the time it's refused. So each page's unsaved text is also **stored on the device**, one per page and overwritten by each save, with the `saveId` of the save that carries it, until the save is confirmed. Autosaves queued offline form a chain (each based on the one before), so if the first is refused all the rest are too; they fold into **one** conflicted copy holding the newest text. At startup, the next time the phone is online and its queued writes have settled, the app checks each stored text against the server's copy: if `lastSaveBy.<your uid>` is the stored `saveId`, or the bodies match, the save landed and the stored text is dropped; otherwise it becomes the conflicted copy. If the page is gone (emptied from Trash) or can no longer be read (it was unshared from you), the stored text becomes a new private note in Unfiled.
 
 **Where a save's `baseSaveId` comes from:** the `saveId` of the version the editor's text was loaded from, or of your own last save. It never follows the newest snapshot while you have unsaved typing, because then your autosave would name your partner's save and quietly replace their text. It changes only when the editor's text is replaced with the server's. After a refusal, once the copy is made, the editor switches to the server's text.
 
@@ -201,7 +201,7 @@ A conflicted copy is owned by whoever made it, so "shared the same way" means it
 
 | Field | Type | Notes |
 |---|---|---|
-| `defaultAisleOrder` | array of string | → this list's `aisles`. The walking order for All, and for any store without its own |
+| `defaultAisleOrder` | array of string | → this list's `aisles`. The walking order for All, and for any store without its own. Aisles missing from an order show at the end; IDs of deleted aisles are ignored |
 | `storeAisleOrders` | map | `{storeId: [aisleId, …]}`: a store's own walking order on this list. No entry = the default order |
 
 ### `pages/{pageId}/aisles/{aisleId}`
@@ -216,7 +216,7 @@ Each list has its own aisles, so Hardware's Lumber never shows on Grocery. A new
 
 Everything ever added to this list, kept after its entries are cleared. Used for suggestions and to remember your aisle and store choices. Access as its page.
 
-The document ID is the **cleaned-up name**: lowercase, trimmed, spaces collapsed, and plurals made singular by a few cautious rules plus an exception list (so "hummus" and "glasses" survive), then escaped into a valid ID (`%` and `/` percent-encoded, an `i-` prefix so `.`, `..` and `__…__` can't occur, cut to 400 bytes). **The key function is frozen once shipped:** both phones may run different builds, so changing the rules would give the same thing two keys. Better plural handling goes into how suggestions match, never into the key; a key change would need a migration. A name-based ID means the app can look an item up directly while you type, and two phones adding the same thing offline write to the same document instead of making duplicates.
+The document ID is the **cleaned-up name**: lowercase, trimmed, spaces collapsed, and plurals made singular by a few cautious rules plus an exception list (so "hummus" and "glasses" survive), then escaped into a valid ID (`%` and `/` percent-encoded, an `i-` prefix so `.`, `..` and `__…__` can't occur, then cut to at most 400 bytes on a character boundary, after encoding). **The key function is frozen once shipped:** both phones may run different builds, so changing the rules would give the same thing two keys. Better plural handling goes into how suggestions match, never into the key; a key change would need a migration. A name-based ID means the app can look an item up directly while you type, and two phones adding the same thing offline write to the same document instead of making duplicates.
 
 | Field | Type | Notes |
 |---|---|---|
@@ -235,7 +235,7 @@ One thing to buy, shown under its aisle. Access as its page.
 |---|---|---|
 | `storeIds` | array of string | → `stores`. Empty = any store, shown under every filter |
 | `name` | string | Matches a remembered item on this list by its cleaned-up name |
-| `aisleId` | string | → this list's `aisles`. Empty = Other |
+| `aisleId` | string | → this list's `aisles`. Empty, or naming an aisle that no longer exists, = Other |
 | `note` | string | Instead of a quantity, e.g. 2 lb, or a brand |
 | `checked` | bool | Checked entries go to the collapsed "Checked (n)" group |
 | `checkedAt` | timestamp | Order within Checked |

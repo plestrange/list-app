@@ -35,8 +35,8 @@ The database design was talked through on 2026-12-18 and 2026-12-19; the result 
 **Milestone: your grocery and hardware lists live here.**
 
 ## Stage 5: Sharing
-13. **Household:** your partner signs in once, you add their `members` document (above) with the same `householdId`, and signing in joins them to the household; household rules for two members; rule tests.
-14. **Share and unshare:** share any page with your partner, per-person folder placement (each person edits only their own `folderPos` entry), the "new" badge (`newFor`), a shared page in the owner's Trash shown read-only with an "In <owner>'s Trash" banner, unsharing removes it from their phone; rule tests; partner added to the App Distribution group.
+13. **Household:** your partner signs in once, you add their `members` document (above) with the same `householdId`, and signing in joins them to the household; household rules for two members; rule tests (join, repeat join, no removing the other member).
+14. **Share and unshare:** share any page with your partner, per-person folder placement (each person edits only their own `folderPos` entry), the "new" badge (`newFor`), a shared page in the owner's Trash shown read-only with an "In <owner>'s Trash" banner, unsharing removes it from their phone; rule tests, including the `sharedWith array-contains` query and creating a conflicted copy already shared with the original's owner; partner added to the App Distribution group.
 15. **Two-phone check and fixes:** the manual two-phone test from the spec (both edit Grocery, one offline, reconnect, nothing lost) plus whatever it finds.
 **Milestone: you both switch over from AnyList and Keep.**
 
