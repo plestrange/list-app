@@ -1,0 +1,279 @@
+# Data model
+
+The Firestore layout for Lists: 11 collections in 4 zones, 2 of them for recipes (round 2). Firestore is a document database: collections of documents, documents that can hold maps and arrays, and subcollections under a document. There are no joins, and access is decided one document at a time by the security rules.
+
+This file is the durable, versionable record. The [data model page](https://claude.ai/artifact/UT1vZAzm5YkRacCpjvPTf3) is the working copy used while designing it, with the decisions (Q1 to Q18) and a change log; its source is `docs/data-model.html`. The walkthrough that settled it ran on 2026-12-18 and 2026-12-19.
+
+The diagram is a [Mermaid](https://mermaid.js.org/) `erDiagram`, which GitHub renders. Mermaid can't group collections by zone, so the page has a hand-laid, colour-coded version.
+
+_Last updated: 2026-12-19_
+
+## Conventions
+
+- **Members only.** Every rule that allows anything also requires a document at `members/{uid}`. Only the owner adds those, by hand in the Firebase console; no rule lets anyone write to `members/`. A signed-in stranger sees "This account isn't set up for Lists" and nothing else.
+- **IDs are made on the device** (Firestore's random 20-character IDs), so something created offline keeps its identity when it syncs. The exception is `rememberedItems`, whose ID is the item's cleaned-up name (see below).
+- **Every document has `createdAt` and `updatedAt`.** Keep's own times carry over on import. These fields are left out of the tables below.
+- **Only pages go to Trash.** Deleting a page sets `deletedAt` and `purgeAt` (30 days later) on the page and on every document under it. Restoring clears both. A Firestore TTL policy on `purgeAt` deletes them, so no server is needed; TTL doesn't cascade, which is why every child document gets `purgeAt` too. Everything else (a shopping item, cleared checked items, an aisle, a remembered item, a folder) is deleted for real, with an undo snackbar.
+- **Each shopping item is its own document**, so checking off milk in the store while your partner adds eggs at home never overwrite each other. Firestore merges at the document level.
+- **A note is one Markdown text** in `body` on its page. Saves are guarded by `rev` (below), so two edits of the same note never silently overwrite each other.
+- **Order is a `position` number with gaps** (fractional ordering): dragging one thing rewrites one document. The app respaces a group when the gaps run out and breaks ties by document ID. The exception is a list's aisle orders, which stay arrays of aisle IDs: they're short and rarely edited by two people at once.
+- **Field names are camelCase.** A field holding another document's ID ends in `Id` (one) or `Ids` (several) and is named after the target: `aisleId → aisles`, `storeIds → stores`. Fields holding user IDs say what the user did: `ownerUid`, `addedBy`, `checkedBy`, `sharedWith`, `memberUids`, `newFor`.
+
+## Diagram
+
+Links to `users` (owner, added by, checked by, shared with) are left out to keep it readable.
+
+```mermaid
+erDiagram
+    MEMBERS |o--o| HOUSEHOLDS : "names"
+    HOUSEHOLDS ||--o{ STORES : holds
+    PAGES ||--o{ AISLES : "shopping: has"
+    PAGES ||--o{ REMEMBERED_ITEMS : "shopping: remembers"
+    PAGES ||--o{ SHOPPING_ENTRIES : "shopping: lists"
+    PAGES ||--o{ INGREDIENTS : "recipe: has"
+    PAGES ||--o{ STEPS : "recipe: has"
+    SHOPPING_ENTRIES }o--o| AISLES : "sits in"
+    SHOPPING_ENTRIES }o--o{ STORES : "tagged with"
+    SHOPPING_ENTRIES }o..o| REMEMBERED_ITEMS : "matches by name"
+    REMEMBERED_ITEMS }o--o| AISLES : "remembers"
+    REMEMBERED_ITEMS }o--o{ STORES : "remembers"
+    PAGES }o--o{ FOLDERS : "placed in (per person)"
+
+    MEMBERS {
+        string name
+        string householdId
+    }
+    USERS {
+        string name
+        string email
+        map views
+    }
+    HOUSEHOLDS {
+        array memberUids
+    }
+    STORES {
+        string name
+        number position
+        string searchUrl
+    }
+    PAGES {
+        string kind
+        string title
+        string ownerUid
+        array sharedWith
+        map folderPos
+        array newFor
+        string body
+        number rev
+        array defaultAisleOrder
+        map storeAisleOrders
+        number servings
+        string sourceUrl
+        array tags
+    }
+    AISLES {
+        string name
+    }
+    REMEMBERED_ITEMS {
+        string name
+        string aisleId
+        array storeIds
+        timestamp lastUsed
+    }
+    SHOPPING_ENTRIES {
+        array storeIds
+        string name
+        string aisleId
+        string note
+        bool checked
+        timestamp checkedAt
+        number position
+        string addedBy
+        string checkedBy
+    }
+    INGREDIENTS {
+        string text
+        number amount
+        string unit
+        string name
+        number position
+    }
+    STEPS {
+        string text
+        number position
+    }
+    FOLDERS {
+        string ownerUid
+        string name
+        number position
+        string sortMode
+    }
+```
+
+## Access
+
+### `members/{uid}`
+
+The allowlist. Without a document here, every other rule refuses. Written only by the owner in the Firebase console; readable only by the person it names.
+
+| Field | Type | Notes |
+|---|---|---|
+| `name` | string | For recognising it in the console |
+| `householdId` | string | → `households`. Which home this person belongs to, e.g. `home`. On sign-in the app creates that household (if it doesn't exist) or adds the person to it |
+
+To add someone: they sign in once, then Firebase console → Authentication → Users, copy their User UID → Firestore → `members` → add a document with that UID as its ID and the two fields. Removing the document removes access.
+
+### `users/{uid}`
+
+Made on first sign-in. Readable by that person and the other member of their household (for names on shared things); writable only by that person.
+
+| Field | Type | Notes |
+|---|---|---|
+| `name` | string | From the Google account |
+| `email` | string | |
+| `views` | map | Settings for places with no document of their own, the same on phone and web: `{recipes: {sort, groupByTag}, unfiled: {sort}}`. `recipes.sort` is `title`, `created` or `updated`; `unfiled.sort` takes the folder sort values |
+
+## Household
+
+### `households/{hid}`
+
+One per home. There are no invites: a person may create the household, or add themselves to `memberUids`, only if their own `members` document names it. Readable and writable by its members.
+
+| Field | Type | Notes |
+|---|---|---|
+| `memberUids` | array of string | → `users`. The owner and partner |
+
+### `households/{hid}/stores/{storeId}`
+
+A place you shop, shared by both people and used by every list, private ones included. Readable and writable by household members.
+
+| Field | Type | Notes |
+|---|---|---|
+| `name` | string | e.g. Safeway, Home Depot |
+| `position` | number | Order in the store filter |
+| `searchUrl` | string | Round 2. e.g. `https://www.homedepot.com/s/{item}` |
+
+Deleting a store leaves its ID in tags the phone may not be allowed to edit (the other person's private lists). So the app ignores store IDs that no longer exist and drops them the next time it saves that item or remembered item. An item tagged only with a deleted store becomes any-store; that list's walking order for the store goes unused.
+
+## Pages
+
+A page is anything opened from the home screen: a note, a shopping list or (round 2) a recipe. Readable and writable by `ownerUid` and anyone in `sharedWith`; only the owner can change `sharedWith`. A page's kind never changes.
+
+### `pages/{pageId}`: every kind
+
+| Field | Type | Notes |
+|---|---|---|
+| `kind` | string | `note`, `shopping` or `recipe` |
+| `title` | string | |
+| `ownerUid` | string | → `users` |
+| `sharedWith` | array of string | → `users`. Empty = private |
+| `folderPos` | map | `{uid: {folderId, position}}`: where the page sits for each person. No entry = Unfiled. Each person may change only their own entry. Notes and shopping lists only |
+| `newFor` | array of string | → `users`. Shared with them and not opened yet, shown with a "new" badge in Unfiled (or the Recipes view). The owner adds the person when sharing; each person may remove only themselves |
+
+Anyone who can read a page can read all of it, so the other person can see your folder's ID on a shared page (never its name: folders are private).
+
+### Notes: fields on the page when `kind` is `note`
+
+No subcollections.
+
+| Field | Type | Notes |
+|---|---|---|
+| `body` | string | Markdown: paragraphs, headings, bullets, numbered lists, tables, checkboxes (`- [ ]`, `- [x]`), and images by URL (`![](https://…)`, nothing stored). A document holds up to 1 MiB |
+| `rev` | number | Goes up by 1 with each save. The rules refuse a save of `body` unless the new `rev` is the stored one plus 1, so a save that started from an older version is refused |
+
+When a save is refused (the other person saved first, or both edited offline), the app saves its text as a new page "Title (conflicted copy)" beside the original, in the same folder and shared the same way. A refused write is rolled back in Firestore's local cache, so the app keeps unsaved text on its own until the save is confirmed.
+
+### Shopping lists: fields on the page when `kind` is `shopping`
+
+| Field | Type | Notes |
+|---|---|---|
+| `defaultAisleOrder` | array of string | → this list's `aisles`. The walking order for All, and for any store without its own |
+| `storeAisleOrders` | map | `{storeId: [aisleId, …]}`: a store's own walking order on this list. No entry = the default order |
+
+### `pages/{pageId}/aisles/{aisleId}`
+
+Each list has its own aisles, so Hardware's Lumber never shows on Grocery. A new list starts with the aisle rules' grocery set, or with none. Access as its page.
+
+| Field | Type | Notes |
+|---|---|---|
+| `name` | string | e.g. Produce, Lumber |
+
+### `pages/{pageId}/rememberedItems/{key}`
+
+Everything ever added to this list, kept after its entries are cleared. Used for suggestions and to remember your aisle and store choices. Access as its page.
+
+The document ID is the **cleaned-up name**: lowercase, trimmed, spaces collapsed, and plurals made singular by a few cautious rules plus an exception list (so "hummus" and "glasses" survive). Characters not allowed in a document ID, such as `/`, are escaped. A name-based ID means the app can look an item up directly while you type, and two phones adding the same thing offline write to the same document instead of making duplicates.
+
+| Field | Type | Notes |
+|---|---|---|
+| `name` | string | As last typed, e.g. Red onions |
+| `aisleId` | string | → this list's `aisles`. Your choice, which beats the aisle rules. Updated whenever you change an entry's aisle |
+| `storeIds` | array of string | → `stores`. Updated whenever you change an entry's store tags; copied onto the entry when it's added again |
+| `lastUsed` | timestamp | Suggestions sort by this, newest first |
+
+Notes are not remembered: a picked suggestion starts with an empty note.
+
+### `pages/{pageId}/shoppingEntries/{entryId}`
+
+One thing to buy, shown under its aisle. Access as its page.
+
+| Field | Type | Notes |
+|---|---|---|
+| `storeIds` | array of string | → `stores`. Empty = any store, shown under every filter |
+| `name` | string | Matches a remembered item on this list by its cleaned-up name |
+| `aisleId` | string | → this list's `aisles`. Empty = Other |
+| `note` | string | Instead of a quantity, e.g. 2 lb, or a brand |
+| `checked` | bool | Checked entries go to the collapsed "Checked (n)" group |
+| `checkedAt` | timestamp | Order within Checked |
+| `position` | number | Within its aisle |
+| `addedBy` | string | → `users`. Set once |
+| `checkedBy` | string | → `users`. Who last checked it. Empty when unchecked |
+
+### Recipes (round 2): fields on the page when `kind` is `recipe`
+
+Recipes have their own Recipes view and are never in folders. The view filters by tags (a recipe must have every picked tag), sorts by title, created or updated, and can group under a heading per tag (a recipe appears under each of its tags; untagged ones under "No tag").
+
+| Field | Type | Notes |
+|---|---|---|
+| `servings` | number | As written; ½×, 1× and 2× scale from this |
+| `sourceUrl` | string | The page it was imported from |
+| `tags` | array of string | e.g. `baby`, `breakfast`. Plain words, suggested from tags already used so case variants don't split |
+
+### `pages/{pageId}/ingredients/{ingredientId}`
+
+Access as its page. Imported sites give plain lines, so the original is kept and the parts the app can work out sit beside it. A line it can't split still shows as written; it just doesn't scale.
+
+| Field | Type | Notes |
+|---|---|---|
+| `text` | string | As written, e.g. 2 large cloves garlic, minced |
+| `amount` | number | e.g. 2. Empty if it couldn't be worked out |
+| `unit` | string | e.g. clove, cup, g |
+| `name` | string | e.g. garlic. What goes on the shopping list, with the scaled amount as its note |
+| `position` | number | |
+
+### `pages/{pageId}/steps/{stepId}`
+
+Access as its page.
+
+| Field | Type | Notes |
+|---|---|---|
+| `text` | string | One instruction |
+| `position` | number | |
+
+## Personal
+
+### `folders/{folderId}`
+
+Each person's own; never readable by the other. One level only, holding notes and shopping lists. Deleting a folder moves its pages to Unfiled (it removes the owner's `folderPos` entries).
+
+| Field | Type | Notes |
+|---|---|---|
+| `ownerUid` | string | → `users` |
+| `name` | string | e.g. Woodworking |
+| `position` | number | Order on the home screen |
+| `sortMode` | string | `manual`, `title`, `updated` or `created`. Manual uses each page's `folderPos` position |
+
+## Left for later
+
+- **Web recipe import** (round 2): a browser can't fetch another site's page, so importing on the website needs a small server function, against the no-backend decision. The Android app can import by itself (share a recipe page from Chrome to Lists).
+- **Uploaded photos**: would need Firebase Storage, its own rules and probably a billing plan change. Images by URL work now.
