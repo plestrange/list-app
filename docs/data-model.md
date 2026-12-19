@@ -13,7 +13,8 @@ _Last updated: 2026-12-19_
 - **Members only.** Every rule that allows anything also requires a document at `members/{uid}`. Only the owner adds those, by hand in the Firebase console; no rule lets anyone write to `members/`. A signed-in stranger sees "This account isn't set up for Lists" and nothing else.
 - **IDs are made on the device** (Firestore's random 20-character IDs), so something created offline keeps its identity when it syncs. The exception is `rememberedItems`, whose ID is the item's cleaned-up name (see below).
 - **Every document has `createdAt` and `updatedAt`.** Keep's own times carry over on import. These fields are left out of the tables below.
-- **Only pages go to Trash.** Deleting a page sets `deletedAt` on the page alone, and restoring clears it, so both are one atomic write however many documents sit under the page. Only the page's owner can trash, restore or permanently delete it. While a page is in Trash, the rules refuse creates and updates in its subcollections (so nothing added offline lands under it) but allow the owner's deletes. Emptying needs no server: when the owner's app starts, it permanently deletes each of their pages that has been in Trash for 30 days or more, deleting the subcollections first and the page last, in batches. If the app stops partway, the page is still in Trash and the next start finishes the job. Everything else (a shopping item, cleared checked items, an aisle, a remembered item, a folder) is deleted for real, with an undo snackbar. *(Changed 2026-12-19 from a Firestore TTL policy after the PR #10 review: TTL doesn't cascade, and stamping and clearing hundreds of child documents isn't atomic.)*
+- **Only pages go to Trash.** Deleting a page sets `deletedAt` on the page alone, and restoring clears it, so both are one atomic write however many documents sit under the page. Only the page's owner can trash, restore or permanently delete it. Writes under a trashed page are still allowed, so the other person's offline edits survive a mistaken delete and come back on restore; the rules refuse writes under a page only once it no longer exists. Emptying needs no server: when the owner's app starts, it permanently deletes each of their pages that has been in Trash for 30 days or more, deleting the subcollections in batches, checking again that none are left, and deleting the page last. If the app stops partway, the page is still in Trash and the next start finishes the job. Everything else (a shopping item, cleared checked items, an aisle, a remembered item, a folder) is deleted for real, with an undo snackbar. *(Changed 2026-12-19 from a Firestore TTL policy after the PR #10 review: TTL doesn't cascade, and stamping and clearing hundreds of child documents isn't atomic.)*
+- **Every page is created with `folderPos: {}`, `newFor: []` and `sharedWith: []`**, so the rules that compare old and new values of those fields always have something to compare.
 - **Page writes change named fields only:** `update()` with dotted paths (`folderPos.<uid>`, `storeAisleOrders.<storeId>`, `title`), never `set()` on an existing page and never a whole map. Firestore merges concurrent writes to different fields of a document only this way, so one person filing a page doesn't undo the other's change.
 - **Each shopping item is its own document**, so checking off milk in the store while your partner adds eggs at home never overwrite each other. Firestore merges at the document level.
 - **A note is one Markdown text** in `body` on its page. Saves are guarded by `saveId` and `baseSaveId` (below), so two edits of the same note never silently overwrite each other.
@@ -68,6 +69,7 @@ erDiagram
         string body
         string saveId
         string baseSaveId
+        map lastSaveBy
         array defaultAisleOrder
         map storeAisleOrders
         number servings
@@ -122,7 +124,7 @@ The allowlist. Without a document here, every other rule refuses. Written only b
 | Field | Type | Notes |
 |---|---|---|
 | `name` | string | For recognising it in the console |
-| `householdId` | string | → `households`. Which home this person belongs to, e.g. `home`. On sign-in the app creates that household (if it doesn't exist) or adds the person to it |
+| `householdId` | string | → `households`. Which home this person belongs to, e.g. `home`. On sign-in the app joins it with one write, `set({memberUids: arrayUnion(uid)}, merge)`, which creates the household if it doesn't exist; no read first, so an empty cache can't make it overwrite the list |
 
 To add someone: they sign in once, then Firebase console → Authentication → Users, copy their User UID → Firestore → `members` → add a document with that UID as its ID and the two fields. Removing the document removes access.
 
@@ -140,7 +142,7 @@ Made on first sign-in. Readable by that person and the other member of their hou
 
 ### `households/{hid}`
 
-One per home. There are no invites: a person may create the household, or add themselves to `memberUids`, only if their own `members` document names it. Readable by its members. An update may only add `request.auth.uid` to `memberUids`, never remove anyone; removing someone is done in the console, like `members`.
+One per home. There are no invites: a person may create the household, or add themselves to `memberUids`, only if their own `members` document names it. Readable by its members. A create may only be `memberUids: [request.auth.uid]`, and an update may only add `request.auth.uid`, never remove anyone; removing someone is done in the console, like `members`.
 
 | Field | Type | Notes |
 |---|---|---|
@@ -185,10 +187,13 @@ No subcollections.
 | `body` | string | Markdown: paragraphs, headings, bullets, numbered lists, tables, checkboxes (`- [ ]`, `- [x]`), and images by URL (`![](https://…)`, nothing stored). A document holds up to 1 MiB |
 | `saveId` | string | A fresh random ID written with every save of `body`. Required when a note is created (the rules check), so the first save has something to match |
 | `baseSaveId` | string | The `saveId` of the version this save was edited from. The rules refuse a change to `body` unless `baseSaveId` equals the stored `saveId` and `saveId` is new |
+| `lastSaveBy` | map | `{uid: saveId}`: each person's latest save that landed. The rules require every body save to set `lastSaveBy.<your uid>` to its `saveId`, so the app can tell later whether a save landed however many saves came after it |
 
 Why IDs and not a counter: a phone that saves twice offline queues two writes, each worked out from its own cache. With a counter, if the other phone saved in between, the first queued write is refused but the second (stored + 1) would pass and overwrite. With IDs, the second names a save that never landed, so it's refused too. *(Changed 2026-12-19 from `rev` after the PR #10 review.)*
 
-When a save is refused (the other person saved first, or both edited offline), the app saves its text as a new page "Title (conflicted copy)" beside the original, in the same folder and shared the same way. A refused write is rolled back in Firestore's local cache, and the app may have been closed by the time it's refused. So each unsaved text is also **stored on the device**, with the `saveId` of the save that carries it, until the save is confirmed. At startup, the next time the phone is online and its queued writes have settled, the app checks each stored text against the server's copy: if the server's `saveId` or `baseSaveId` is the stored one, or the bodies match, the save landed and the stored text is dropped; otherwise it becomes the conflicted copy.
+When a save is refused (the other person saved first, or both edited offline), the app saves its text as a new page "Title (conflicted copy)" beside the original, in the same folder and shared the same way. A refused write is rolled back in Firestore's local cache, and the app may have been closed by the time it's refused. So each unsaved text is also **stored on the device**, with the `saveId` of the save that carries it, until the save is confirmed. At startup, the next time the phone is online and its queued writes have settled, the app checks each stored text against the server's copy: if `lastSaveBy.<your uid>` is the stored `saveId`, or the bodies match, the save landed and the stored text is dropped; otherwise it becomes the conflicted copy. If the page is gone (emptied from Trash), the stored text becomes a new private note in Unfiled.
+
+A conflicted copy is owned by whoever made it, so "shared the same way" means its `sharedWith` is the original's owner plus the original's `sharedWith`, minus yourself.
 
 ### Shopping lists: fields on the page when `kind` is `shopping`
 
