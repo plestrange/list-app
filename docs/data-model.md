@@ -173,7 +173,7 @@ A page is anything opened from the home screen: a note, a shopping list or (roun
 | `ownerUid` | string | → `users` |
 | `sharedWith` | array of string | → `users`. Empty = private |
 | `folderPos` | map | `{uid: {folderId, position}}`: where the page sits for each person. `folderId: null` = Unfiled with a manual position; no entry = Unfiled too, after the positioned pages (a page just shared with you). Each person may change only their own entry. Notes and shopping lists only |
-| `deletedAt` | timestamp | Set when the owner moves the page to Trash; absent otherwise (restore uses `FieldValue.delete()`, never `null`). Owner only. Never used in a query: a Firestore filter on a missing field matches nothing, so the app loads your pages and separates Trash on the device |
+| `deletedAt` | timestamp | Set when the owner moves the page to Trash; absent otherwise (restore uses `FieldValue.delete()`, never `null`). Owner only. Never used in a query: a Firestore filter on a missing field matches nothing, so the app loads your pages and separates Trash on the device. "Your pages" is two queries merged on the device, `ownerUid == you` and `sharedWith array-contains you`, because the rules refuse any query that could return a page you can't read |
 | `newFor` | array of string | → `users`. Shared with them and not opened yet, shown with a "new" badge in Unfiled (or the Recipes view). The owner adds the person when sharing; each person may remove only themselves |
 
 Anyone who can read a page can read all of it, so the other person can see your folder's ID on a shared page (never its name: folders are private).
@@ -278,7 +278,7 @@ Access as its page.
 
 ### `folders/{folderId}`
 
-Each person's own; never readable by the other. One level only, holding notes and shopping lists. Deleting a folder moves its pages to Unfiled (it removes the owner's `folderPos` entries).
+Each person's own; never readable by the other. One level only, holding notes and shopping lists. Deleting a folder moves its pages to Unfiled (it sets the owner's `folderPos` entries' `folderId` to null). A `folderPos` entry that names a folder which no longer exists (an offline write from another device, a deletion cut off partway) also counts as Unfiled, the way deleted stores are ignored.
 
 | Field | Type | Notes |
 |---|---|---|
