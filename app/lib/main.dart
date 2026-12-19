@@ -28,6 +28,10 @@ const firstFrameMarker = 'Lists: first frame drawn';
 class ListsApp extends ConsumerWidget {
   const ListsApp({super.key});
 
+  /// The widest the app gets: a wider window (the web on a laptop) shows a
+  /// centred column of this width.
+  static const maxContentWidth = 720.0;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return MaterialApp.router(
@@ -36,6 +40,15 @@ class ListsApp extends ConsumerWidget {
       darkTheme: buildDarkTheme(),
       themeMode: ThemeMode.system,
       routerConfig: ref.watch(routerProvider),
+      builder: (context, child) => ColoredBox(
+        color: Theme.of(context).colorScheme.surfaceContainerLow,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: maxContentWidth),
+            child: child,
+          ),
+        ),
+      ),
     );
   }
 }
