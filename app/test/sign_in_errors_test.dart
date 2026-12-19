@@ -15,12 +15,15 @@ void main() {
     expect(resultForFirebaseError('user-cancelled'), SignInResult.cancelled);
   });
 
+  test('a blocked popup says so, since retrying alone never helps', () {
+    expect(resultForFirebaseError('popup-blocked'), SignInResult.popupBlocked);
+  });
+
   test('anything else is a failure', () {
     expect(
       resultForFirebaseError('network-request-failed'),
       SignInResult.failed,
     );
-    expect(resultForFirebaseError('popup-blocked'), SignInResult.failed);
     expect(resultForFirebaseError('unauthorized-domain'), SignInResult.failed);
   });
 }

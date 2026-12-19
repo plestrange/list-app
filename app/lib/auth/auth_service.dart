@@ -11,9 +11,10 @@ class AppUser {
 }
 
 /// How a sign-in attempt ended. [cancelled] is the person closing the account
-/// picker, which isn't an error; [failed] is anything else (no signal, a
+/// picker, which isn't an error; [popupBlocked] is a browser refusing the web
+/// version's Google popup; [failed] is anything else (no signal, a
 /// misconfigured build).
-enum SignInResult { signedIn, cancelled, failed }
+enum SignInResult { signedIn, cancelled, popupBlocked, failed }
 
 /// Signing in and out. The app uses [FirebaseAuthService]; tests use a fake.
 abstract interface class AuthService {

@@ -18,14 +18,17 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     final result = await ref.read(authServiceProvider).signIn();
     if (!mounted) return;
     setState(() => _busy = false);
-    if (result == SignInResult.failed) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            "Couldn't sign in. Check your connection and try again.",
-          ),
-        ),
-      );
+    final message = switch (result) {
+      SignInResult.signedIn || SignInResult.cancelled => null,
+      SignInResult.popupBlocked =>
+        'Your browser blocked the sign-in window. '
+            'Allow pop-ups for this site and try again.',
+      SignInResult.failed =>
+        "Couldn't sign in. Check your connection and try again.",
+    };
+    if (message != null) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
     }
   }
 

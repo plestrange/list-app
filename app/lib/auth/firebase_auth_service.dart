@@ -70,7 +70,7 @@ class FirebaseAuthService implements AuthService {
       return SignInResult.signedIn;
     } on FirebaseAuthException catch (e) {
       final result = resultForFirebaseError(e.code);
-      if (result == SignInResult.failed) {
+      if (result != SignInResult.cancelled) {
         debugPrint('Web sign-in failed: ${e.code} ${e.message}');
       }
       return result;
