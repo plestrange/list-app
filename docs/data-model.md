@@ -173,7 +173,7 @@ A page is anything opened from the home screen: a note, a shopping list or (roun
 | `ownerUid` | string | → `users` |
 | `sharedWith` | array of string | → `users`. Empty = private |
 | `folderPos` | map | `{uid: {folderId, position}}`: where the page sits for each person. `folderId: null` = Unfiled with a manual position; no entry = Unfiled too, after the positioned pages (a page just shared with you). Each person may change only their own entry. Notes and shopping lists only |
-| `deletedAt` | timestamp | Set when the owner moves the page to Trash; absent otherwise. Owner only |
+| `deletedAt` | timestamp | Set when the owner moves the page to Trash; absent otherwise (restore uses `FieldValue.delete()`, never `null`). Owner only. Never used in a query: a Firestore filter on a missing field matches nothing, so the app loads your pages and separates Trash on the device |
 | `newFor` | array of string | → `users`. Shared with them and not opened yet, shown with a "new" badge in Unfiled (or the Recipes view). The owner adds the person when sharing; each person may remove only themselves |
 
 Anyone who can read a page can read all of it, so the other person can see your folder's ID on a shared page (never its name: folders are private).
@@ -186,7 +186,7 @@ No subcollections.
 |---|---|---|
 | `body` | string | Markdown: paragraphs, headings, bullets, numbered lists, tables, checkboxes (`- [ ]`, `- [x]`), and images by URL (`![](https://…)`, nothing stored). A document holds up to 1 MiB |
 | `saveId` | string | A fresh random ID written with every save of `body`. Required when a note is created (the rules check), so the first save has something to match |
-| `baseSaveId` | string | The `saveId` of the version this save was edited from. The rules refuse a change to `body` unless `baseSaveId` equals the stored `saveId` and `saveId` is new |
+| `baseSaveId` | string | The `saveId` of the version this save was edited from. Any write that changes `body`, `saveId` or `baseSaveId` must change all three as a save: a new `saveId`, `baseSaveId` equal to the stored `saveId`, and `lastSaveBy.<your uid>` set to the new `saveId`. Otherwise the rules refuse it. (The app also skips saves whose body hasn't changed.) |
 | `lastSaveBy` | map | `{uid: saveId}`: each person's latest save that landed. The rules require every body save to set `lastSaveBy.<your uid>` to its `saveId`, so the app can tell later whether a save landed however many saves came after it |
 
 Why IDs and not a counter: a phone that saves twice offline queues two writes, each worked out from its own cache. With a counter, if the other phone saved in between, the first queued write is refused but the second (stored + 1) would pass and overwrite. With IDs, the second names a save that never landed, so it's refused too. *(Changed 2026-12-19 from `rev` after the PR #10 review.)*
