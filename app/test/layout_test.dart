@@ -12,7 +12,7 @@ void main() {
     await pumpApp(t, auth);
   }
 
-  testWidgets('a wide browser window shows a centred column', (t) async {
+  testWidgets('a wide laptop window shows a centred column', (t) async {
     await pumpAt(
       t,
       const Size(1400, 900),
@@ -21,7 +21,23 @@ void main() {
     final screen = t.getRect(find.byType(Scaffold).first);
     expect(screen.width, ListsApp.maxContentWidth);
     expect(screen.center.dx, 700);
-  });
+  }, variant: TargetPlatformVariant.desktop());
+
+  testWidgets(
+    'a phone turned sideways still uses the full width',
+    (t) async {
+      await pumpAt(
+        t,
+        const Size(900, 400),
+        FakeAuth(user: FakeAuth.signedInUser),
+      );
+      expect(t.getRect(find.byType(Scaffold).first).width, 900);
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
+  );
 
   testWidgets('a phone uses the full width', (t) async {
     await pumpAt(
