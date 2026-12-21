@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart' hide Page;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -10,6 +12,7 @@ import '../data/positions.dart';
 import '../data/user_repository.dart';
 import 'folder_dialogs.dart';
 import 'folder_list.dart';
+import 'trash_undo.dart';
 import 'sort_menu.dart';
 
 const unfiledId = 'unfiled';
@@ -107,6 +110,22 @@ class FolderScreen extends ConsumerWidget {
         );
     }
 
+    Widget rowMenu(Page page) => PopupMenuButton<void>(
+      tooltip: 'Page menu',
+      itemBuilder: (context) => [
+        PopupMenuItem<void>(
+          onTap: () => unawaited(
+            trashWithUndo(
+              ref.read(pageRepositoryProvider),
+              ScaffoldMessenger.of(context),
+              page.id,
+            ),
+          ),
+          child: const Text('Delete'),
+        ),
+      ],
+    );
+
     void open(Page page) => context.push('/note/${page.id}');
 
     Future<void> newNote() async {
@@ -177,15 +196,21 @@ class FolderScreen extends ConsumerWidget {
                 key: ValueKey(sorted[i].id),
                 title: Text(sorted[i].displayTitle),
                 onTap: () => open(sorted[i]),
-                trailing: ReorderableDragStartListener(
-                  index: i,
-                  child: Tooltip(
-                    message: 'Reorder',
-                    child: Icon(
-                      Icons.drag_handle,
-                      color: theme.colorScheme.onSurfaceVariant,
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    rowMenu(sorted[i]),
+                    ReorderableDragStartListener(
+                      index: i,
+                      child: Tooltip(
+                        message: 'Reorder',
+                        child: Icon(
+                          Icons.drag_handle,
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
                     ),
-                  ),
+                  ],
                 ),
               ),
             )
@@ -196,6 +221,7 @@ class FolderScreen extends ConsumerWidget {
                     key: ValueKey(p.id),
                     title: Text(p.displayTitle),
                     onTap: () => open(p),
+                    trailing: rowMenu(p),
                   ),
               ],
             ),

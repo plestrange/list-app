@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../auth/auth_service.dart';
 import '../notes/note_saver.dart';
+import 'page_repository.dart';
 import 'firestore.dart';
 import 'user_repository.dart';
 
@@ -60,6 +61,14 @@ final postMembershipProvider = Provider<void>((ref) {
           .read(noteSaverProvider)
           .reconcile()
           .catchError((Object e) => debugPrint('Could not settle drafts: $e')),
+    );
+    // Empties my Trash of pages deleted 30 or more days ago.
+    unawaited(
+      ref
+          .read(pageRepositoryProvider)
+          .purgeExpired(user.uid)
+          .then<void>((_) {})
+          .catchError((Object e) => debugPrint('Could not empty Trash: $e')),
     );
   }, fireImmediately: true);
 });

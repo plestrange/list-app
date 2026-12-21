@@ -2,12 +2,14 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import 'auth/auth_service.dart';
 import 'data/folder_repository.dart';
 import 'folders/folder_dialogs.dart';
 import 'data/positions.dart';
 import 'folders/folder_list.dart';
+import 'sync_mark.dart';
 
 /// The home screen. Folders and cards arrive in stage 2; for now it shows the
 /// empty state and the account menu.
@@ -23,6 +25,17 @@ class HomeScreen extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('Lists'),
         actions: [
+          const SyncMark(),
+          IconButton(
+            tooltip: 'Search',
+            icon: const Icon(Icons.search),
+            onPressed: () => unawaited(context.push('/search')),
+          ),
+          IconButton(
+            tooltip: 'Trash',
+            icon: const Icon(Icons.delete_outline),
+            onPressed: () => unawaited(context.push('/trash')),
+          ),
           IconButton(
             tooltip: 'New folder',
             icon: const Icon(Icons.create_new_folder_outlined),

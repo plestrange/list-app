@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart' hide Page;
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../data/folder_repository.dart';
@@ -10,6 +11,7 @@ import '../data/models.dart';
 import '../data/page_repository.dart';
 import '../folders/folder_list.dart' show currentUid;
 import '../folders/folder_screen.dart' show unfiledId;
+import '../folders/trash_undo.dart';
 import 'markdown_tasks.dart';
 import 'move_to_folder.dart';
 import 'note_saver.dart';
@@ -272,6 +274,24 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
     );
   }
 
+  Future<void> _delete() async {
+    final page = _page;
+    if (page == null) return;
+    // The folder screen's messenger: this screen's goes with it.
+    final messenger = ScaffoldMessenger.of(context);
+    final router = GoRouter.of(context);
+    // Save what was typed first; the page is gone from the lists after this.
+    _saveBody();
+    _saveTitle();
+    final undo = trashWithUndo(_pages, messenger, page.id);
+    if (router.canPop()) {
+      router.pop();
+    } else {
+      router.go('/');
+    }
+    await undo;
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -310,6 +330,10 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
               PopupMenuItem<void>(
                 onTap: () => unawaited(_move()),
                 child: const Text('Move to folder'),
+              ),
+              PopupMenuItem<void>(
+                onTap: () => unawaited(_delete()),
+                child: const Text('Delete'),
               ),
             ],
           ),
