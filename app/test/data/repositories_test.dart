@@ -109,6 +109,59 @@ void main() {
     });
   });
 
+  test('filing a page (setPlacement, deleteFolder, restoreFolder) leaves its '
+      'updatedAt alone', () async {
+    final stamp = Timestamp.fromDate(DateTime(2026, 1, 2, 3, 4, 5));
+    await db.collection('pages').doc('p').set({
+      'kind': 'note',
+      'title': 'T',
+      'ownerUid': uid,
+      'body': '',
+      'sharedWith': <String>[],
+      'newFor': <String>[],
+      'folderPos': {
+        uid: {'folderId': 'f1', 'position': 1024},
+      },
+      'createdAt': stamp,
+      'updatedAt': stamp,
+    });
+    await db.collection('folders').doc('f1').set({
+      'ownerUid': uid,
+      'name': 'F',
+      'position': 1024,
+      'sortMode': 'manual',
+      'createdAt': stamp,
+      'updatedAt': stamp,
+    });
+    Future<Object?> updatedAt() async =>
+        (await _data(db, 'pages/p'))['updatedAt'];
+    final page = Page.fromSnapshot(await db.doc('pages/p').get());
+    final folder = Folder.fromSnapshot(await db.doc('folders/f1').get());
+
+    await pages.setPlacement(
+      'p',
+      uid,
+      const Placement(folderId: 'f1', position: 2048),
+    );
+    expect(await updatedAt(), stamp);
+
+    unawaited(folders.deleteFolder(uid, folder, [page]));
+    await pumpEventQueue();
+    expect(
+      ((await _data(db, 'pages/p'))['folderPos']! as Map)[uid]['folderId'],
+      isNull,
+    );
+    expect(await updatedAt(), stamp);
+
+    unawaited(folders.restoreFolder(uid, folder, [page]));
+    await pumpEventQueue();
+    expect(
+      ((await _data(db, 'pages/p'))['folderPos']! as Map)[uid]['folderId'],
+      'f1',
+    );
+    expect(await updatedAt(), stamp);
+  });
+
   test('setPlacement on a page deleted meanwhile fails instead of recreating '
       'it', () async {
     await expectLater(
@@ -204,7 +257,6 @@ void main() {
       'folderId': 'theirs',
       'position': 7,
     });
-    expect(p1['updatedAt'], isNotNull);
 
     unawaited(folders.restoreFolder(uid, folder, inFolder));
     await pumpEventQueue();

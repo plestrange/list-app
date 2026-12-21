@@ -109,10 +109,7 @@ class FolderRepository {
       _db
           .collection('pages')
           .doc(page.id)
-          .update({
-            'folderPos.$uid.folderId': toFolderId,
-            'updatedAt': FieldValue.serverTimestamp(),
-          })
+          .update({'folderPos.$uid.folderId': toFolderId})
           .catchError(
             (Object e) => debugPrint('Could not move page ${page.id}: $e'),
           );

@@ -4,6 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'auth/auth_service.dart';
+import 'data/folder_repository.dart';
+import 'folders/folder_dialogs.dart';
+import 'data/positions.dart';
+import 'folders/folder_list.dart';
 
 /// The home screen. Folders and cards arrive in stage 2; for now it shows the
 /// empty state and the account menu.
@@ -12,7 +16,6 @@ class HomeScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
     final user =
         ref.watch(currentUserProvider).value ??
         ref.read(authServiceProvider).current;
@@ -20,6 +23,24 @@ class HomeScreen extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('Lists'),
         actions: [
+          IconButton(
+            tooltip: 'New folder',
+            icon: const Icon(Icons.create_new_folder_outlined),
+            onPressed: () async {
+              final name = await showNewFolderDialog(context);
+              if (name == null) return;
+              final folders = ref.read(foldersProvider).value ?? const [];
+              await ref
+                  .read(folderRepositoryProvider)
+                  .createFolder(
+                    user?.uid ?? '',
+                    name,
+                    position: positionAfter(
+                      folders.isEmpty ? null : folders.last.position,
+                    ),
+                  );
+            },
+          ),
           PopupMenuButton<void>(
             tooltip: 'Account',
             icon: const Icon(Icons.account_circle_outlined),
@@ -40,14 +61,7 @@ class HomeScreen extends ConsumerWidget {
           ),
         ],
       ),
-      body: Center(
-        child: Text(
-          'Nothing here yet',
-          style: theme.textTheme.titleMedium?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
-        ),
-      ),
+      body: const FolderList(),
     );
   }
 }

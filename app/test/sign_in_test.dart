@@ -12,7 +12,7 @@ void main() {
 
   testWidgets('signed in shows home with the user name in the menu', (t) async {
     await pumpApp(t, FakeAuth(user: FakeAuth.signedInUser));
-    expect(find.text('Nothing here yet'), findsOneWidget);
+    expect(find.text('Unfiled'), findsOneWidget);
     await t.tap(find.byTooltip('Account'));
     await t.pumpAndSettle();
     expect(find.text('Pat'), findsOneWidget);
@@ -22,7 +22,7 @@ void main() {
     await pumpApp(t, FakeAuth(user: null));
     await t.tap(find.text('Sign in with Google'));
     await t.pumpAndSettle();
-    expect(find.text('Nothing here yet'), findsOneWidget);
+    expect(find.text('Unfiled'), findsOneWidget);
   });
 
   testWidgets('cancelling sign-in stays on sign-in with no error', (t) async {
