@@ -109,6 +109,20 @@ class PageRepository {
     }
   }
 
+  /// The page as the server has it now (not the offline cache), or null when it
+  /// doesn't exist. Throws when offline, or permission-denied when it can't be
+  /// read (unshared).
+  Future<Page?> fetchFromServer(String id) async {
+    final snap = await _pages
+        .doc(id)
+        .get(const GetOptions(source: Source.server));
+    return snap.exists ? Page.fromSnapshot(snap) : null;
+  }
+
+  /// Completes once every write queued so far has reached the server, which
+  /// happens only online.
+  Future<void> waitForPendingWrites() => _db.waitForPendingWrites();
+
   /// Files the page for [uid] only: touches `folderPos.<uid>` and nothing else,
   /// `updatedAt` included (filing a page isn't a change to the page).
   Future<void> setPlacement(String id, String uid, Placement placement) =>

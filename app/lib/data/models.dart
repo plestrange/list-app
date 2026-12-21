@@ -101,6 +101,7 @@ class Page {
     required this.newFor,
     required this.body,
     required this.saveId,
+    required this.lastSaveBy,
     required this.createdAt,
     required this.updatedAt,
     required this.deletedAt,
@@ -124,6 +125,12 @@ class Page {
       newFor: _strings(d['newFor']),
       body: d['body'] as String? ?? '',
       saveId: d['saveId'] as String? ?? '',
+      lastSaveBy: {
+        if (d['lastSaveBy'] case final Map<Object?, Object?> m)
+          for (final e in m.entries)
+            if (e.key is String && e.value is String)
+              e.key as String: e.value as String,
+      },
       createdAt: _time(d['createdAt']),
       updatedAt: _time(d['updatedAt']),
       deletedAt: _time(d['deletedAt']),
@@ -139,6 +146,9 @@ class Page {
   final List<String> newFor;
   final String body;
   final String saveId;
+
+  /// Each person's latest body save that landed: uid to saveId.
+  final Map<String, String> lastSaveBy;
   final DateTime? createdAt;
   final DateTime? updatedAt;
   final DateTime? deletedAt;

@@ -6,6 +6,7 @@ import '../auth/auth_service.dart';
 import '../data/folder_repository.dart';
 import '../data/models.dart';
 import '../data/page_repository.dart';
+import '../data/positions.dart';
 import '../data/user_repository.dart';
 import 'folder_dialogs.dart';
 import 'folder_list.dart';
@@ -106,7 +107,32 @@ class FolderScreen extends ConsumerWidget {
         );
     }
 
+    void open(Page page) => context.push('/note/${page.id}');
+
+    Future<void> newNote() async {
+      double? last;
+      for (final p in inFolder) {
+        final at = p.placementFor(uid)?.position;
+        if (at != null && (last == null || at > last)) last = at;
+      }
+      final id = await ref
+          .read(pageRepositoryProvider)
+          .createNote(
+            uid,
+            placement: Placement(
+              folderId: _unfiled ? null : folderId,
+              position: positionAfter(last),
+            ),
+          );
+      if (context.mounted) await context.push('/note/$id?edit=1');
+    }
+
     return Scaffold(
+      floatingActionButton: FloatingActionButton(
+        tooltip: 'New note',
+        onPressed: newNote,
+        child: const Icon(Icons.add),
+      ),
       appBar: AppBar(
         title: Text(_unfiled ? 'Unfiled' : folder!.name),
         actions: [
@@ -150,7 +176,7 @@ class FolderScreen extends ConsumerWidget {
               itemBuilder: (context, i) => ListTile(
                 key: ValueKey(sorted[i].id),
                 title: Text(sorted[i].displayTitle),
-                // TODO(task 7): open /note/:pageId.
+                onTap: () => open(sorted[i]),
                 trailing: ReorderableDragStartListener(
                   index: i,
                   child: Tooltip(
@@ -166,7 +192,11 @@ class FolderScreen extends ConsumerWidget {
           : ListView(
               children: [
                 for (final p in sorted)
-                  ListTile(key: ValueKey(p.id), title: Text(p.displayTitle)),
+                  ListTile(
+                    key: ValueKey(p.id),
+                    title: Text(p.displayTitle),
+                    onTap: () => open(p),
+                  ),
               ],
             ),
     );
