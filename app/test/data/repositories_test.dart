@@ -1,0 +1,256 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:lists/auth/auth_service.dart';
+import 'package:lists/data/folder_repository.dart';
+import 'package:lists/data/models.dart';
+import 'package:lists/data/page_repository.dart';
+import 'package:lists/data/user_repository.dart';
+
+const uid = 'u1';
+
+Future<Map<String, Object?>> _data(
+  FakeFirebaseFirestore db,
+  String path,
+) async => (await db.doc(path).get()).data()!;
+
+void main() {
+  late FakeFirebaseFirestore db;
+  late PageRepository pages;
+  late FolderRepository folders;
+  late UserRepository users;
+
+  setUp(() {
+    db = FakeFirebaseFirestore();
+    pages = PageRepository(db);
+    folders = FolderRepository(db);
+    users = UserRepository(db);
+  });
+
+  test('createNote writes kind note, an empty body, a saveId with baseSaveId '
+      'equal to it and lastSaveBy {me: it}, empty sharedWith and newFor, and '
+      'folderPos with the placement', () async {
+    final id = await pages.createNote(
+      uid,
+      placement: const Placement(folderId: 'f1', position: 2048),
+    );
+    await pumpEventQueue();
+    final d = await _data(db, 'pages/$id');
+    final saveId = d['saveId']! as String;
+    expect(saveId, isNotEmpty);
+    expect(d['kind'], 'note');
+    expect(d['ownerUid'], uid);
+    expect(d['title'], '');
+    expect(d['body'], '');
+    expect(d['baseSaveId'], saveId);
+    expect(d['lastSaveBy'], {uid: saveId});
+    expect(d['sharedWith'], isEmpty);
+    expect(d['newFor'], isEmpty);
+    expect(d['folderPos'], {
+      uid: {'folderId': 'f1', 'position': 2048},
+    });
+    expect(d.containsKey('deletedAt'), isFalse);
+    expect(d['createdAt'], isNotNull);
+    expect(d['updatedAt'], isNotNull);
+  });
+
+  test('the first save of a new note is accepted (rules) and needs no '
+      'conflicted copy', () async {
+    final id = await pages.createNote(
+      uid,
+      placement: const Placement(folderId: null, position: 1024),
+    );
+    await pumpEventQueue();
+    final first = await _data(db, 'pages/$id');
+    final s1 = pages.newSaveId();
+    await pages.saveNoteBody(
+      id,
+      'hello',
+      uid: uid,
+      baseSaveId: first['saveId']! as String,
+      saveId: s1,
+    );
+    final d = await _data(db, 'pages/$id');
+    expect(d['body'], 'hello');
+    expect(d['saveId'], s1);
+    expect(d['baseSaveId'], first['saveId']);
+    expect(d['lastSaveBy'], {uid: s1});
+  });
+
+  test('setPlacement and setTitle use update() on their field only, leaving '
+      'other folderPos entries alone', () async {
+    await db.collection('pages').doc('p').set({
+      'kind': 'note',
+      'title': 'Old',
+      'ownerUid': uid,
+      'body': 'keep',
+      'sharedWith': <String>[],
+      'newFor': <String>[],
+      'folderPos': {
+        'u2': {'folderId': 'theirs', 'position': 5},
+      },
+    });
+    await pages.setPlacement(
+      'p',
+      uid,
+      const Placement(folderId: 'f1', position: 1024),
+    );
+    await pages.setTitle('p', 'New');
+    final d = await _data(db, 'pages/p');
+    expect(d['title'], 'New');
+    expect(d['body'], 'keep');
+    expect(d['folderPos'], {
+      'u2': {'folderId': 'theirs', 'position': 5},
+      uid: {'folderId': 'f1', 'position': 1024},
+    });
+  });
+
+  test('setPlacement on a page deleted meanwhile fails instead of recreating '
+      'it', () async {
+    await expectLater(
+      pages.setPlacement(
+        'missing',
+        uid,
+        const Placement(folderId: null, position: 1),
+      ),
+      throwsA(anything),
+    );
+    expect((await db.doc('pages/missing').get()).exists, isFalse);
+  });
+
+  test('watchMyPages returns only my pages, trashed included', () async {
+    for (final (id, owner, trashed) in [
+      ('a', uid, false),
+      ('b', uid, true),
+      ('c', 'u2', false),
+    ]) {
+      await db.collection('pages').doc(id).set({
+        'kind': 'note',
+        'title': id,
+        'ownerUid': owner,
+        'sharedWith': <String>[],
+        'newFor': <String>[],
+        'folderPos': <String, Object?>{},
+        'body': '',
+        'saveId': 's',
+        if (trashed) 'deletedAt': Timestamp.now(),
+      });
+    }
+    final list = await pages.watchMyPages(uid).first;
+    expect(list.map((p) => p.id).toSet(), {'a', 'b'});
+  });
+
+  test('deleteFolder moves its pages to Unfiled keeping their positions; '
+      'restoreFolder undoes both', () async {
+    final fid = await folders.createFolder(uid, 'Wood', position: 1024);
+    await db.collection('pages').doc('p1').set({
+      'kind': 'note',
+      'title': 'In',
+      'ownerUid': uid,
+      'sharedWith': <String>[],
+      'newFor': <String>[],
+      'folderPos': {
+        uid: {'folderId': fid, 'position': 3072},
+        'u2': {'folderId': 'theirs', 'position': 7},
+      },
+      'body': '',
+      'saveId': 's',
+    });
+    final folder = (await folders.watchFolders(uid).first).single;
+    final inFolder = [
+      Page.fromSnapshot(await db.collection('pages').doc('p1').get()),
+      // a page removed meanwhile must not stop the rest
+      Page.fromSnapshot(
+        await (() async {
+          await db.collection('pages').doc('gone').set({
+            'kind': 'note',
+            'title': 'Gone',
+            'ownerUid': uid,
+            'sharedWith': <String>[],
+            'newFor': <String>[],
+            'folderPos': {
+              uid: {'folderId': fid, 'position': 1},
+            },
+            'body': '',
+            'saveId': 's',
+          });
+          final snap = await db.collection('pages').doc('gone').get();
+          await db.collection('pages').doc('gone').delete();
+          return snap;
+        })(),
+      ),
+    ];
+
+    // The page removed meanwhile is logged and skipped; keep the output clean.
+    final original = debugPrint;
+    debugPrint = (message, {wrapWidth}) {};
+    addTearDown(() => debugPrint = original);
+    await folders.deleteFolder(uid, folder, inFolder);
+    expect((await db.doc('folders/$fid').get()).exists, isFalse);
+    var p1 = await _data(db, 'pages/p1');
+    expect((p1['folderPos']! as Map)[uid], {
+      'folderId': null,
+      'position': 3072,
+    });
+    expect((p1['folderPos']! as Map)['u2'], {
+      'folderId': 'theirs',
+      'position': 7,
+    });
+
+    await folders.restoreFolder(uid, folder, inFolder);
+    final restored = await _data(db, 'folders/$fid');
+    expect(restored['name'], 'Wood');
+    expect(restored['ownerUid'], uid);
+    p1 = await _data(db, 'pages/p1');
+    expect((p1['folderPos']! as Map)[uid], {'folderId': fid, 'position': 3072});
+    expect((await db.doc('pages/gone').get()).exists, isFalse);
+  });
+
+  test('folder writes: create, rename, reposition and sort mode, sorted by '
+      'position', () async {
+    final b = await folders.createFolder(uid, 'B', position: 2048);
+    final a = await folders.createFolder(uid, 'A', position: 1024);
+    await folders.rename(b, 'B2');
+    await folders.setSortMode(b, SortMode.title);
+    var list = await folders.watchFolders(uid).first;
+    expect(list.map((f) => f.id), [a, b]);
+    expect(list.last.name, 'B2');
+    expect(list.last.sortMode, SortMode.title);
+    await folders.setPosition(b, 512);
+    list = await folders.watchFolders(uid).first;
+    expect(list.map((f) => f.id), [b, a]);
+  });
+
+  test(
+    'ensureUser creates once and keeps createdAt on the next sign-in',
+    () async {
+      const user = AppUser(uid: uid, name: 'Pat', email: 'p@example.com');
+      await users.ensureUser(user);
+      final first = await _data(db, 'users/$uid');
+      expect(first['name'], 'Pat');
+      expect(first['email'], 'p@example.com');
+      expect(first['createdAt'], isNotNull);
+
+      await users.ensureUser(
+        const AppUser(uid: uid, name: 'Patrick', email: 'p2@example.com'),
+      );
+      final second = await _data(db, 'users/$uid');
+      expect(second['name'], 'Patrick');
+      expect(second['email'], 'p2@example.com');
+      expect(second['createdAt'], first['createdAt']);
+    },
+  );
+
+  test('the unfiled sort is stored under views.unfiled.sort', () async {
+    await users.ensureUser(
+      const AppUser(uid: uid, name: 'Pat', email: 'p@example.com'),
+    );
+    expect(await users.watchUnfiledSort(uid).first, SortMode.manual);
+    await users.setUnfiledSort(uid, SortMode.title);
+    expect(await users.watchUnfiledSort(uid).first, SortMode.title);
+    final d = await _data(db, 'users/$uid');
+    expect((d['views']! as Map)['unfiled'], {'sort': 'title'});
+    expect(d['name'], 'Pat');
+  });
+}

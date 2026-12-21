@@ -4,15 +4,21 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'auth/auth_service.dart';
 import 'auth/firebase_auth_service.dart';
+import 'data/firestore.dart';
+import 'data/membership.dart';
 import 'router.dart';
 import 'theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final auth = await FirebaseAuthService.start();
+  final db = await startFirestore();
   runApp(
     ProviderScope(
-      overrides: [authServiceProvider.overrideWithValue(auth)],
+      overrides: [
+        authServiceProvider.overrideWithValue(auth),
+        firestoreProvider.overrideWithValue(db),
+      ],
       child: const ListsApp(),
     ),
   );
@@ -41,6 +47,7 @@ class ListsApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(postMembershipProvider);
     return MaterialApp.router(
       title: 'Lists',
       theme: buildLightTheme(),

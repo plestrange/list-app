@@ -1,0 +1,155 @@
+import 'dart:async';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../auth/auth_service.dart';
+import 'firestore.dart';
+import 'models.dart';
+
+/// A note save the rules refused: someone else saved first, or the save was based
+/// on a version that is no longer current.
+class NoteConflict implements Exception {
+  const NoteConflict();
+
+  @override
+  String toString() => 'NoteConflict';
+}
+
+/// pages/{id}. Writes to an existing page use update() with dotted field paths and
+/// name only the fields they change.
+class PageRepository {
+  PageRepository(this._db);
+
+  final FirebaseFirestore _db;
+
+  CollectionReference<Map<String, Object?>> get _pages =>
+      _db.collection('pages');
+
+  /// A fresh random ID for a save of a note's body. The caller makes it so it can
+  /// keep it on the device before the save is sent.
+  String newSaveId() => _pages.doc().id;
+
+  /// My pages, trashed ones included (the app separates Trash on the device).
+  /// Stage 5 merges in a second query, `sharedWith array-contains uid`.
+  Stream<List<Page>> watchMyPages(String uid) => _pages
+      .where('ownerUid', isEqualTo: uid)
+      .snapshots()
+      .map((snap) => [for (final d in snap.docs) Page.fromSnapshot(d)]);
+
+  /// Makes a note and returns its ID at once: the write queues when offline.
+  Future<String> createNote(
+    String uid, {
+    required Placement placement,
+    String title = '',
+    String body = '',
+  }) async {
+    final ref = _pages.doc();
+    final saveId = newSaveId();
+    unawaited(
+      ref
+          .set({
+            'kind': PageKind.note.name,
+            'title': title,
+            'ownerUid': uid,
+            'body': body,
+            'saveId': saveId,
+            'baseSaveId': saveId,
+            'lastSaveBy': {uid: saveId},
+            'sharedWith': <String>[],
+            'newFor': <String>[],
+            'folderPos': {uid: placement.toMap()},
+            'createdAt': FieldValue.serverTimestamp(),
+            'updatedAt': FieldValue.serverTimestamp(),
+          })
+          .catchError((Object e) => debugPrint('Could not create note: $e')),
+    );
+    return ref.id;
+  }
+
+  Future<void> setTitle(String id, String title) => _pages.doc(id).update({
+    'title': title,
+    'updatedAt': FieldValue.serverTimestamp(),
+  });
+
+  /// Saves a note's text. [baseSaveId] is the save this text was edited from and
+  /// [saveId] names this one; the rules refuse the write unless [baseSaveId] is
+  /// still the stored one, which is how two edits never silently overwrite each
+  /// other. Throws [NoteConflict] when refused.
+  Future<void> saveNoteBody(
+    String id,
+    String body, {
+    required String uid,
+    required String baseSaveId,
+    required String saveId,
+  }) async {
+    try {
+      await _pages.doc(id).update({
+        'body': body,
+        'baseSaveId': baseSaveId,
+        'saveId': saveId,
+        'lastSaveBy.$uid': saveId,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    } on FirebaseException catch (e) {
+      if (e.code == 'permission-denied') throw const NoteConflict();
+      rethrow;
+    }
+  }
+
+  /// Files the page for [uid] only: touches `folderPos.<uid>` and nothing else.
+  Future<void> setPlacement(String id, String uid, Placement placement) =>
+      _pages.doc(id).update({
+        'folderPos.$uid': placement.toMap(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+
+  /// True while a write to my folders or pages hasn't reached the server.
+  Stream<bool> watchPendingWrites(String uid) {
+    late final StreamController<bool> controller;
+    final subscriptions = <StreamSubscription<Object?>>[];
+    final pending = [false, false];
+    var last = false;
+    void listenTo(int i, Query<Map<String, Object?>> query) {
+      subscriptions.add(
+        query
+            .where('ownerUid', isEqualTo: uid)
+            .snapshots(includeMetadataChanges: true)
+            .listen((snap) {
+              pending[i] = snap.metadata.hasPendingWrites;
+              final now = pending.any((p) => p);
+              if (now != last) {
+                last = now;
+                controller.add(now);
+              }
+            }, onError: controller.addError),
+      );
+    }
+
+    controller = StreamController<bool>(
+      onListen: () {
+        controller.add(false);
+        listenTo(0, _db.collection('folders'));
+        listenTo(1, _pages);
+      },
+      onCancel: () async {
+        for (final s in subscriptions) {
+          await s.cancel();
+        }
+      },
+    );
+    return controller.stream;
+  }
+}
+
+final pageRepositoryProvider = Provider<PageRepository>(
+  (ref) => PageRepository(ref.watch(firestoreProvider)),
+);
+
+/// The signed-in person's own pages, trashed ones included.
+final myPagesProvider = StreamProvider<List<Page>>((ref) {
+  final uid = ref.watch(currentUserProvider.select((u) => u.value?.uid));
+  if (uid == null) return Stream.value(const []);
+  return ref.watch(pageRepositoryProvider).watchMyPages(uid);
+});
