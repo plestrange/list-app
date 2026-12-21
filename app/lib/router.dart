@@ -10,6 +10,7 @@ import 'auth/sign_in_screen.dart';
 import 'data/membership.dart';
 import 'folders/folder_screen.dart';
 import 'home_screen.dart';
+import 'notes/note_screen.dart';
 
 /// The app's routes. Signed out, every route leads to sign-in. Signed in, every
 /// route waits on the members gate: a spinner while membership is unknown, the
@@ -42,6 +43,13 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/folder/:folderId',
         builder: (context, state) =>
             FolderScreen(folderId: state.pathParameters['folderId']!),
+      ),
+      GoRoute(
+        path: '/note/:pageId',
+        builder: (context, state) => NoteScreen(
+          pageId: state.pathParameters['pageId']!,
+          startEditing: state.uri.queryParameters['edit'] == '1',
+        ),
       ),
       GoRoute(
         path: '/checking',

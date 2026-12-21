@@ -1,0 +1,423 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart' hide Page;
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../data/folder_repository.dart';
+import '../data/models.dart';
+import '../data/page_repository.dart';
+import '../folders/folder_list.dart' show currentUid;
+import '../folders/folder_screen.dart' show unfiledId;
+import 'markdown_tasks.dart';
+import 'move_to_folder.dart';
+import 'note_saver.dart';
+
+/// One note: its title and its Markdown body, shown formatted or as raw text
+/// to edit. Typing saves after a pause, and when the screen closes.
+class NoteScreen extends ConsumerStatefulWidget {
+  const NoteScreen({
+    super.key,
+    required this.pageId,
+    this.startEditing = false,
+  });
+
+  final String pageId;
+
+  /// Open with the raw text showing (a new note).
+  final bool startEditing;
+
+  static const titleFieldKey = ValueKey('note-title');
+  static const bodyFieldKey = ValueKey('note-body');
+  static const titlePause = Duration(milliseconds: 600);
+  static const bodyPause = Duration(milliseconds: 800);
+
+  @override
+  ConsumerState<NoteScreen> createState() => _NoteScreenState();
+}
+
+class _NoteScreenState extends ConsumerState<NoteScreen> {
+  final _title = TextEditingController();
+  final _body = TextEditingController();
+  late final NoteSaver _saver;
+  late final PageRepository _pages;
+  late ScaffoldMessengerState _messenger;
+
+  /// The newest snapshot of the page; null until it arrives.
+  Page? _page;
+  bool _missing = false;
+  late bool _editing = widget.startEditing;
+  bool _tooLong = false;
+
+  /// The save the editor's text is based on: the version it was loaded from,
+  /// then each of its own saves. It never follows a snapshot while there is
+  /// unsaved typing, or the next save would replace someone else's text.
+  String _baseSaveId = '';
+
+  /// The body as last loaded or saved; the editor has unsaved typing when its
+  /// text differs from this.
+  String _savedBody = '';
+  String _savedTitle = '';
+  String _lastBodyText = '';
+
+  /// This screen's own saves, so their snapshots aren't mistaken for someone
+  /// else's.
+  final _mySaveIds = <String>{};
+  Timer? _bodyTimer;
+  Timer? _titleTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _saver = ref.read(noteSaverProvider);
+    _pages = ref.read(pageRepositoryProvider);
+    _body.addListener(_bodyChanged);
+    _title.addListener(_titleChanged);
+    ref.listenManual(
+      myPagesProvider,
+      (_, next) => _onPages(next),
+      fireImmediately: true,
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _messenger = ScaffoldMessenger.of(context);
+  }
+
+  @override
+  void dispose() {
+    _bodyTimer?.cancel();
+    _titleTimer?.cancel();
+    _saveBody();
+    _saveTitle();
+    _title.dispose();
+    _body.dispose();
+    super.dispose();
+  }
+
+  bool get _unsavedTyping => _body.text != _savedBody;
+
+  void _onPages(AsyncValue<List<Page>> pages) {
+    if (!pages.hasValue) return;
+    Page? page;
+    for (final p in pages.value!) {
+      if (p.id == widget.pageId && p.kind == PageKind.note) page = p;
+    }
+    if (page == null) {
+      if (_page == null) setState(() => _missing = true);
+      return;
+    }
+    final first = _page == null;
+    _page = page;
+    if (first) {
+      _savedTitle = page.title;
+      _title.text = page.title;
+      _loadServer(page);
+    } else {
+      final remote =
+          page.saveId != _baseSaveId && !_mySaveIds.contains(page.saveId);
+      if (remote && !_unsavedTyping) _loadServer(page);
+      if (page.title != _savedTitle && _title.text == _savedTitle) {
+        _savedTitle = page.title;
+        _title.text = page.title;
+      }
+    }
+    setState(() {});
+  }
+
+  /// Replaces the editor's text with [page]'s, and bases the next save on it.
+  void _loadServer(Page page) {
+    _savedBody = page.body;
+    _baseSaveId = page.saveId;
+    _tooLong = false;
+    _body.text = page.body;
+  }
+
+  void _bodyChanged() {
+    if (_body.text == _lastBodyText) return; // only the cursor moved
+    _lastBodyText = _body.text;
+    _bodyTimer?.cancel();
+    if (_unsavedTyping) _bodyTimer = Timer(NoteScreen.bodyPause, _saveBody);
+    // Each UTF-16 unit is at most 3 bytes of UTF-8: shorter text can't be over.
+    final tooLong =
+        _unsavedTyping &&
+        _body.text.length * 3 > NoteSaver.maxBodyBytes &&
+        NoteSaver.isTooLong(_body.text);
+    if (tooLong != _tooLong) setState(() => _tooLong = tooLong);
+  }
+
+  /// Closing with text over the limit would lose the changes since the last
+  /// save, so ask first.
+  Future<void> _confirmDiscard() async {
+    final discard = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Note too long to save'),
+        content: const Text(
+          'This note is over 900,000 bytes, so changes since your last save '
+          "can't be kept. Shorten it, or discard those changes.",
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Keep editing'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Discard changes'),
+          ),
+        ],
+      ),
+    );
+    if (discard == true && mounted) Navigator.of(context).pop();
+  }
+
+  void _titleChanged() {
+    _titleTimer?.cancel();
+    if (_title.text != _savedTitle) {
+      _titleTimer = Timer(NoteScreen.titlePause, _saveTitle);
+    }
+  }
+
+  void _saveTitle() {
+    _titleTimer?.cancel();
+    final page = _page;
+    final title = _title.text;
+    if (page == null || title == _savedTitle) return;
+    _savedTitle = title;
+    unawaited(
+      _pages
+          .setTitle(page.id, title)
+          .catchError((Object e) => debugPrint('Could not save the title: $e')),
+    );
+  }
+
+  /// Saves the body if it changed. Doesn't wait for the server: offline it never
+  /// answers, and the editor's base moves to this save at once.
+  void _saveBody() {
+    _bodyTimer?.cancel();
+    final page = _page;
+    final body = _body.text;
+    if (page == null || !_unsavedTyping) return;
+    // Over the limit, [_tooLong] is set and closing asks first.
+    if (NoteSaver.isTooLong(body)) return;
+    final saveId = _pages.newSaveId();
+    final base = _baseSaveId;
+    _baseSaveId = saveId;
+    _savedBody = body;
+    _mySaveIds.add(saveId);
+    unawaited(
+      _saver
+          .save(page, body, baseSaveId: base, saveId: saveId)
+          .catchError(_onSaveError),
+    );
+  }
+
+  void _onSaveError(Object error) {
+    if (error is ConflictCopied) {
+      _show(
+        'Someone else changed this note. Your version is saved as '
+        '"${error.title}".',
+      );
+      // With unsaved typing, keep it: its save is refused too and becomes a
+      // copy, after which the editor reloads.
+      final page = _page;
+      if (mounted && page != null && !_unsavedTyping) {
+        setState(() => _loadServer(page));
+      }
+    } else {
+      debugPrint('Could not save the note: $error');
+      _show("Couldn't save this note. Your text is kept on this device.");
+    }
+  }
+
+  void _show(String message) => _messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(message)));
+
+  void _setEditing(bool editing) {
+    if (!editing) _saveBody();
+    setState(() => _editing = editing);
+  }
+
+  void _toggleTask(int index) {
+    final next = toggleTask(_body.text, index);
+    if (next == _body.text) return;
+    _body.text = next;
+    _saveBody();
+    setState(() {});
+  }
+
+  Future<void> _move() async {
+    final page = _page;
+    if (page == null) return;
+    final uid = currentUid(ref);
+    final folders = ref.read(foldersProvider).value ?? const <Folder>[];
+    final ids = {for (final f in folders) f.id};
+    final picked = await showMoveToFolderDialog(
+      context,
+      folders,
+      page.folderIdFor(uid, ids),
+    );
+    if (picked == null) return;
+    await moveToFolder(
+      _pages,
+      uid,
+      page,
+      picked == unfiledId ? null : picked,
+      ref.read(myPagesProvider).value ?? const [],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    if (_page == null) {
+      return Scaffold(
+        appBar: AppBar(),
+        body: Center(
+          // A new note may not be in the list for a moment.
+          child: _missing && !widget.startEditing
+              ? const Text('Note not found')
+              : const CircularProgressIndicator(),
+        ),
+      );
+    }
+    return PopScope(
+      canPop: !_tooLong,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) unawaited(_confirmDiscard());
+      },
+      child: _scaffold(theme),
+    );
+  }
+
+  Widget _scaffold(ThemeData theme) {
+    return Scaffold(
+      appBar: AppBar(
+        actions: [
+          IconButton(
+            tooltip: _editing ? 'Done' : 'Edit',
+            icon: Icon(_editing ? Icons.check : Icons.edit_outlined),
+            onPressed: () => _setEditing(!_editing),
+          ),
+          PopupMenuButton<void>(
+            tooltip: 'Note menu',
+            itemBuilder: (context) => [
+              PopupMenuItem<void>(
+                onTap: () => unawaited(_move()),
+                child: const Text('Move to folder'),
+              ),
+            ],
+          ),
+        ],
+      ),
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: TextField(
+              key: NoteScreen.titleFieldKey,
+              controller: _title,
+              style: theme.textTheme.headlineSmall,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(
+                hintText: 'Title',
+                border: InputBorder.none,
+              ),
+            ),
+          ),
+          if (_tooLong)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Text(
+                'This note is too long to save.',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.error,
+                ),
+              ),
+            ),
+          Expanded(child: _editing ? _editor() : _formatted(theme)),
+        ],
+      ),
+    );
+  }
+
+  Widget _editor() => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 16),
+    child: TextField(
+      key: NoteScreen.bodyFieldKey,
+      controller: _body,
+      autofocus: true,
+      expands: true,
+      maxLines: null,
+      keyboardType: TextInputType.multiline,
+      textAlignVertical: TextAlignVertical.top,
+      textCapitalization: TextCapitalization.sentences,
+      decoration: const InputDecoration(
+        hintText: 'Write in Markdown',
+        border: InputBorder.none,
+      ),
+    ),
+  );
+
+  Widget _formatted(ThemeData theme) {
+    // The markdown widget builds checkboxes in document order, all in one go
+    // each time it parses; number them from 0 within each parse.
+    var next = 0;
+    var parsing = false;
+    Widget checkbox(bool value) {
+      if (!parsing) {
+        parsing = true;
+        next = 0;
+        scheduleMicrotask(() => parsing = false);
+      }
+      final index = next++;
+      return Checkbox(
+        value: value,
+        visualDensity: VisualDensity.compact,
+        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        onChanged: (_) => _toggleTask(index),
+      );
+    }
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => _setEditing(true),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+        child: _body.text.isEmpty
+            ? Text(
+                'Tap to write',
+                style: theme.textTheme.bodyLarge?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              )
+            : MarkdownBody(
+                data: _body.text,
+                checkboxBuilder: checkbox,
+                onTapLink: (text, href, title) {
+                  final uri = href == null ? null : Uri.tryParse(href);
+                  if (uri != null) {
+                    unawaited(
+                      launchUrl(uri, mode: LaunchMode.externalApplication),
+                    );
+                  }
+                },
+                imageBuilder: (uri, title, alt) =>
+                    uri.scheme == 'https' || uri.scheme == 'http'
+                    ? Image.network(
+                        uri.toString(),
+                        errorBuilder: (context, error, stack) =>
+                            Text(alt ?? ''),
+                      )
+                    : Text(alt ?? ''),
+              ),
+      ),
+    );
+  }
+}

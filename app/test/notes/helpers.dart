@@ -1,0 +1,120 @@
+import 'dart:async';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:lists/data/models.dart';
+import 'package:lists/data/page_repository.dart';
+import 'package:lists/notes/draft_store.dart';
+
+import '../folders/helpers.dart';
+
+/// Drafts kept in memory, for tests.
+class MemoryDraftStore implements DraftStore {
+  final drafts = <String, NoteDraft>{};
+
+  @override
+  Future<NoteDraft?> read(String pageId) async => drafts[pageId];
+
+  @override
+  Future<void> write(NoteDraft draft) async => drafts[draft.pageId] = draft;
+
+  @override
+  Future<void> delete(String pageId) async => drafts.remove(pageId);
+
+  @override
+  Future<List<NoteDraft>> all() async => [...drafts.values];
+}
+
+/// The real repository on a fake database, except that body saves go to
+/// [onSave] (default: they succeed without writing), so a test can refuse them
+/// or hold them as if offline. Every save is recorded in [saves].
+class ScriptedPages extends PageRepository {
+  ScriptedPages(super.db);
+
+  final saves = <({String body, String baseSaveId, String saveId})>[];
+  Future<void> Function(int index)? onSave;
+
+  /// When set, a created note's write completes when this does (and fails if
+  /// it throws), instead of when the fake database confirms it.
+  Future<void> Function()? onCreateWritten;
+
+  /// The IDs of notes created, in order.
+  final created = <String>[];
+
+  @override
+  (String, Future<void>) createNoteWithAck(
+    String uid, {
+    String? id,
+    required Placement placement,
+    String title = '',
+    String body = '',
+  }) {
+    final (made, written) = super.createNoteWithAck(
+      uid,
+      id: id,
+      placement: placement,
+      title: title,
+      body: body,
+    );
+    created.add(made);
+    final hook = onCreateWritten;
+    return (made, hook == null ? written : written.then((_) => hook()));
+  }
+
+  @override
+  Future<void> saveNoteBody(
+    String id,
+    String body, {
+    required String uid,
+    required String baseSaveId,
+    required String saveId,
+  }) {
+    saves.add((body: body, baseSaveId: baseSaveId, saveId: saveId));
+    return onSave?.call(saves.length - 1) ?? Future.value();
+  }
+}
+
+/// Seeds a note owned by [uid] with the fields saves care about.
+Future<void> seedNote(
+  FakeFirebaseFirestore db,
+  String id, {
+  String title = '',
+  String body = '',
+  String saveId = 's0',
+  Map<String, String>? lastSaveBy,
+  String? folderId,
+  double position = 1024,
+}) => db.collection('pages').doc(id).set({
+  'kind': 'note',
+  'title': title,
+  'ownerUid': uid,
+  'body': body,
+  'saveId': saveId,
+  'baseSaveId': saveId,
+  'lastSaveBy': lastSaveBy ?? {uid: saveId},
+  'sharedWith': <String>[],
+  'newFor': <String>[],
+  'folderPos': {
+    uid: {'folderId': folderId, 'position': position},
+  },
+  'createdAt': Timestamp.fromDate(DateTime(2026, 1, 1)),
+  'updatedAt': Timestamp.fromDate(DateTime(2026, 1, 1)),
+});
+
+Future<Page> loadPage(FakeFirebaseFirestore db, String id) async =>
+    Page.fromSnapshot(await db.collection('pages').doc(id).get());
+
+/// Every page whose title is [title].
+Future<List<Map<String, Object?>>> pagesTitled(
+  FakeFirebaseFirestore db,
+  String title,
+) async {
+  final snap = await db
+      .collection('pages')
+      .where('title', isEqualTo: title)
+      .get();
+  return [for (final d in snap.docs) d.data()];
+}
+
+FirebaseException firebaseError(String code) =>
+    FirebaseException(plugin: 'cloud_firestore', code: code);

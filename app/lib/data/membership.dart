@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../auth/auth_service.dart';
+import '../notes/note_saver.dart';
 import 'firestore.dart';
 import 'user_repository.dart';
 
@@ -52,6 +53,13 @@ final postMembershipProvider = Provider<void>((ref) {
           .catchError(
             (Object e) => debugPrint('Could not save the user document: $e'),
           ),
+    );
+    // Note text left unconfirmed by an earlier run; waits until online.
+    unawaited(
+      ref
+          .read(noteSaverProvider)
+          .reconcile()
+          .catchError((Object e) => debugPrint('Could not settle drafts: $e')),
     );
   }, fireImmediately: true);
 });

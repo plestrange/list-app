@@ -56,27 +56,46 @@ class PageRepository {
     String title = '',
     String body = '',
   }) async {
-    final ref = _pages.doc();
-    final saveId = newSaveId();
-    unawaited(
-      ref
-          .set({
-            'kind': PageKind.note.name,
-            'title': title,
-            'ownerUid': uid,
-            'body': body,
-            'saveId': saveId,
-            'baseSaveId': saveId,
-            'lastSaveBy': {uid: saveId},
-            'sharedWith': <String>[],
-            'newFor': <String>[],
-            'folderPos': {uid: placement.toMap()},
-            'createdAt': FieldValue.serverTimestamp(),
-            'updatedAt': FieldValue.serverTimestamp(),
-          })
-          .catchError((Object e) => debugPrint('Could not create note: $e')),
+    final (id, written) = createNoteWithAck(
+      uid,
+      placement: placement,
+      title: title,
+      body: body,
     );
-    return ref.id;
+    unawaited(
+      written.catchError((Object e) => debugPrint('Could not create note: $e')),
+    );
+    return id;
+  }
+
+  /// [createNote], also returning the write's Future: it completes when the
+  /// server confirms the note (never, while offline) and fails if refused.
+  /// [id] picks the document ID (default: a random one), so making the same
+  /// note twice writes one document.
+  (String id, Future<void> written) createNoteWithAck(
+    String uid, {
+    String? id,
+    required Placement placement,
+    String title = '',
+    String body = '',
+  }) {
+    final ref = _pages.doc(id);
+    final saveId = newSaveId();
+    final written = ref.set({
+      'kind': PageKind.note.name,
+      'title': title,
+      'ownerUid': uid,
+      'body': body,
+      'saveId': saveId,
+      'baseSaveId': saveId,
+      'lastSaveBy': {uid: saveId},
+      'sharedWith': <String>[],
+      'newFor': <String>[],
+      'folderPos': {uid: placement.toMap()},
+      'createdAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+    return (ref.id, written);
   }
 
   Future<void> setTitle(String id, String title) => _pages.doc(id).update({
@@ -108,6 +127,20 @@ class PageRepository {
       rethrow;
     }
   }
+
+  /// The page as the server has it now (not the offline cache), or null when it
+  /// doesn't exist. Throws when offline, or permission-denied when it can't be
+  /// read (unshared).
+  Future<Page?> fetchFromServer(String id) async {
+    final snap = await _pages
+        .doc(id)
+        .get(const GetOptions(source: Source.server));
+    return snap.exists ? Page.fromSnapshot(snap) : null;
+  }
+
+  /// Completes once every write queued so far has reached the server, which
+  /// happens only online.
+  Future<void> waitForPendingWrites() => _db.waitForPendingWrites();
 
   /// Files the page for [uid] only: touches `folderPos.<uid>` and nothing else,
   /// `updatedAt` included (filing a page isn't a change to the page).
