@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lists data model</title>
+<meta name="claude:search" content="The proposed Firestore data model for Lists, a household notes and shopping list app. A colour-coded diagram shows the collections in four zones and how they point at each other, followed by a spec card for each collection with its fields and who can read or write it, and a numbered list of design questions. Similar to an entity relationship diagram or database schema doc.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Lists' own palette (app/lib/theme.dart): warm ground, green-teal accent, Manrope. */
+:root{color-scheme:light dark;
+  --bg:light-dark(#f5f4ef,#131514);--card:light-dark(#ffffff,#1b1e1c);--ink:light-dark(#1c1e1d,#e4e7e4);
+  --muted:light-dark(#5e625f,#a3aaa6);--line:light-dark(#e3e1da,#353a37);--accent:light-dark(#24685a,#6cc7b2);
+  --z-access:light-dark(#5e625f,#a3aaa6);--t-access:light-dark(#ecebe6,#262927);
+  --z-house:light-dark(#2f6db5,#79aeea);--t-house:light-dark(#e3ecf7,#1d2a3a);
+  --z-pages:light-dark(#24685a,#6cc7b2);--t-pages:light-dark(#e1efeb,#17332d);--g-pages:light-dark(#f4faf8,#1f3d36);
+  --z-personal:light-dark(#8a5a12,#e8b66b);--t-personal:light-dark(#f6ecdc,#3a2c17);
+  --open:light-dark(#5e625f,#a3aaa6);--open-bg:light-dark(#ecebe6,#262927);
+  --draft:light-dark(#8a5a12,#e8b66b);--draft-bg:light-dark(#f6ecdc,#3a2c17);
+  --decided:light-dark(#1d6b3a,#7fd69e);--decided-bg:light-dark(#dff1e5,#1c3526);
+  --mono:"JetBrains Mono",ui-monospace,Menlo,monospace}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Manrope,"Helvetica Neue",Arial,sans-serif;overflow-x:clip}
+.wrap{max-width:1240px;margin:0 auto;padding:32px 16px 64px;display:grid;gap:44px}
+h1,h2,h3{margin:0;line-height:1.1;font-weight:800;text-wrap:balance}
+h1{font-size:clamp(32px,5vw,46px)}h2{font-size:26px}h3{font-size:19px;font-weight:700}
+p{margin:0;max-width:70ch}
+section{display:grid;gap:16px}
+header{display:grid;gap:12px}
+.lede{color:var(--muted);font-size:17px}
+code,.mono{font-family:var(--mono);font-size:.86em}
+.pill{display:inline-block;font-size:12px;font-weight:700;padding:2px 9px;border-radius:999px;white-space:nowrap}
+.pill.open{color:var(--open);background:var(--open-bg)}
+.pill.draft{color:var(--draft);background:var(--draft-bg)}
+.pill.decided{color:var(--decided);background:var(--decided-bg)}
+.scroll{overflow-x:auto}
+.diagram{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}
+.diagram svg{display:block;width:100%;min-width:1000px;height:auto}
+.legend{display:flex;flex-wrap:wrap;gap:8px 20px;font-size:14px;color:var(--muted);align-items:center}
+.legend span{display:inline-flex;gap:8px;align-items:center}
+.sw{width:14px;height:14px;border-radius:4px;display:inline-block}
+.panel{stroke:none}
+.zl{font:700 14px Manrope,sans-serif}
+.bx{fill:var(--card);stroke-width:1.5}
+.bh{stroke:none}
+.bt{font:600 13px var(--mono)}
+.bf{font:400 12px var(--mono);fill:var(--muted)}
+.ed{fill:none;stroke:var(--muted);stroke-width:1.5}
+.ed.soft{stroke-dasharray:5 4}
+.tree{fill:none;stroke-width:1.5}
+.conv{list-style:none;padding:0;margin:0;display:grid;gap:12px}
+.conv li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;align-items:baseline}
+.zone{display:grid;gap:14px}
+.zone>p{color:var(--muted)}
+.zh{display:flex;gap:10px;align-items:center}
+.cards{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(min(100%,520px),1fr))}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;display:grid;gap:10px;align-content:start}
+.ct{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between}
+.ct h4{margin:0;font:600 16px var(--mono)}
+.who{font-size:14px;color:var(--muted)}
+.who b{color:var(--ink);font-weight:600}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th{text-align:left;font-weight:600;color:var(--muted);font-size:13px;padding:4px 8px 6px 0;border-bottom:1px solid var(--line)}
+td{padding:6px 8px 6px 0;border-bottom:1px solid var(--line);vertical-align:top}
+tr:last-child td{border-bottom:0}
+td:first-child{font-family:var(--mono);font-size:13px;white-space:nowrap}
+td:nth-child(2){color:var(--muted);font-size:13px;white-space:nowrap}
+.qs{margin:0;padding-left:1.4em;display:grid;gap:14px}
+.qs li{padding-left:4px}
+.qs .qh{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline}
+.qs .qh b{font-weight:700}
+.qs p{color:var(--muted);margin-top:4px}
+.log{display:grid;gap:6px;font-size:14px}
+.log div{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:12px}
+.log time{color:var(--muted);font-family:var(--mono);font-size:13px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:2px 0;padding-inline-start:6.5em;white-space:normal}.stack td::before{content:attr(data-l);float:inline-start;width:6em;margin-inline-start:-6.5em;color:var(--muted);font:600 12px Manrope,sans-serif}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Lists data model</h1>
+    <p class="lede">The Firestore layout, decided 2026-12-19: 11 collections in 4 zones (2 of them for recipes, in round 2). Nothing is built yet. Stage 2's data layer is built from it. The repo's record is docs/data-model.md.</p>
+  </header>
+
+  <section>
+    <h2>How the collections connect</h2>
+    <div class="legend">
+      <span><i class="sw" style="background:var(--z-access)"></i>Access: who may use the app</span>
+      <span><i class="sw" style="background:var(--z-house)"></i>Household: shared by both of you</span>
+      <span><i class="sw" style="background:var(--z-pages)"></i>Pages: notes, shopping lists, recipes</span>
+      <span><i class="sw" style="background:var(--z-personal)"></i>Personal: each person's own</span>
+    </div>
+    <figure style="margin:0;display:grid;gap:12px">
+      <div class="diagram scroll"><svg id="erd" viewBox="0 0 1336 700" role="img" aria-label="Diagram: users belong to a household, which holds stores. Every page has a kind, title, owner, sharing and folder placement. A shopping list adds its own aisles, remembered items and things to buy, which point at the list's aisles and the household's stores. A note is one Markdown text on the page; a recipe (round 2) holds ingredients and steps. Notes and shopping lists are placed in each person's folders; recipes are sorted by tags instead."></svg></div>
+      <figcaption class="lede">Boxes hanging below another box are its subcollections: a shopping list's things to buy live under that list. A dashed box is extra fields on the page itself, only for that kind. Arrows start at the field that holds another document's ID; the dashed arrow is a match by name, not an ID. Every page and folder also belongs to a user, and those lines are left out to keep the picture readable.</figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <h2>Conventions</h2>
+    <ul class="conv">
+      <li><span class="pill decided">Decided</span><div><b>Members only.</b> Every rule also requires a document at <code>members/{uid}</code>, which only the owner adds, by hand. A signed-in stranger sees "This account isn't set up for Lists" and nothing else.</div></li>
+      <li><span class="pill decided">Decided</span><div><b>IDs are made on the device</b> (random, like a UUID), so something created offline keeps its identity when it syncs. Remembered items are the exception: their ID is the cleaned-up name.</div></li>
+      <li><span class="pill decided">Decided</span><div><b>Every document has <code>createdAt</code> and <code>updatedAt</code></b> (Keep's own times carry over on import). <b>Only pages go to Trash:</b> deleting one sets <code>deletedAt</code> on the page alone, and restoring clears it (owner only). Writes under a trashed page still land, so offline edits survive a mistaken delete; the rules refuse them only once the page is gone, and the owner's app permanently deletes pages trashed 30+ days ago when it starts (children first, page last), with no server. Everything else (a shopping item, cleared checked items, an aisle, a remembered item, a folder) is deleted for real, with an undo snackbar. These fields are left out of the cards below.</div></li>
+      <li><span class="pill decided">Decided</span><div><b>Page writes change named fields only</b> (<code>update()</code> with paths like <code>folderPos.&lt;uid&gt;</code>), never a whole page or map, so two people changing different fields of one page both keep their change.</div></li>
+      <li><span class="pill decided">Decided</span><div><b>Each shopping item is its own document.</b> Firestore merges separate documents, so you checking off milk in the store while your partner adds eggs at home never overwrite each other. Opening a 60-item list costs 60 reads, well inside the free 50,000 a day.</div></li>
+      <li><span class="pill decided">Decided</span><div><b>A note is one Markdown text on its page (Q14).</b> If you both edit the same note at once, or both offline, the second save becomes a conflicted copy instead of overwriting (Q15).</div></li>
+      <li><span class="pill decided">Decided</span><div><b>Order is a <code>position</code> number with room between</b> (fractional ordering), so dragging one thing rewrites one document, not the whole list. The app respaces a group when gaps run out and breaks ties by ID. Exception: a list's aisle orders stay arrays of aisle IDs, being short and rarely edited by both of you at once.</div></li>
+    </ul>
+  </section>
+
+  <section id="collections">
+    <h2>Collections</h2>
+  </section>
+
+  <section>
+    <h2>Questions to work through</h2>
+    <p class="lede">One at a time. Each answer updates the diagram and the cards above.</p>
+    <ol class="qs" id="questions"></ol>
+  </section>
+
+  <section>
+    <h2>Change log</h2>
+    <div class="log">
+      <div><time>2026-12-19</time><span>Q19 decided: a shared page in the owner's Trash is read-only for the partner, with a banner. Also from the fourth review: a save's <code>baseSaveId</code> is the version the editor loaded, never the newest snapshot during unsaved typing.</span></div>
+      <div><time>2026-12-19</time><span>From the third review: notes add <code>lastSaveBy</code>; writes under a trashed page are allowed again (offline edits survive a mistaken delete); pages start with empty <code>folderPos</code>, <code>newFor</code>, <code>sharedWith</code>; joining a household is one merged write.</span></div>
+      <div><time>2026-12-19</time><span>From the PR #10 re-review: trash, restore and delete are owner-only, and deletes are allowed under a trashed page; a note needs a <code>saveId</code> from creation; the startup check compares save IDs, not text; <code>memberUids</code> can only gain yourself.</span></div>
+      <div><time>2026-12-19</time><span>From the PR #10 review: notes' <code>rev</code> becomes <code>saveId</code> + <code>baseSaveId</code> (a counter let the second of two queued offline saves overwrite); Trash marks only the page and the app empties it, instead of TTL on every child; <code>ownerUid</code> never changes; page writes name their fields; the remembered-item key function is frozen.</span></div>
+      <div><time>2026-12-19</time><span>Q18 decided: <code>users.recipeView</code> renamed <code>views</code>, also holding Unfiled's sort. Folders marked decided: every card is now decided.</span></div>
+      <div><time>2026-12-19</time><span>Q17 decided: deleting a store lets its tags fall away lazily; items tagged only with it become any-store. Stores marked decided.</span></div>
+      <div><time>2026-12-19</time><span><code>users.householdId</code> dropped (the members document holds it). Users marked decided.</span></div>
+      <div><time>2026-12-19</time><span>Q16 decided: no invites. <code>households.invitedEmails</code> dropped; <code>members/{uid}</code> gains <code>householdId</code>, and signing in joins (or creates) that household.</span></div>
+      <div><time>2026-12-19</time><span>Pages, shopping items, recipe fields, ingredients and steps marked decided (settled by Q2 to Q15).</span></div>
+      <div><time>2026-12-19</time><span>Convention decided: fractional <code>position</code> ordering (aisle orders stay arrays). All conventions now decided.</span></div>
+      <div><time>2026-12-19</time><span>Convention decided: each shopping item is its own document (not an array on the list), so edits made at the same time both land.</span></div>
+      <div><time>2026-12-19</time><span>Convention decided: only pages go to Trash (30 days, emptied by Firestore expiry via <code>purgeAt</code> on the page and its subcollections); everything else gets an undo snackbar.</span></div>
+      <div><time>2026-12-19</time><span>Convention decided: IDs are made on the device.</span></div>
+      <div><time>2026-12-19</time><span>Q15 decided: notes get <code>rev</code>; a save from an older revision becomes a conflicted copy, not an overwrite.</span></div>
+      <div><time>2026-12-19</time><span>Q14 decided: a note is one Markdown text (<code>body</code> on the page). The sections and checklist-line collections are gone, 11 collections. Who added or checked a line is kept only for shopping items now.</span></div>
+      <div><time>2026-12-19</time><span>Q13 decided: the Recipes view sorts by title, added or edited, and can group by tag. Added <code>users.recipeView</code> to remember the setting.</span></div>
+      <div><time>2026-12-19</time><span>Q12 decided: recipes live in their own Recipes view, sorted by tags, not folders. <code>folderPos</code> is for notes and shopping lists only.</span></div>
+      <div><time>2026-12-19</time><span>Q11 decided: tags are for recipes only; filtering by several tags shows recipes that have all of them.</span></div>
+      <div><time>2026-12-19</time><span>Q11 opened from your partner's suggestion: recipes get <code>tags</code>, any number each, filterable several at once.</span></div>
+      <div><time>2026-12-19</time><span>Q10 decided: suggestions show remembered items first, then the built-in catalog. Notes aren't remembered (no <code>lastNote</code>); a picked item starts with an empty note.</span></div>
+      <div><time>2026-12-19</time><span>Q9 decided: changing an entry's store tags updates its remembered item's <code>storeIds</code>, the same way a changed aisle does.</span></div>
+      <div><time>2026-12-19</time><span>Q8 decided: folder placement stays one map on the page (<code>folderPos</code>), each person editing only their own entry. A page shared with you appears in Unfiled with a "new" badge; added <code>pages.newFor</code> to record that.</span></div>
+      <div><time>2026-12-18</time><span>"Items" renamed "pages" (<code>pages/{pageId}</code>), since items sounded like the things on a list. The Pages zone is split into what every page has, then notes, shopping lists and recipes, each with its own fields and subcollections.</span></div>
+      <div><time>2026-12-18</time><span>Q6 decided: recipes are a third kind of page (round 2) with ingredients (original line plus parsed amount, unit, name) and steps. Web import's server question parked for round 2. 13 collections.</span></div>
+      <div><time>2026-12-18</time><span>Q5 decided: shopping items and checklist lines record <code>addedBy</code> and <code>checkedBy</code>.</span></div>
+      <div><time>2026-12-18</time><span>"Card" renamed "note" everywhere (<code>kind: note | shopping</code>). Q4 decided: notes can be shared too.</span></div>
+      <div><time>2026-12-18</time><span>Q2 and Q3 decided: aisles and remembered items move from the household into each shopping list; a store's walking order moves to the list (<code>storeAisleOrders</code>). Household keeps members and stores.</span></div>
+      <div><time>2026-12-18</time><span>Q1: no specific worry; the walkthrough is how feature questions come up.</span></div>
+      <div><time>2026-12-18</time><span>Page made from the design doc's data model section. Added fields the doc implied but didn't list: <code>households.invitedEmails</code> (for the partner joining), <code>stores.position</code>, <code>folders.sortMode</code> values.</span></div>
+    </div>
+  </section>
+</div>
+
+<script>
+{
+const ZONES = [
+  { key: "access", title: "Access", blurb: "Who may use the app at all, and the basics about each person.", cols: [
+    { name: "members/{uid}", status: "decided", who: ["Nobody, ever (the owner adds it in the Firebase console)", "Only the person it names"], why: "The allowlist. Without a document here, every other rule refuses.", fields: [
+      ["name", "string", "For you to recognise it in the console, e.g. Patrick"],
+      ["householdId", "string", "→ households. Which home this person belongs to, e.g. home. The app joins them to it on sign-in (Q16)"] ] },
+    { name: "users/{uid}", status: "decided", who: ["Only that person", "Only that person, and the other member of their household"], why: "Made on first sign-in. The household needs the name to show on shared things. Your household is on members/{uid}, not here (Q16).", fields: [
+      ["name", "string", "From the Google account"],
+      ["email", "string", ""],
+      ["views", "map", "Settings for places with no document of their own, same on phone and web: {recipes: {sort: title | created | updated, groupByTag}, unfiled: {sort: manual | title | updated | created}} (Q13, Q18)"] ] },
+  ]},
+  { key: "house", title: "Household", blurb: "Who lives here and where you shop, so both phones show the same stores. Aisles and remembered items belong to each shopping list instead (Q2).", cols: [
+    { name: "households/{hid}", status: "decided", who: ["Its members", "Its members may only add themselves (whose members document names it), in one merged write, never remove anyone"], why: "One per home. No invites (Q16): the first member to sign in creates it, the other joins, both because their members document names it.", fields: [
+      ["memberUids", "array<string>", "→ users. You and your partner"] ] },
+    { name: "…/stores/{storeId}", status: "decided", who: ["Household members", "Household members"], why: "A place you shop. Used for store tags and the store filter. Deleting one leaves its ID on items the phone can't edit (your partner's private lists), so the app ignores IDs of stores that no longer exist and drops them when it next saves that item; an item tagged only with it becomes any-store (Q17).", fields: [
+      ["name", "string", "e.g. Safeway, Home Depot"],
+      ["position", "number", "Order in the store filter"],
+      ["searchUrl", "string", "Round 2. e.g. https://www.homedepot.com/s/{item}"] ] },
+  ]},
+  { key: "pages", color: "pages", title: "Pages: common to every kind", blurb: "A page is anything you open from the home screen: a note, a shopping list or (round 2) a recipe. One owner each, and any kind can be shared with the other person (Q4). These fields are on every page; the groups below add their own.", cols: [
+    { name: "pages/{pageId}", status: "decided", who: ["The owner and anyone in sharedWith", "The same; only the owner can change sharedWith"], why: "One note, shopping list or recipe. ownerUid (set to the creator) and kind never change.", fields: [
+      ["kind", "string", "note | shopping | recipe (round 2)"],
+      ["title", "string", "e.g. Grocery, Woodworking bench, Banana bread"],
+      ["ownerUid", "string", "→ users"],
+      ["sharedWith", "array<string>", "→ users. Empty = private"],
+      ["folderPos", "map", "{uid: {folderId, position}}. Where it sits for each person; no entry = Unfiled. Each person can change only their own entry (Q8). Notes and shopping lists only: recipes use tags (Q12)"],
+      ["deletedAt", "timestamp", "Set when the owner moves it to Trash; absent otherwise. Only the owner trashes, restores or deletes a page"],
+      ["newFor", "array<string>", "→ users. Shared with them but not opened yet: shows a \"new\" badge in Unfiled (or in Recipes, for a recipe). Added when the owner shares; each person can remove only themselves (Q8)"] ] },
+  ]},
+  { key: "notes", color: "pages", title: "Notes (kind = note)", blurb: "One Markdown text per note (Q14): paragraphs, headings, bullets, checkboxes (- [ ]), tables and links to images on the web. The phone shows it formatted, with raw text for editing; checkboxes can be ticked in the formatted view.", cols: [
+    { name: "pages/{pageId}: note fields", status: "decided", who: ["As the page", "As the page"], why: "On the page itself, only when it's a note. No subcollections.", fields: [
+      ["body", "string", "Markdown. A Firestore document holds up to 1 MiB, roughly a novel's worth of text"],
+      ["saveId", "string", "A fresh random ID with every save, and required when a note is created (Q15)"],
+      ["lastSaveBy", "map", "{uid: saveId}: each person's latest save that landed, so the app can tell later whether yours did"],
+      ["baseSaveId", "string", "The saveId this save was edited from. The rules refuse a save unless it matches the stored saveId, even the second of two saves queued offline. A refused save becomes a \"(conflicted copy)\" page; unsaved text is kept on the device until confirmed"] ] },
+  ]},
+  { key: "shopping", color: "pages", title: "Shopping lists (kind = shopping)", blurb: "Things to buy, grouped by aisle and tagged by store. Each list has its own aisles and remembered items (Q2, Q3); stores are the household's.", cols: [
+    { name: "pages/{pageId}: shopping fields", status: "decided", who: ["As the page", "As the page"], why: "On the page itself, only when it's a shopping list.", fields: [
+      ["defaultAisleOrder", "array<string>", "→ this list's aisles, the walking order stores fall back to"],
+      ["storeAisleOrders", "map", "{storeId: [aisleIds]}: a store's own walking order on this list, e.g. Safeway on Grocery. No entry = the default order"] ] },
+    { name: "…/aisles/{aisleId}", status: "decided", who: ["As its page", "As its page"], why: "Each list has its own, so Hardware's Lumber never shows on Grocery. A new list starts with the aisle rules' grocery set, or with none.", fields: [
+      ["name", "string", "e.g. Produce, Lumber"] ] },
+    { name: "…/rememberedItems/{key}", status: "decided", who: ["As its page", "As its page"], why: "Everything ever added to this list, for suggestions and to remember your aisle and store choices. The key is the cleaned-up name, so \"Red onions\" and \"red onion\" are one entry. The key function is frozen once shipped, since both phones may run different builds.", fields: [
+      ["name", "string", "As last typed, e.g. Red onions"],
+      ["aisleId", "string", "→ this list's aisles. Your choice; beats the aisle rules"],
+      ["storeIds", "array<string>", "→ stores. Learned from your last change to an entry's tags, copied onto it when it's added again (Q9)"],
+      ["lastUsed", "timestamp", "Suggestions sort by this, most recent first (Q10). Notes aren't remembered"] ] },
+    { name: "…/shoppingEntries/{entryId}", status: "decided", who: ["As its page", "As its page"], why: "One thing to buy, shown under its aisle.", fields: [
+      ["storeIds", "array<string>", "→ stores. Empty = any store (shows under every filter)"],
+      ["name", "string", "Matches a remembered item on this list by its cleaned-up name"],
+      ["aisleId", "string", "→ this list's aisles. Empty = Other"],
+      ["note", "string", "Instead of a quantity, e.g. 2 lb, or the brand"],
+      ["checked", "bool", "Checked ones go to the Checked (n) group"],
+      ["checkedAt", "timestamp", "Order within Checked"],
+      ["position", "number", "Within its aisle"],
+      ["addedBy", "string", "→ users. Who added it, e.g. your partner during the week (Q5)"],
+      ["checkedBy", "string", "→ users. Who last checked it off. Empty when unchecked"] ] },
+  ]},
+  { key: "recipes", color: "pages", title: "Recipes (kind = recipe, round 2)", blurb: "Mostly imported from recipe websites (Q6). Scaled ½×, 1× or 2×, and their ingredients can be added to a shopping list.", cols: [
+    { name: "pages/{pageId}: recipe fields", status: "decided", who: ["As the page", "As the page"], why: "On the page itself, only when it's a recipe.", fields: [
+      ["servings", "number", "How many it makes as written; ½×, 1×, 2× scale from this"],
+      ["sourceUrl", "string", "The page it was imported from"],
+      ["tags", "array<string>", "e.g. baby, breakfast. Any number; picking several shows recipes with all of them (Q11). Recipes only"] ] },
+    { name: "…/ingredients/{ingredientId}", status: "decided", who: ["As its page", "As its page"], why: "Imported sites give plain lines, so the original is kept and the parts the app can work out are stored beside it. A line it can't split still shows as written; it just doesn't scale.", fields: [
+      ["text", "string", "As the site wrote it, e.g. 2 large cloves garlic, minced"],
+      ["amount", "number", "e.g. 2. Empty if it couldn't be worked out"],
+      ["unit", "string", "e.g. clove, cup, g"],
+      ["name", "string", "e.g. garlic. What goes on the shopping list, with the scaled amount as its note"],
+      ["position", "number", ""] ] },
+    { name: "…/steps/{stepId}", status: "decided", who: ["As its page", "As its page"], why: "One instruction each, numbered by position.", fields: [
+      ["text", "string", "e.g. Whisk the eggs and sugar until pale"],
+      ["position", "number", ""] ] },
+  ]},
+  { key: "personal", title: "Personal", blurb: "Each person's own way of organising. Never seen by the other person.", cols: [
+    { name: "folders/{folderId}", status: "decided", who: ["Only its owner", "Only its owner"], why: "One level only, for notes and shopping lists (recipes use tags, Q12). Deleting a folder moves its pages to Unfiled.", fields: [
+      ["ownerUid", "string", "→ users"],
+      ["name", "string", "e.g. Woodworking"],
+      ["position", "number", "Order on the home screen"],
+      ["sortMode", "string", "manual | title | updated | created. Manual uses each page's folderPos position. Unfiled's setting lives on users.views (Q18)"] ] },
+  ]},
+];
+
+const QUESTIONS = [
+  ["What did you want to check?", "Nothing specific: walking through the structure is how questions about what the app does come up. So the walkthrough goes piece by piece, and feature questions that come out of it go back into the design.", "decided"],
+  ["One set of aisles for the household, or one per list?", "Each shopping list has its own aisles, so Lumber never sits next to Produce. A new list starts with the grocery starter set or none. Stores stay shared; each list keeps its own walking order per store.", "decided"],
+  ["Should remembered items be per list too?", "Yes, as a consequence: a remembered item stores its aisle, and aisles now belong to a list. Typing \"scr\" on Grocery never suggests screws.", "decided"],
+  ["Will you share notes, or only shopping lists?", "Both. Any page can be shared, e.g. a chore list, gift ideas or a project you plan together. If you both edit the same text paragraph at the same moment, the last save wins (Q14 makes that the whole note; Q15 keeps the loser as a conflicted copy).", "decided"],
+  ["Do you want to see who added or checked something?", "Recorded: every shopping item keeps who added it and who last checked it. Whether and how the screens show it is decided when they're built.", "decided"],
+  ["Where will recipes go?", "A third kind of page (round 2), so it gets sharing, folders and Trash for free: servings, ingredients and steps. Mostly imported from recipe websites, which publish a standard format (schema.org Recipe); each ingredient keeps the site's line plus the parts the app can split out. Fallback: Claude extracts a recipe from a link.", "decided"],
+  ["Importing recipes on the website needs a small server", "Browsers can't fetch another site's page, so the web version can't import by itself; the Android app can (share a recipe page from Chrome to Lists). Web import would need one small cloud function, against the no-backend decision. Decide in round 2.", "later"],
+  ["How do personal folders work on a shared page?", "One map on the page, folderPos, with an entry per person: the shared grocery list can sit in your Groceries folder and your partner's Weekly folder. Folders themselves stay private; your partner can see a folder's ID on a shared page, never its name. A page someone shares with you lands in your Unfiled with a \"new\" badge (newFor) until you open it.", "decided"],
+  ["Should remembered items learn store tags, like aisles?", "Yes. Changing an entry's store tags updates its remembered item, so tagging bread Costco once means it's tagged Costco next time. A one-off tag sticks until you change it back.", "decided"],
+  ["How do suggestions work while typing?", "Like AnyList: this list's remembered items first (with aisle, store chips, and \"on list\" or \"checked\" marks), sorted by last used; then common items from the app's built-in catalog, which is the aisle rules' data. The app filters its in-memory copy, so matching works anywhere in the name and with no signal. Picking a remembered item starts with an empty note: notes are for this trip only, so there's no lastNote field.", "decided"],
+  ["Recipe tags: only on recipes, or on every page?", "Your partner's idea: a recipe can have any number of tags (baby, breakfast) and you filter by several at once. Tags are plain words on the page, suggested from ones already used so \"Breakfast\" and \"breakfast\" don't split; picking two tags shows recipes that have both. Recipes only: folders already sort notes and lists.", "decided"],
+  ["Do recipes go in folders too?", "No. Recipes are their own area, apart from notes and lists: a Recipes view lists every recipe with the tag filter on top, and tags do the sorting that folders do elsewhere. Recipes don't use folderPos, and folders hold only notes and shopping lists.", "decided"],
+  ["How do you sort recipes without folders?", "The Recipes view filters by tags (all picked tags must match), sorts by title, recently added or recently edited, and can group under a heading per tag: a recipe tagged baby and breakfast shows under both, untagged ones under No tag. Your choice is kept on your user record (views.recipes) so phone and web match; your partner's is separate.", "decided"],
+  ["What kinds of sections can a note have?", "None: a note is one Markdown text. Bullets, numbered lists, headings, tables, checkboxes (- [ ] / - [x]) and image links all come from Markdown. The phone shows it formatted and edits the raw text; the web can do the same, with a fuller editor later. Checked lines no longer move down, and who checked what isn't kept for notes (shopping lists keep both). Photos you upload are a separate, later decision; an image link stores only its URL.", "decided"],
+  ["What if you both edit the same note at once?", "Nothing is lost. Each save carries a new saveId and the saveId it started from; if the note moved on meanwhile (your partner saved, or you were both offline), the rules refuse it and the app saves your text as \"Title (conflicted copy)\" next to the original, in the same folder and shared the same way. You merge by hand and delete the copy. The phone keeps your unsaved text until the save is confirmed, and each save builds on the version the editor loaded, not on whatever arrived while you typed.", "decided"],
+  ["How does your partner join the household?", "No invites. You add their members document in the Firebase console (needed anyway for the allowlist) with name and householdId; on sign-in the app adds them to that household's memberUids. The rules allow that only when your own members document names the household, and only the owner can write members documents.", "decided"],
+  ["What happens when a store is deleted?", "Its tags quietly fall away: the app ignores store IDs that no longer exist and removes them the next time it saves that item or remembered item. An item tagged only with that store becomes any-store and shows under every filter, never vanishing. The list's walking order for it goes unused.", "decided"],
+  ["Where does Unfiled keep its sort setting?", "Unfiled isn't a folder document, so its sort lives with the Recipes view settings on your user record: recipeView became views, with recipes and unfiled entries. Manual order in Unfiled uses folderPos positions, as in folders.", "decided"],
+  ["What does your partner see when you trash a shared page?", "It stays in their app, read-only, with a banner \"In <owner>'s Trash, deleted on <date>\", until you restore it or it's emptied after 30 days. Edits they queued offline before seeing it still land, so nothing is lost if you restore.", "decided"],
+];
+
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const label = { open: "Open", draft: "Proposed", decided: "Decided" };
+
+document.getElementById("collections").insertAdjacentHTML("beforeend", ZONES.map(z => `
+  <div class="zone">
+    <div class="zh"><i class="sw" style="background:var(--z-${z.color || z.key})"></i><h3>${esc(z.title)}</h3></div>
+    <p>${esc(z.blurb)}</p>
+    <div class="cards">${z.cols.map(c => `
+      <article class="card">
+        <div class="ct"><h4>${esc(c.name)}</h4><span class="pill ${c.status}">${label[c.status]}</span></div>
+        <p>${esc(c.why)}</p>
+        <div class="who"><b>Writes:</b> ${esc(c.who[0])}<br><b>Reads:</b> ${esc(c.who[1])}</div>
+        <table class="stack"><thead><tr><th>Field</th><th>Type</th><th>Notes</th></tr></thead><tbody>
+          ${c.fields.map(f => `<tr><td>${esc(f[0])}</td><td>${esc(f[1])}</td><td>${esc(f[2])}</td></tr>`).join("")}
+        </tbody></table>
+      </article>`).join("")}
+    </div>
+  </div>`).join(""));
+
+// A question is decided, the one being discussed now (the first undecided), or open.
+const now = QUESTIONS.findIndex(q => !q[2]);
+document.getElementById("questions").innerHTML = QUESTIONS.map(([q, why, st], i) => {
+  const [cls, text] = st === "decided" ? ["decided", "Decided"] : st === "later" ? ["open", "Round 2"] : i === now ? ["draft", "Now"] : ["open", "Open"];
+  return `<li><div class="qh"><b>${esc(q)}</b><span class="pill ${cls}">${text}</span></div><p>${esc(why)}</p></li>`;
+}).join("");
+
+// The diagram: fixed layout in four zone columns, boxes sized by their rows.
+const ROW = 18, HEAD = 28, PAD = 8;
+const PANELS = {
+  access: [16, 8, 240, 214], house: [16, 242, 240, 228],
+  pages: [276, 8, 840, 682], personal: [1136, 8, 184, 214],
+};
+const B = {};
+const box = (id, zone, x, y, w, title, rows, dashed = false) => {
+  B[id] = { id, zone, x, y, w, h: HEAD + rows.length * ROW + PAD, title, rows, dashed };
+};
+box("members", "access", 32, 64, 208, "members/{uid}", ["name · householdId"]);
+box("users", "access", 32, 138, 208, "users/{uid}", ["name · email", "views{}"]);
+box("households", "house", 32, 290, 208, "households/{hid}", ["memberUids[]"]);
+box("stores", "house", 48, 382, 192, "stores/{storeId}", ["name · position", "searchUrl"]);
+box("pages", "pages", 292, 64, 808, "pages/{pageId}", ["kind (note | shopping | recipe) · title", "ownerUid · sharedWith[]", "folderPos{uid} · newFor[] · deletedAt"]);
+// Three kinds, one column each: shopping lists (next to the household's stores), notes, recipes.
+const GROUPS = [["Shopping lists", 292], ["Notes", 568], ["Recipes (round 2)", 844]];
+box("shopfields", "pages", 308, 216, 224, "on pages/{pageId}", ["defaultAisleOrder[]", "storeAisleOrders{storeId}"], true);
+box("aisles", "pages", 308, 308, 224, "aisles/{aisleId}", ["name"]);
+box("remembered", "pages", 308, 382, 224, "rememberedItems/{key}", ["name", "aisleId", "storeIds[]", "lastUsed"]);
+box("shopping", "pages", 308, 510, 224, "shoppingEntries/{entryId}", ["storeIds[]", "name · note", "aisleId", "checked · checkedAt", "position", "addedBy · checkedBy"]);
+box("notefields", "pages", 584, 216, 224, "on pages/{pageId}", ["body (Markdown)", "saveId · baseSaveId", "lastSaveBy{uid}"], true);
+box("recipefields", "pages", 860, 216, 224, "on pages/{pageId}", ["servings · sourceUrl", "tags[]"], true);
+box("ingredients", "pages", 860, 308, 224, "ingredients/{ingredientId}", ["text", "amount · unit · name", "position"]);
+box("steps", "pages", 860, 418, 224, "steps/{stepId}", ["text · position"]);
+box("folders", "personal", 1152, 64, 152, "folders/{folderId}", ["ownerUid", "name · position", "sortMode"]);
+
+const rowY = (id, i) => B[id].y + HEAD + i * ROW + ROW / 2 + 1;
+const headY = id => B[id].y + HEAD / 2;
+const svg = [];
+svg.push(`<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>`);
+const TITLES = { access: "Access", house: "Household", pages: "Pages", personal: "Personal" };
+for (const [k, [x, y, w, h]] of Object.entries(PANELS)) {
+  svg.push(`<rect class="panel" x="${x}" y="${y}" width="${w}" height="${h}" rx="12" style="fill:var(--t-${k})"/>`);
+  svg.push(`<text class="zl" x="${x + 16}" y="${y + 30}" style="fill:var(--z-${k})">${TITLES[k]}</text>`);
+}
+for (const [name, x] of GROUPS) {
+  svg.push(`<rect x="${x}" y="174" width="256" height="500" rx="9" style="fill:var(--g-pages)"/>`);
+  svg.push(`<text class="zl" x="${x + 16}" y="200" style="fill:var(--z-pages)">${name}</text>`);
+}
+// "Contains" trees: a line down from the parent to each subcollection, at x.
+const tree = (parent, x, kids) => {
+  const p = B[parent], last = headY(kids[kids.length - 1]);
+  svg.push(`<path class="tree" style="stroke:var(--z-${p.zone})" d="M${x} ${p.y + p.h}V${last}${kids.map(k => `M${x} ${headY(k)}H${B[k].x}`).join("")}"/>`);
+};
+tree("households", 40, ["stores"]);
+tree("pages", 300, ["aisles", "remembered", "shopping"]);
+tree("pages", 852, ["ingredients", "steps"]);
+for (const b of Object.values(B)) {
+  svg.push(`<g><rect class="bx" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="7" style="stroke:var(--z-${b.zone})${b.dashed ? ";stroke-dasharray:5 4" : ""}"/>`
+    + `<path class="bh" d="M${b.x + 7} ${b.y}H${b.x + b.w - 7}A7 7 0 0 1 ${b.x + b.w} ${b.y + 7}V${b.y + HEAD}H${b.x}V${b.y + 7}A7 7 0 0 1 ${b.x + 7} ${b.y}Z" style="fill:var(--t-${b.zone})${b.dashed ? ";fill-opacity:.5" : ""}"/>`
+    + `<text class="bt" x="${b.x + 10}" y="${b.y + 19}" style="fill:var(--z-${b.zone})">${esc(b.title)}</text>`
+    + b.rows.map((r, i) => `<text class="bf" x="${b.x + 10}" y="${rowY(b.id, i) + 4}">${esc(r)}</text>`).join("")
+    + `</g>`);
+}
+// Edges: from a field row on one side of a box to another box's header (or a row of it),
+// bending at midX. side "r": both ends on the right (a loop beside the boxes).
+const edge = (from, row, to, midX, { soft = false, side, toRow } = {}) => {
+  const f = B[from], t = B[to], y1 = rowY(from, row), y2 = toRow == null ? headY(to) : rowY(to, toRow);
+  let x1, x2;
+  if (side === "r") { x1 = f.x + f.w; x2 = t.x + t.w; }
+  else if (t.x < f.x) { x1 = f.x; x2 = t.x + t.w; }
+  else { x1 = f.x + f.w; x2 = t.x; }
+  svg.push(`<path class="ed${soft ? " soft" : ""}" marker-end="url(#ah)" d="M${x1} ${y1}H${midX}V${y2}H${x2}"/>`);
+};
+edge("members", 0, "households", 250, { side: "r" });
+edge("shopping", 0, "stores", 266, { toRow: 1 });
+edge("shopping", 1, "remembered", 538, { side: "r", soft: true });
+edge("shopping", 2, "aisles", 544, { side: "r" });
+edge("pages", 2, "folders", 1126);
+const el = document.getElementById("erd");
+el.style.color = "var(--muted)";
+el.innerHTML = svg.join("");
+}
+</script>
+</body>
+</html>
