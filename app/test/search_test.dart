@@ -47,6 +47,35 @@ void main() {
     expect(short.single.snippet, 'buy milk today');
   });
 
+  test('a snippet never splits an emoji, and offsets survive İ', () async {
+    final db = FakeFirebaseFirestore();
+    for (var pad = 38; pad <= 42; pad++) {
+      final body = '${'😀' * 30}${'x' * pad}milk${'x' * pad}${'😀' * 30}';
+      final snippet = searchPages([
+        await _page(db, 'e$pad', body: body),
+      ], 'MILK').single.snippet;
+      expect(snippet, contains('milk'));
+      final units = snippet.codeUnits;
+      for (var i = 0; i < units.length; i++) {
+        final high = units[i] >= 0xD800 && units[i] <= 0xDBFF;
+        final low = units[i] >= 0xDC00 && units[i] <= 0xDFFF;
+        if (high) {
+          expect(i + 1 < units.length && units[i + 1] >= 0xDC00, isTrue);
+        }
+        if (low) {
+          expect(
+            i > 0 && units[i - 1] >= 0xD800 && units[i - 1] <= 0xDBFF,
+            isTrue,
+          );
+        }
+      }
+    }
+    final istanbul = searchPages([
+      await _page(db, 'i', body: '${'İ' * 60}stanbul ... milk'),
+    ], 'milk');
+    expect(istanbul.single.snippet, contains('milk'));
+  });
+
   test('an empty query returns nothing', () async {
     final db = FakeFirebaseFirestore();
     final pages = [await _page(db, 'a', title: 'Soup')];
