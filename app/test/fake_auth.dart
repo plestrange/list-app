@@ -1,8 +1,11 @@
 import 'dart:async';
 
+import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lists/auth/auth_service.dart';
+import 'package:lists/data/firestore.dart';
 import 'package:lists/main.dart';
 
 /// An [AuthService] for tests: starts with [user] signed in (or no one), and
@@ -42,12 +45,37 @@ class FakeAuth implements AuthService {
   }
 }
 
-Future<void> pumpApp(WidgetTester tester, FakeAuth auth) async {
+/// Runs the app on [auth] and [db]. By default [db] is empty except for a members
+/// document for the signed-in user (or for [FakeAuth.signedInUser], for a test
+/// that signs in), so they get past the members gate. [settle] false pumps once,
+/// for screens with a spinner that never stops.
+Future<void> pumpApp(
+  WidgetTester tester,
+  FakeAuth auth, {
+  FakeFirebaseFirestore? db,
+  List<Override> overrides = const [],
+  bool settle = true,
+}) async {
+  if (db == null) {
+    db = FakeFirebaseFirestore();
+    await db
+        .collection('members')
+        .doc((auth.user ?? FakeAuth.signedInUser).uid)
+        .set({'name': 'Test', 'householdId': 'home'});
+  }
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [authServiceProvider.overrideWithValue(auth)],
+      overrides: [
+        authServiceProvider.overrideWithValue(auth),
+        firestoreProvider.overrideWithValue(db),
+        ...overrides,
+      ],
       child: const ListsApp(),
     ),
   );
-  await tester.pumpAndSettle();
+  if (settle) {
+    await tester.pumpAndSettle();
+  } else {
+    await tester.pump();
+  }
 }

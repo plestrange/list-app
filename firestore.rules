@@ -1,7 +1,7 @@
 rules_version = '2';
 
-// Security rules: the app's only server-side code. Nothing is readable or writable
-// yet; stage 2 opens each collection to its owner, stage 5 to the people it's shared
+// Security rules: the app's only server-side code. Stage 2 opens members, users,
+// folders and notes to their owner; stage 5 opens pages to the people they're shared
 // with. Every change needs tests in rules-tests/.
 //
 // Signing in is open to any Google account (Firebase can't stop that for Google
@@ -11,6 +11,136 @@ rules_version = '2';
 // can add, from the Firebase console. No rule may let anyone write to members/.
 service cloud.firestore {
   match /databases/{database}/documents {
+    function isMember() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/members/$(request.auth.uid));
+    }
+    function isSelf(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+    // A change touching only these fields of the stored document.
+    function changesOnly(keys) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
+    }
+
+    // The allowlist. A person may read their own document, which is how the app
+    // finds out whether it is set up for them. Nobody writes it.
+    match /members/{uid} {
+      allow get: if isSelf(uid);
+      allow write: if false;
+    }
+
+    match /users/{uid} {
+      function userKeys() {
+        return ['name', 'email', 'views', 'createdAt', 'updatedAt'];
+      }
+      allow get: if isMember() && isSelf(uid);
+      allow create: if isMember() && isSelf(uid)
+        && request.resource.data.keys().hasOnly(userKeys())
+        && request.resource.data.keys().hasAll(['name', 'email', 'createdAt', 'updatedAt'])
+        && request.resource.data.name is string
+        && request.resource.data.email is string
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt is timestamp;
+      allow update: if isMember() && isSelf(uid)
+        && request.resource.data.keys().hasOnly(userKeys())
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['createdAt'])
+        && request.resource.data.name is string
+        && request.resource.data.email is string
+        && request.resource.data.updatedAt is timestamp;
+    }
+
+    // Each person's own folders.
+    match /folders/{id} {
+      function folderKeys() {
+        return ['ownerUid', 'name', 'position', 'sortMode', 'createdAt', 'updatedAt'];
+      }
+      function folderShape() {
+        return request.resource.data.keys().hasOnly(folderKeys())
+          && request.resource.data.name is string
+          && request.resource.data.position is number
+          && request.resource.data.sortMode in ['manual', 'title', 'updated', 'created']
+          && request.resource.data.updatedAt is timestamp;
+      }
+      allow get, list: if isMember() && resource.data.ownerUid == request.auth.uid;
+      allow create: if isMember()
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.keys().hasAll(folderKeys())
+        && request.resource.data.createdAt is timestamp
+        && folderShape();
+      allow update: if isMember()
+        && resource.data.ownerUid == request.auth.uid
+        && request.resource.data.ownerUid == resource.data.ownerUid
+        && request.resource.data.createdAt == resource.data.createdAt
+        && folderShape();
+      allow delete: if isMember() && resource.data.ownerUid == request.auth.uid;
+    }
+
+    // Pages. Stage 2: notes, owner only. Stage 5 adds sharing.
+    match /pages/{id} {
+      function pageKeys() {
+        return ['kind', 'title', 'ownerUid', 'sharedWith', 'folderPos', 'deletedAt', 'newFor',
+          'body', 'saveId', 'baseSaveId', 'lastSaveBy', 'createdAt', 'updatedAt'];
+      }
+      function isOwner() {
+        return resource.data.ownerUid == request.auth.uid;
+      }
+      // The new document's own fields: types and the keys allowed.
+      function pageShape() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(pageKeys())
+          && d.title is string
+          && d.body is string
+          && d.saveId is string
+          && d.baseSaveId is string
+          && d.lastSaveBy is map
+          && d.folderPos is map
+          && d.newFor is list
+          && d.sharedWith is list
+          && d.updatedAt is timestamp
+          && (!('deletedAt' in d) || d.deletedAt is timestamp);
+      }
+      // A change to body, saveId or baseSaveId is a save: from the stored saveId to a
+      // new one, recorded in the saver's lastSaveBy entry and nowhere else.
+      function saveRules() {
+        let d = request.resource.data;
+        let old = resource.data;
+        return !request.resource.data.diff(old).affectedKeys().hasAny(['body', 'saveId', 'baseSaveId'])
+          ? d.lastSaveBy == old.lastSaveBy
+          : old.kind == 'note'
+            && d.baseSaveId == old.saveId
+            && d.saveId != old.saveId
+            && d.lastSaveBy[request.auth.uid] == d.saveId
+            && d.lastSaveBy.diff(old.lastSaveBy).affectedKeys().hasOnly([request.auth.uid]);
+      }
+
+      allow get, list: if isMember() && resource.data.ownerUid == request.auth.uid;
+      allow create: if isMember()
+        && pageShape()
+        && request.resource.data.keys().hasAll(['kind', 'title', 'ownerUid', 'sharedWith', 'folderPos',
+          'newFor', 'body', 'saveId', 'baseSaveId', 'lastSaveBy', 'createdAt', 'updatedAt'])
+        && !('deletedAt' in request.resource.data)
+        && request.resource.data.kind == 'note'
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.baseSaveId == request.resource.data.saveId
+        && request.resource.data.lastSaveBy == {request.auth.uid: request.resource.data.saveId}
+        && request.resource.data.newFor == []
+        && request.resource.data.sharedWith == []
+        && request.resource.data.createdAt is timestamp;
+      // TODO(stage 5): when sharing arrives, restrict folderPos to the caller's own
+      // entry and newFor to removing only yourself.
+      allow update: if isMember()
+        && isOwner()
+        && pageShape()
+        && request.resource.data.keys().hasAll(['kind', 'title', 'ownerUid', 'sharedWith', 'folderPos',
+          'newFor', 'body', 'saveId', 'baseSaveId', 'lastSaveBy', 'createdAt', 'updatedAt'])
+        && request.resource.data.kind == resource.data.kind
+        && request.resource.data.ownerUid == resource.data.ownerUid
+        && request.resource.data.createdAt == resource.data.createdAt
+        && saveRules();
+      allow delete: if isMember() && isOwner() && 'deletedAt' in resource.data;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }
