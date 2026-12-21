@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
@@ -186,7 +188,11 @@ void main() {
     final original = debugPrint;
     debugPrint = (message, {wrapWidth}) {};
     addTearDown(() => debugPrint = original);
-    await folders.deleteFolder(uid, folder, inFolder);
+    // Not awaited on purpose: the writes are issued without waiting for the server
+    // (offline, a write's Future never completes). fake_cloud_firestore can't hold
+    // a write back, so this checks they all land, not the ordering.
+    unawaited(folders.deleteFolder(uid, folder, inFolder));
+    await pumpEventQueue();
     expect((await db.doc('folders/$fid').get()).exists, isFalse);
     var p1 = await _data(db, 'pages/p1');
     expect((p1['folderPos']! as Map)[uid], {
@@ -197,8 +203,10 @@ void main() {
       'folderId': 'theirs',
       'position': 7,
     });
+    expect(p1['updatedAt'], isNotNull);
 
-    await folders.restoreFolder(uid, folder, inFolder);
+    unawaited(folders.restoreFolder(uid, folder, inFolder));
+    await pumpEventQueue();
     final restored = await _data(db, 'folders/$fid');
     expect(restored['name'], 'Wood');
     expect(restored['ownerUid'], uid);

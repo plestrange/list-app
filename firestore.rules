@@ -126,6 +126,8 @@ service cloud.firestore {
         && request.resource.data.newFor == []
         && request.resource.data.sharedWith == []
         && request.resource.data.createdAt is timestamp;
+      // TODO(stage 5): when sharing arrives, restrict folderPos to the caller's own
+      // entry and newFor to removing only yourself.
       allow update: if isMember()
         && isOwner()
         && pageShape()
