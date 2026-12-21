@@ -107,6 +107,7 @@ void main() {
         isA<ConflictCopied>().having((c) => c.title, 'title', _copyTitle),
       ),
     );
+    expect(pages.created, ['copy-s1']);
     final copies = await pagesTitled(db, _copyTitle);
     expect(copies, hasLength(1));
     expect(copies.single['body'], 'milk, eggs');
@@ -201,6 +202,47 @@ void main() {
       ),
     );
     expect((await drafts.read('p1'))?.saveId, 's1');
+  });
+
+  test('a refused save whose copy check fails offline keeps the draft and '
+      'retries; online, the retry makes copy-<saveId>', () async {
+    final timers = <_FakeTimer>[];
+    var online = false;
+    saver = NoteSaver(
+      pages,
+      drafts,
+      uid,
+      waitForPendingWrites: () async {},
+      fetchFromServer: (id) async => online
+          ? pages.fetchFromServer(id)
+          : throw firebaseError('unavailable'),
+      startTimer: (delay, callback) {
+        final t = _FakeTimer(delay, callback);
+        timers.add(t);
+        return t;
+      },
+    );
+    pages.onSave = (_) async => throw const NoteConflict();
+    await expectLater(
+      saver.save(page, 'milk, eggs', baseSaveId: 's0', saveId: 's1'),
+      throwsA(
+        isA<FirebaseException>().having((e) => e.code, 'code', 'unavailable'),
+      ),
+    );
+    expect((await drafts.read('p1'))?.saveId, 's1');
+    expect(pages.created, isEmpty);
+    expect(timers.single.delay, NoteSaver.firstRetryDelay);
+
+    online = true;
+    timers.single.fire();
+    await pumpEventQueue();
+    expect(pages.created, ['copy-s1']);
+    expect(
+      (await db.collection('pages').doc('copy-s1').get())['body'],
+      'milk, eggs',
+    );
+    expect(drafts.drafts, isEmpty);
+    expect(timers, hasLength(1));
   });
 
   test('the draft goes only once the copy is confirmed, and refusals meanwhile '

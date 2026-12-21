@@ -115,12 +115,20 @@ class NoteSaver {
       );
     } on NoteConflict {
       // Any draft is fine here: a newer one in the same chain is refused too.
-      final copy = await _settle(
-        page.id,
-        null,
-        prefix: 'copy',
-        write: (draft, id) => _copy(page, draft.body, id),
-      );
+      final ConflictCopied? copy;
+      try {
+        copy = await _settle(
+          page.id,
+          null,
+          prefix: 'copy',
+          write: (draft, id) => _copy(page, draft.body, id),
+        );
+      } catch (e) {
+        // The draft is kept. Unless refused outright, the signal likely
+        // dropped: settle it with reconcile's retry.
+        if (!_isRefusal(e)) _scheduleRetry();
+        rethrow;
+      }
       if (copy != null) throw copy;
       return;
     }
@@ -169,14 +177,12 @@ class NoteSaver {
         continue;
       }
       final current = server;
-      if (current != null &&
-          (current.lastSaveBy[uid] == draft.saveId ||
-              current.body == draft.body)) {
-        await _settle(draft.pageId, draft.saveId); // it landed
-        continue;
-      }
       try {
-        if (current == null) {
+        if (current != null &&
+            (current.lastSaveBy[uid] == draft.saveId ||
+                current.body == draft.body)) {
+          await _settle(draft.pageId, draft.saveId); // it landed
+        } else if (current == null) {
           await _settle(
             draft.pageId,
             draft.saveId,
@@ -194,28 +200,37 @@ class NoteSaver {
       } on Object catch (e) {
         // The draft is kept. Offline meanwhile, it waits for a retry; refused,
         // for the next reconcile.
-        if (e is FirebaseException && e.code != 'permission-denied') {
+        if (e is FirebaseException && !_isRefusal(e)) {
           unreachable = true;
         } else {
           debugPrint('Could not settle the draft for ${draft.pageId}: $e');
         }
       }
     }
-    if (_disposed) return;
     if (unreachable) {
-      _retry = _startTimer(_retryDelay, () {
-        _retry = null;
-        unawaited(
-          reconcile().catchError(
-            (Object e) => debugPrint('Could not settle drafts: $e'),
-          ),
-        );
-      });
-      final doubled = _retryDelay * 2;
-      _retryDelay = doubled > maxRetryDelay ? maxRetryDelay : doubled;
+      _scheduleRetry();
     } else {
       _retryDelay = firstRetryDelay;
     }
+  }
+
+  static bool _isRefusal(Object e) =>
+      e is FirebaseException && e.code == 'permission-denied';
+
+  /// Runs [reconcile] after [_retryDelay], then doubles the delay (up to
+  /// [maxRetryDelay]). Does nothing if a retry is already waiting.
+  void _scheduleRetry() {
+    if (_disposed || _retry != null) return;
+    _retry = _startTimer(_retryDelay, () {
+      _retry = null;
+      unawaited(
+        reconcile().catchError(
+          (Object e) => debugPrint('Could not settle drafts: $e'),
+        ),
+      );
+    });
+    final doubled = _retryDelay * 2;
+    _retryDelay = doubled > maxRetryDelay ? maxRetryDelay : doubled;
   }
 
   /// Stops retrying (sign-out, or another account).
