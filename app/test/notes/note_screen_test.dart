@@ -231,6 +231,35 @@ void main() {
     expect(tester.widget<TextField>(_body).controller!.text, long);
   });
 
+  testWidgets('closing a note too long to save asks first: Keep editing stays, '
+      'Discard changes closes without saving', (tester) async {
+    final db = await memberDb();
+    await seedFolder(db, 'f', 'Ideas', 1024);
+    await seedNote(db, 'p1', title: 'Plan', folderId: 'f', body: 'one');
+    await pumpHome(tester, db);
+    await _open(tester, 'Ideas', 'Plan');
+    await tester.tap(find.byTooltip('Edit'));
+    await tester.pumpAndSettle();
+    await tester.enterText(_body, '€' * 300001);
+    await tester.pump();
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Note too long to save'), findsOneWidget);
+    await tester.tap(find.text('Keep editing'));
+    await tester.pumpAndSettle();
+    expect(find.text('Note too long to save'), findsNothing);
+    expect(_body, findsOneWidget);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Discard changes'));
+    await tester.pumpAndSettle();
+    expect(_body, findsNothing);
+    expect(find.text('Plan'), findsOneWidget); // the folder's list
+    expect((await _doc(db, 'p1'))['body'], 'one');
+  });
+
   testWidgets('Move to folder changes this user\'s placement', (tester) async {
     final db = await memberDb();
     await seedFolder(db, 'a', 'Ideas', 1024);

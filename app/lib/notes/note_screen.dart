@@ -91,7 +91,7 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
   void dispose() {
     _bodyTimer?.cancel();
     _titleTimer?.cancel();
-    _saveBody(closing: true);
+    _saveBody();
     _saveTitle();
     _title.dispose();
     _body.dispose();
@@ -141,6 +141,38 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
     _lastBodyText = _body.text;
     _bodyTimer?.cancel();
     if (_unsavedTyping) _bodyTimer = Timer(NoteScreen.bodyPause, _saveBody);
+    // Each UTF-16 unit is at most 3 bytes of UTF-8: shorter text can't be over.
+    final tooLong =
+        _unsavedTyping &&
+        _body.text.length * 3 > NoteSaver.maxBodyBytes &&
+        NoteSaver.isTooLong(_body.text);
+    if (tooLong != _tooLong) setState(() => _tooLong = tooLong);
+  }
+
+  /// Closing with text over the limit would lose the changes since the last
+  /// save, so ask first.
+  Future<void> _confirmDiscard() async {
+    final discard = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Note too long to save'),
+        content: const Text(
+          'This note is over 900,000 bytes, so changes since your last save '
+          "can't be kept. Shorten it, or discard those changes.",
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Keep editing'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Discard changes'),
+          ),
+        ],
+      ),
+    );
+    if (discard == true && mounted) Navigator.of(context).pop();
   }
 
   void _titleChanged() {
@@ -165,16 +197,13 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
 
   /// Saves the body if it changed. Doesn't wait for the server: offline it never
   /// answers, and the editor's base moves to this save at once.
-  void _saveBody({bool closing = false}) {
+  void _saveBody() {
     _bodyTimer?.cancel();
     final page = _page;
     final body = _body.text;
     if (page == null || !_unsavedTyping) return;
-    if (NoteSaver.isTooLong(body)) {
-      if (!closing && !_tooLong) setState(() => _tooLong = true);
-      return;
-    }
-    if (!closing && _tooLong) setState(() => _tooLong = false);
+    // Over the limit, [_tooLong] is set and closing asks first.
+    if (NoteSaver.isTooLong(body)) return;
     final saveId = _pages.newSaveId();
     final base = _baseSaveId;
     _baseSaveId = saveId;
@@ -257,6 +286,16 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
         ),
       );
     }
+    return PopScope(
+      canPop: !_tooLong,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) unawaited(_confirmDiscard());
+      },
+      child: _scaffold(theme),
+    );
+  }
+
+  Widget _scaffold(ThemeData theme) {
     return Scaffold(
       appBar: AppBar(
         actions: [

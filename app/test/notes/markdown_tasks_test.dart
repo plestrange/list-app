@@ -31,6 +31,18 @@ void main() {
     expect(toggleTask('-[ ] tight\n- [ ] task', 0), '-[ ] tight\n- [x] task');
   });
 
+  test('a box with no space or tab after it is not a task (no checkbox is '
+      'drawn)', () {
+    expect(toggleTask('- [ ]\n- [ ] b', 0), '- [ ]\n- [x] b');
+    expect(toggleTask('- [x]milk\n- [ ] b', 0), '- [x]milk\n- [x] b');
+    expect(toggleTask('- [ ]\tb', 0), '- [x]\tb');
+  });
+
+  test('a task in a blockquote is counted, as it is drawn', () {
+    expect(toggleTask('> - [ ] a\n- [ ] b', 0), '> - [x] a\n- [ ] b');
+    expect(toggleTask('> > 1. [x] a', 0), '> > 1. [ ] a');
+  });
+
   test('out of range leaves the body alone', () {
     expect(toggleTask('- [ ] a', 1), '- [ ] a');
     expect(toggleTask('- [ ] a', -1), '- [ ] a');

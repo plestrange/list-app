@@ -1,8 +1,11 @@
-final _task = RegExp(r'^\s*([-*+]|\d+[.)])\s+\[( |x|X)\]');
+// A list item (perhaps quoted) starting with a box. The markdown package shows a
+// checkbox only when a space or tab follows the box, so this does too.
+final _task = RegExp(r'^(\s*>)*\s*([-*+]|\d+[.)])\s+\[( |x|X)\](?=[ \t])');
 final _fence = RegExp(r'^ {0,3}(`{3,}|~{3,})');
 
 /// [body] with its [index]-th task (counting from 0, in order, skipping fenced
-/// code blocks) checked or unchecked. `[X]` counts as checked. Returns [body]
+/// code blocks, counting only the boxes the formatted view draws) checked or
+/// unchecked. `[X]` counts as checked. Returns [body]
 /// unchanged when there is no such task.
 String toggleTask(String body, int index) {
   if (index < 0) return body;

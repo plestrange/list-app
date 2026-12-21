@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../auth/auth_service.dart';
+
 /// A note's text kept on the device until its save is confirmed: the body,
 /// the save it was edited from, and the save that carries it.
 class NoteDraft {
@@ -47,7 +49,8 @@ class NoteDraft {
   }
 }
 
-/// One draft per page, overwritten by each save.
+/// One draft per page, overwritten by each save. Each store holds one
+/// account's drafts.
 abstract interface class DraftStore {
   Future<NoteDraft?> read(String pageId);
   Future<void> write(NoteDraft draft);
@@ -55,14 +58,18 @@ abstract interface class DraftStore {
   Future<List<NoteDraft>> all();
 }
 
-/// Drafts in shared_preferences, as JSON under `draft.<pageId>`.
+/// [uid]'s drafts in shared_preferences, as JSON under `draft.<uid>.<pageId>`.
+/// Keyed by account so that on a shared browser one person's private text never
+/// reaches another's reconcile.
 class PrefsDraftStore implements DraftStore {
-  PrefsDraftStore([SharedPreferencesAsync? prefs])
-    : _prefs = prefs ?? SharedPreferencesAsync();
+  PrefsDraftStore(String uid, [SharedPreferencesAsync? prefs])
+    : _prefix = 'draft.$uid.',
+      _prefs = prefs ?? SharedPreferencesAsync();
 
   final SharedPreferencesAsync _prefs;
 
-  static const _prefix = 'draft.';
+  /// Firebase uids have no dots, so one account's prefix never starts another's.
+  final String _prefix;
 
   NoteDraft? _decode(String? raw) {
     if (raw == null) return null;
@@ -91,5 +98,11 @@ class PrefsDraftStore implements DraftStore {
   }
 }
 
-/// Overridden in tests with an in-memory store.
-final draftStoreProvider = Provider<DraftStore>((ref) => PrefsDraftStore());
+/// The signed-in person's drafts. Overridden in tests with an in-memory store.
+final draftStoreProvider = Provider<DraftStore>((ref) {
+  final uid =
+      ref.watch(currentUserProvider.select((u) => u.value?.uid)) ??
+      ref.read(authServiceProvider).current?.uid ??
+      '';
+  return PrefsDraftStore(uid);
+});

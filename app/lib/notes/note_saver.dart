@@ -107,8 +107,9 @@ class NoteSaver {
       return;
     }
     await _serial(() async {
-      // A newer save may have replaced the draft; it is still unconfirmed.
-      if ((await drafts.read(page.id))?.body == body) {
+      // A newer save may have replaced the draft; it is still unconfirmed,
+      // even when its text is the same as this one's.
+      if ((await drafts.read(page.id))?.saveId == saveId) {
         await drafts.delete(page.id);
       }
     });

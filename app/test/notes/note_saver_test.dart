@@ -65,6 +65,37 @@ void main() {
     expect((await drafts.read('p1'))?.body, 'two');
   });
 
+  test('a confirmed save keeps a later save\'s draft even when the text is '
+      'the same', () async {
+    // Offline: s1 = A, s2 = B, s3 = A. s1 is confirmed, then s3 is refused.
+    final pending = <Completer<void>>[];
+    pages.onSave = (_) {
+      final c = Completer<void>();
+      pending.add(c);
+      return c.future;
+    };
+    final results = <Future<Object?>>[];
+    var base = 's0';
+    for (final (i, body) in ['A', 'B', 'A'].indexed) {
+      final id = 's${i + 1}';
+      results.add(
+        saver
+            .save(page, body, baseSaveId: base, saveId: id)
+            .then<Object?>((_) => null, onError: (Object e) => e),
+      );
+      base = id;
+      await pumpEventQueue();
+    }
+    pending[0].complete();
+    await results[0];
+    expect((await drafts.read('p1'))?.saveId, 's3');
+    pending[1].completeError(const NoteConflict());
+    pending[2].completeError(const NoteConflict());
+    await Future.wait(results);
+    final copies = await pagesTitled(db, _copyTitle);
+    expect(copies.single['body'], 'A');
+  });
+
   test('a refused save creates "Shopping ideas (conflicted copy)" with the '
       'unsaved text, in the same folder, and clears the draft', () async {
     pages.onSave = (_) async => throw const NoteConflict();
