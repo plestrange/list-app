@@ -8,6 +8,7 @@ import 'package:lists/auth/auth_service.dart';
 import 'package:lists/data/folder_repository.dart';
 import 'package:lists/data/models.dart';
 import 'package:lists/data/page_repository.dart';
+import 'package:lists/data/pending_deletes.dart';
 import 'package:lists/data/user_repository.dart';
 
 const uid = 'u1';
@@ -260,5 +261,76 @@ void main() {
     final d = await _data(db, 'users/$uid');
     expect((d['views']! as Map)['unfiled'], {'sort': 'title'});
     expect(d['name'], 'Pat');
+  });
+
+  group('watchPendingWrites', () {
+    test('is true while a tracked delete is unconfirmed, false after it '
+        'completes or fails', () async {
+      final deletes = PendingDeletes();
+      final repo = PageRepository(db, deletes: deletes);
+      final seen = <bool>[];
+      final sub = repo.watchPendingWrites(uid).listen(seen.add);
+      await pumpEventQueue();
+      expect(seen.last, isFalse);
+
+      final confirm = Completer<void>();
+      deletes.track(confirm.future);
+      await pumpEventQueue();
+      expect(seen.last, isTrue);
+      confirm.complete();
+      await pumpEventQueue();
+      expect(seen.last, isFalse);
+
+      final refused = Completer<void>();
+      deletes.track(refused.future);
+      await pumpEventQueue();
+      expect(seen.last, isTrue);
+      final silence = debugPrint;
+      debugPrint = (message, {wrapWidth}) {};
+      refused.completeError('permission-denied');
+      await pumpEventQueue();
+      debugPrint = silence;
+      expect(seen.last, isFalse);
+      await sub.cancel();
+    });
+
+    test('stays true until every tracked delete is confirmed', () async {
+      final deletes = PendingDeletes();
+      final a = Completer<void>();
+      final b = Completer<void>();
+      deletes
+        ..track(a.future)
+        ..track(b.future);
+      final seen = <bool>[];
+      final sub = PageRepository(
+        db,
+        deletes: deletes,
+      ).watchPendingWrites(uid).listen(seen.add);
+      await pumpEventQueue();
+      expect(seen.last, isTrue);
+      a.complete();
+      await pumpEventQueue();
+      expect(seen.last, isTrue);
+      b.complete();
+      await pumpEventQueue();
+      expect(seen.last, isFalse);
+      await sub.cancel();
+    });
+
+    test('a folder delete is tracked by the shared tracker', () async {
+      final deletes = PendingDeletes();
+      final repo = FolderRepository(db, deletes: deletes);
+      final id = await repo.createFolder(uid, 'F', position: 1024);
+      await pumpEventQueue();
+      final folder = (await repo.watchFolders(uid).first).single;
+      expect(folder.id, id);
+      final flips = <bool>[];
+      final sub = deletes.changes.listen(flips.add);
+      await repo.deleteFolder(uid, folder, const []);
+      await pumpEventQueue();
+      expect(flips, [true, false]);
+      expect(deletes.any, isFalse);
+      await sub.cancel();
+    });
   });
 }

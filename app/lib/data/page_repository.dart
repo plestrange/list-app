@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../auth/auth_service.dart';
 import 'firestore.dart';
 import 'models.dart';
+import 'pending_deletes.dart';
 
 /// A note save the rules refused: someone else saved first, or the save was based
 /// on a version that is no longer current.
@@ -20,9 +21,13 @@ class NoteConflict implements Exception {
 /// pages/{id}. Writes to an existing page use update() with dotted field paths and
 /// name only the fields they change.
 class PageRepository {
-  PageRepository(this._db);
+  PageRepository(this._db, {PendingDeletes? deletes})
+    : deletes = deletes ?? PendingDeletes();
 
   final FirebaseFirestore _db;
+
+  /// Deletes issued through this repository go through [PendingDeletes.track].
+  final PendingDeletes deletes;
 
   CollectionReference<Map<String, Object?>> get _pages =>
       _db.collection('pages');
@@ -105,31 +110,40 @@ class PageRepository {
         'updatedAt': FieldValue.serverTimestamp(),
       });
 
-  /// True while a write to my folders or pages hasn't reached the server.
+  /// True while a write to my folders or pages hasn't reached the server: a
+  /// query with pending writes, or a delete not yet confirmed (see
+  /// [PendingDeletes]).
   Stream<bool> watchPendingWrites(String uid) {
     late final StreamController<bool> controller;
     final subscriptions = <StreamSubscription<Object?>>[];
-    final pending = [false, false];
+    final pending = [false, false, deletes.any];
     var last = false;
+    void update(int i, bool value) {
+      pending[i] = value;
+      final now = pending.any((p) => p);
+      if (now != last) {
+        last = now;
+        controller.add(now);
+      }
+    }
+
     void listenTo(int i, Query<Map<String, Object?>> query) {
       subscriptions.add(
         query
             .where('ownerUid', isEqualTo: uid)
             .snapshots(includeMetadataChanges: true)
-            .listen((snap) {
-              pending[i] = snap.metadata.hasPendingWrites;
-              final now = pending.any((p) => p);
-              if (now != last) {
-                last = now;
-                controller.add(now);
-              }
-            }, onError: controller.addError),
+            .listen(
+              (snap) => update(i, snap.metadata.hasPendingWrites),
+              onError: controller.addError,
+            ),
       );
     }
 
     controller = StreamController<bool>(
       onListen: () {
-        controller.add(false);
+        last = deletes.any;
+        controller.add(last);
+        subscriptions.add(deletes.changes.listen((v) => update(2, v)));
         listenTo(0, _db.collection('folders'));
         listenTo(1, _pages);
       },
@@ -144,7 +158,10 @@ class PageRepository {
 }
 
 final pageRepositoryProvider = Provider<PageRepository>(
-  (ref) => PageRepository(ref.watch(firestoreProvider)),
+  (ref) => PageRepository(
+    ref.watch(firestoreProvider),
+    deletes: ref.watch(pendingDeletesProvider),
+  ),
 );
 
 /// The signed-in person's own pages, trashed ones included.

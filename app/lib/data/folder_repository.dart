@@ -5,13 +5,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../auth/auth_service.dart';
 import 'firestore.dart';
 import 'models.dart';
+import 'pending_deletes.dart';
 import 'positions.dart';
 
 /// folders/{id}: each person's own folders.
 class FolderRepository {
-  FolderRepository(this._db);
+  FolderRepository(this._db, {PendingDeletes? deletes})
+    : _deletes = deletes ?? PendingDeletes();
 
   final FirebaseFirestore _db;
+  final PendingDeletes _deletes;
 
   DocumentReference<Map<String, Object?>> _doc(String id) =>
       _db.collection('folders').doc(id);
@@ -69,7 +72,7 @@ class FolderRepository {
   /// stop the later writes from ever being queued while offline. The returned
   /// Future completes once they are issued, not once the server has them.
   Future<void> deleteFolder(String uid, Folder folder, List<Page> pages) async {
-    _logFailure(_doc(folder.id).delete());
+    _deletes.track(_doc(folder.id).delete());
     _setFolderId(uid, folder.id, pages, null);
   }
 
@@ -122,7 +125,10 @@ class FolderRepository {
 }
 
 final folderRepositoryProvider = Provider<FolderRepository>(
-  (ref) => FolderRepository(ref.watch(firestoreProvider)),
+  (ref) => FolderRepository(
+    ref.watch(firestoreProvider),
+    deletes: ref.watch(pendingDeletesProvider),
+  ),
 );
 
 /// The signed-in person's folders, in order.
