@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lists/auth/auth_service.dart';
 import 'package:lists/data/firestore.dart';
+import 'package:lists/data/pending_deletes.dart';
 import 'package:lists/main.dart';
 
 /// An [AuthService] for tests: starts with [user] signed in (or no one), and
@@ -68,6 +69,8 @@ Future<void> pumpApp(
       overrides: [
         authServiceProvider.overrideWithValue(auth),
         firestoreProvider.overrideWithValue(db),
+        // The fake database has no waitForPendingWrites for the startup sync.
+        pendingDeletesProvider.overrideWithValue(PendingDeletes()),
         ...overrides,
       ],
       child: const ListsApp(),

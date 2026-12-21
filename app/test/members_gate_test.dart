@@ -12,7 +12,7 @@ void main() {
     await pumpApp(t, FakeAuth(user: FakeAuth.signedInUser), db: db);
     expect(find.text("This account isn't set up for Lists"), findsOneWidget);
     expect(find.text(FakeAuth.signedInUser.uid), findsOneWidget);
-    expect(find.text('Nothing here yet'), findsNothing);
+    expect(find.text('Unfiled'), findsNothing);
     expect((await db.doc('users/u1').get()).exists, isFalse);
   });
 
@@ -46,7 +46,7 @@ void main() {
     await t.pump();
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
     expect(find.text("This account isn't set up for Lists"), findsNothing);
-    expect(find.text('Nothing here yet'), findsNothing);
+    expect(find.text('Unfiled'), findsNothing);
   });
 
   testWidgets('a member reaches home, and their user document is made once', (
@@ -55,7 +55,7 @@ void main() {
     final db = FakeFirebaseFirestore();
     await db.doc('members/u1').set({'name': 'Pat', 'householdId': 'home'});
     await pumpApp(t, FakeAuth(user: FakeAuth.signedInUser), db: db);
-    expect(find.text('Nothing here yet'), findsOneWidget);
+    expect(find.text('Unfiled'), findsOneWidget);
     final user = await db.doc('users/u1').get();
     expect(user.data()!['name'], 'Pat');
     expect(user.data()!['email'], 'p@example.com');
@@ -67,6 +67,6 @@ void main() {
     await pumpApp(t, FakeAuth(user: null));
     await t.tap(find.text('Sign in with Google'));
     await t.pumpAndSettle();
-    expect(find.text('Nothing here yet'), findsOneWidget);
+    expect(find.text('Unfiled'), findsOneWidget);
   });
 }

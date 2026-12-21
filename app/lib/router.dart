@@ -8,6 +8,7 @@ import 'auth/auth_service.dart';
 import 'auth/not_member_screen.dart';
 import 'auth/sign_in_screen.dart';
 import 'data/membership.dart';
+import 'folders/folder_screen.dart';
 import 'home_screen.dart';
 
 /// The app's routes. Signed out, every route leads to sign-in. Signed in, every
@@ -37,6 +38,11 @@ final routerProvider = Provider<GoRouter>((ref) {
     },
     routes: [
       GoRoute(path: '/', builder: (context, state) => const HomeScreen()),
+      GoRoute(
+        path: '/folder/:folderId',
+        builder: (context, state) =>
+            FolderScreen(folderId: state.pathParameters['folderId']!),
+      ),
       GoRoute(
         path: '/checking',
         builder: (context, state) =>
