@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart' hide Page;
 import 'package:flutter_test/flutter_test.dart';
@@ -7,6 +8,18 @@ import 'package:lists/data/page_repository.dart';
 import 'package:lists/folders/folder_list.dart';
 
 import 'helpers.dart';
+
+/// Drags in small steps, as a finger does, so the list reorders one slot at a
+/// time instead of jumping.
+Future<void> _dragDown(WidgetTester tester, Finder handle, double dy) async {
+  final gesture = await tester.startGesture(tester.getCenter(handle));
+  for (var moved = 0.0; moved < dy; moved += 5) {
+    await gesture.moveBy(const Offset(0, 5));
+    await tester.pump(const Duration(milliseconds: 16));
+  }
+  await gesture.up();
+  await tester.pumpAndSettle();
+}
 
 double _y(WidgetTester t, String text) => t.getTopLeft(find.text(text)).dy;
 
@@ -80,6 +93,49 @@ void main() {
     expect((await db.doc('folders/c').get())['position'], 0);
     expect((await db.doc('folders/a').get())['position'], 1024);
     expect((await db.doc('folders/b').get())['position'], 2048);
+  });
+
+  testWidgets('dragging a folder downward saves one position between its '
+      'new neighbours', (tester) async {
+    final db = await memberDb();
+    await seedFolder(db, 'a', 'Alpha', 1024);
+    await seedFolder(db, 'b', 'Beta', 2048);
+    await seedFolder(db, 'c', 'Gamma', 3072);
+    await pumpHome(tester, db);
+    await _dragDown(tester, find.byIcon(Icons.drag_handle).at(0), 80);
+    await tester.pumpAndSettle();
+    expect(_y(tester, 'Beta'), lessThan(_y(tester, 'Alpha')));
+    expect(_y(tester, 'Alpha'), lessThan(_y(tester, 'Gamma')));
+    expect((await db.doc('folders/a').get())['position'], 2560);
+    expect((await db.doc('folders/b').get())['position'], 2048);
+    expect((await db.doc('folders/c').get())['position'], 3072);
+  });
+
+  testWidgets('dragging a page downward in manual mode saves its folderPos '
+      'between its new neighbours and leaves updatedAt alone', (tester) async {
+    final db = await memberDb();
+    await seedFolder(db, 'f', 'Recipes', 1024);
+    await seedPage(db, 'p1', 'One', folderId: 'f', position: 1024);
+    await seedPage(db, 'p2', 'Two', folderId: 'f', position: 2048);
+    await seedPage(db, 'p3', 'Three', folderId: 'f', position: 3072);
+    await pumpHome(tester, db);
+    await tester.tap(find.text('Recipes'));
+    await tester.pumpAndSettle();
+    await _dragDown(tester, find.byIcon(Icons.drag_handle).at(0), 80);
+    await tester.pumpAndSettle();
+    expect(_y(tester, 'Two'), lessThan(_y(tester, 'One')));
+    expect(_y(tester, 'One'), lessThan(_y(tester, 'Three')));
+    Future<Map<String, Object?>> place(String id) async =>
+        ((await db.doc('pages/$id').get())['folderPos'] as Map)[uid]
+            as Map<String, Object?>;
+    expect((await place('p1'))['position'], 2560);
+    expect((await place('p1'))['folderId'], 'f');
+    expect((await place('p2'))['position'], 2048);
+    expect((await place('p3'))['position'], 3072);
+    expect(
+      (await db.doc('pages/p1').get())['updatedAt'],
+      Timestamp.fromDate(DateTime(2026, 1, 1)),
+    );
   });
 
   testWidgets('rename and sort mode are saved; Unfiled\'s sort goes to '

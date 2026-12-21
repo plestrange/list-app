@@ -109,12 +109,10 @@ class PageRepository {
     }
   }
 
-  /// Files the page for [uid] only: touches `folderPos.<uid>` and nothing else.
+  /// Files the page for [uid] only: touches `folderPos.<uid>` and nothing else,
+  /// `updatedAt` included (filing a page isn't a change to the page).
   Future<void> setPlacement(String id, String uid, Placement placement) =>
-      _pages.doc(id).update({
-        'folderPos.$uid': placement.toMap(),
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
+      _pages.doc(id).update({'folderPos.$uid': placement.toMap()});
 
   /// True while a write to my folders or pages hasn't reached the server: a
   /// query with pending writes, or a delete not yet confirmed (see
