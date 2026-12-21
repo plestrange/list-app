@@ -3,10 +3,20 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'firestore.dart';
+
 /// Deletes the app has issued that the server hasn't confirmed yet. A locally
 /// deleted document drops out of every query result at once, so a query's
 /// `hasPendingWrites` can't show its pending delete; this does.
 class PendingDeletes {
+  /// [startupSync] is `waitForPendingWrites()` called at startup: it completes only
+  /// once online and everything queued before this run (deletes included, which
+  /// this memory-only count can't know about) is acknowledged. Until then, [any]
+  /// is true.
+  PendingDeletes({Future<void>? startupSync}) {
+    if (startupSync != null) track(startupSync);
+  }
+
   var _count = 0;
   final _changes = StreamController<bool>.broadcast();
 
@@ -36,5 +46,7 @@ class PendingDeletes {
 
 /// Shared by the repositories that delete documents.
 final pendingDeletesProvider = Provider<PendingDeletes>(
-  (ref) => PendingDeletes(),
+  (ref) => PendingDeletes(
+    startupSync: ref.watch(firestoreProvider).waitForPendingWrites(),
+  ),
 );

@@ -5,11 +5,15 @@ import 'positions.dart';
 enum PageKind {
   note,
   shopping,
-  recipe;
+  recipe,
+
+  /// A kind this build doesn't know (a later build added it). Such pages are kept
+  /// out of lists and never opened or saved as notes.
+  unknown;
 
   static PageKind parse(String? name) => PageKind.values.firstWhere(
-    (k) => k.name == name,
-    orElse: () => PageKind.note,
+    (k) => k.name == name && k != PageKind.unknown,
+    orElse: () => PageKind.unknown,
   );
 }
 

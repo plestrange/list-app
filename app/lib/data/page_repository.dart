@@ -41,7 +41,13 @@ class PageRepository {
   Stream<List<Page>> watchMyPages(String uid) => _pages
       .where('ownerUid', isEqualTo: uid)
       .snapshots()
-      .map((snap) => [for (final d in snap.docs) Page.fromSnapshot(d)]);
+      .map(
+        (snap) => [
+          for (final d in snap.docs)
+            if (Page.fromSnapshot(d).kind != PageKind.unknown)
+              Page.fromSnapshot(d),
+        ],
+      );
 
   /// Makes a note and returns its ID at once: the write queues when offline.
   Future<String> createNote(
@@ -141,6 +147,7 @@ class PageRepository {
 
     controller = StreamController<bool>(
       onListen: () {
+        pending[2] = deletes.any;
         last = deletes.any;
         controller.add(last);
         subscriptions.add(deletes.changes.listen((v) => update(2, v)));

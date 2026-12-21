@@ -177,3 +177,9 @@ test('only the owner sets or clears deletedAt', async () => {
   await assertFails(updateDoc(doc(bob(), 'pages/p1'), { deletedAt: deleteField() }));
   await assertSucceeds(updateDoc(ref, { deletedAt: deleteField() }));
 });
+
+test('a body is saved only into a note', async () => {
+  await seed(env, 'pages/p1', stored('alice', { kind: 'pantry' }));
+  await assertFails(updateDoc(doc(alice(), 'pages/p1'), save('alice', 'x', 's0', 's1')));
+  await assertSucceeds(updateDoc(doc(alice(), 'pages/p1'), { title: 'still editable' }));
+});

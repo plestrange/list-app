@@ -263,7 +263,47 @@ void main() {
     expect(d['name'], 'Pat');
   });
 
+  test(
+    'watchMyPages leaves out pages of a kind this build does not know',
+    () async {
+      for (final (id, kind) in [('a', 'note'), ('b', 'pantry')]) {
+        await db.collection('pages').doc(id).set({
+          'kind': kind,
+          'title': id,
+          'ownerUid': uid,
+          'sharedWith': <String>[],
+          'newFor': <String>[],
+          'folderPos': <String, Object?>{},
+          'body': '',
+          'saveId': 's',
+        });
+      }
+      expect((await pages.watchMyPages(uid).first).map((p) => p.id), ['a']);
+    },
+  );
+
   group('watchPendingWrites', () {
+    test('is true from startup until waitForPendingWrites completes, and a '
+        'delete changing between call and listen is not missed', () async {
+      final startup = Completer<void>();
+      final deletes = PendingDeletes(startupSync: startup.future);
+      final repo = PageRepository(db, deletes: deletes);
+      final stream = repo.watchPendingWrites(uid);
+      final other = Completer<void>();
+      deletes.track(other.future);
+      final seen = <bool>[];
+      final sub = stream.listen(seen.add);
+      await pumpEventQueue();
+      expect(seen.last, isTrue);
+      startup.complete();
+      await pumpEventQueue();
+      expect(seen.last, isTrue);
+      other.complete();
+      await pumpEventQueue();
+      expect(seen.last, isFalse);
+      await sub.cancel();
+    });
+
     test('is true while a tracked delete is unconfirmed, false after it '
         'completes or fails', () async {
       final deletes = PendingDeletes();

@@ -119,4 +119,13 @@ void main() {
       ]);
     },
   );
+
+  test('a page of an unknown kind is not a note', () async {
+    final db = FakeFirebaseFirestore();
+    final page = await _page(db, 'a', {'kind': 'pantry'});
+    expect(page.kind, PageKind.unknown);
+    expect(PageKind.parse('note'), PageKind.note);
+    expect(PageKind.parse(null), PageKind.unknown);
+    expect(PageKind.parse('unknown'), PageKind.unknown);
+  });
 }

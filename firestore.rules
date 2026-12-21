@@ -107,7 +107,8 @@ service cloud.firestore {
         let old = resource.data;
         return !request.resource.data.diff(old).affectedKeys().hasAny(['body', 'saveId', 'baseSaveId'])
           ? d.lastSaveBy == old.lastSaveBy
-          : d.baseSaveId == old.saveId
+          : old.kind == 'note'
+            && d.baseSaveId == old.saveId
             && d.saveId != old.saveId
             && d.lastSaveBy[request.auth.uid] == d.saveId
             && d.lastSaveBy.diff(old.lastSaveBy).affectedKeys().hasOnly([request.auth.uid]);
