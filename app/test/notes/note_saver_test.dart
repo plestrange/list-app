@@ -1,6 +1,8 @@
 import 'dart:async';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lists/data/models.dart';
 import 'package:lists/data/page_repository.dart';
@@ -184,6 +186,53 @@ void main() {
     },
   );
 
+  test('a refused copy keeps the draft; the error is reported', () async {
+    pages.onSave = (_) async => throw const NoteConflict();
+    pages.onCreateWritten = () async =>
+        throw firebaseError('permission-denied');
+    await expectLater(
+      saver.save(page, 'milk, eggs', baseSaveId: 's0', saveId: 's1'),
+      throwsA(
+        isA<FirebaseException>().having(
+          (e) => e.code,
+          'code',
+          'permission-denied',
+        ),
+      ),
+    );
+    expect((await drafts.read('p1'))?.saveId, 's1');
+  });
+
+  test('the draft goes only once the copy is confirmed, and refusals meanwhile '
+      'make no second copy', () async {
+    final confirmed = Completer<void>();
+    pages.onCreateWritten = () => confirmed.future;
+    final pending = <Completer<void>>[];
+    pages.onSave = (_) {
+      final c = Completer<void>();
+      pending.add(c);
+      return c.future;
+    };
+    final first = saver
+        .save(page, 'v1', baseSaveId: 's0', saveId: 's1')
+        .then<Object?>((_) => null, onError: (Object e) => e);
+    await pumpEventQueue();
+    final second = saver
+        .save(page, 'v2', baseSaveId: 's1', saveId: 's2')
+        .then<Object?>((_) => null, onError: (Object e) => e);
+    await pumpEventQueue();
+    pending[0].completeError(const NoteConflict());
+    await pumpEventQueue();
+    expect((await drafts.read('p1'))?.saveId, 's2');
+    pending[1].completeError(const NoteConflict());
+    expect(await second, isNull);
+    confirmed.complete();
+    expect(await first, isA<ConflictCopied>());
+    expect(await drafts.read('p1'), isNull);
+    final copies = await pagesTitled(db, _copyTitle);
+    expect(copies.single['body'], 'v2');
+  });
+
   group('reconcile after a restart', () {
     Future<void> draft(String pageId, String body, String saveId) =>
         drafts.write(
@@ -284,6 +333,129 @@ void main() {
       expect(drafts.drafts, hasLength(1));
       expect(await pagesTitled(db, _copyTitle), isEmpty);
     });
+
+    test('settles only drafts from before the wait: a draft written during it '
+        'is neither copied nor deleted', () async {
+      final online = Completer<void>();
+      saver = NoteSaver(
+        pages,
+        drafts,
+        uid,
+        waitForPendingWrites: () => online.future,
+      );
+      await draft('p1', 'milk, eggs', 's1');
+      final done = saver.reconcile();
+      await pumpEventQueue();
+      // Saves made while waiting: p1's draft replaced, a new one for p2.
+      await draft('p1', 'milk, eggs, bread', 's2');
+      await draft('p2', 'unconfirmed', 's3');
+      online.complete();
+      await done;
+      expect(drafts.drafts['p1']?.saveId, 's2');
+      expect(drafts.drafts['p2']?.saveId, 's3');
+      expect(await pagesTitled(db, _copyTitle), isEmpty);
+      expect(await pagesTitled(db, 'Next (conflicted copy)'), isEmpty);
+    });
+
+    test('a refused copy keeps the draft for the next reconcile; a confirmed '
+        'one deletes it', () async {
+      final printed = <String?>[];
+      final realPrint = debugPrint;
+      debugPrint = (message, {wrapWidth}) => printed.add(message);
+      addTearDown(() => debugPrint = realPrint);
+      await draft('p1', 'milk, eggs', 's1');
+      pages.onCreateWritten = () async =>
+          throw firebaseError('permission-denied');
+      await saver.reconcile();
+      expect(drafts.drafts['p1']?.saveId, 's1');
+      expect(printed.single, contains('Could not settle the draft for p1'));
+
+      pages.onCreateWritten = null;
+      await saver.reconcile();
+      expect(drafts.drafts, isEmpty);
+    });
+
+    test('runs one at a time', () async {
+      final online = Completer<void>();
+      var waits = 0;
+      saver = NoteSaver(
+        pages,
+        drafts,
+        uid,
+        waitForPendingWrites: () {
+          waits++;
+          return online.future;
+        },
+      );
+      await draft('p1', 'milk, eggs', 's1');
+      final a = saver.reconcile();
+      final b = saver.reconcile();
+      await pumpEventQueue();
+      online.complete();
+      await Future.wait([a, b]);
+      expect(waits, 1);
+      expect(await pagesTitled(db, _copyTitle), hasLength(1));
+    });
+
+    test('offline at the fetch, then online: the draft settles on a retry, '
+        'which waits 5 s, doubling up to 5 minutes', () async {
+      final timers = <_FakeTimer>[];
+      var online = false;
+      saver = NoteSaver(
+        pages,
+        drafts,
+        uid,
+        waitForPendingWrites: () async {},
+        fetchFromServer: (id) async => online
+            ? pages.fetchFromServer(id)
+            : throw firebaseError('unavailable'),
+        startTimer: (delay, callback) {
+          final t = _FakeTimer(delay, callback);
+          timers.add(t);
+          return t;
+        },
+      );
+      await draft('p1', 'milk, eggs', 's1');
+      await saver.reconcile();
+      expect(drafts.drafts, hasLength(1));
+      for (var i = 0; i < 8; i++) {
+        timers.last.fire();
+        await pumpEventQueue();
+      }
+      expect(
+        [for (final t in timers) t.delay.inSeconds],
+        [5, 10, 20, 40, 80, 160, 300, 300, 300],
+      );
+      expect(drafts.drafts, hasLength(1));
+
+      online = true;
+      timers.last.fire();
+      await pumpEventQueue();
+      expect(drafts.drafts, isEmpty);
+      expect(await pagesTitled(db, _copyTitle), hasLength(1));
+      expect(timers, hasLength(9), reason: 'no retry once settled');
+    });
+
+    test('disposing the saver cancels the retry', () async {
+      final timers = <_FakeTimer>[];
+      saver = NoteSaver(
+        pages,
+        drafts,
+        uid,
+        waitForPendingWrites: () async {},
+        fetchFromServer: (_) async => throw firebaseError('unavailable'),
+        startTimer: (delay, callback) {
+          final t = _FakeTimer(delay, callback);
+          timers.add(t);
+          return t;
+        },
+      );
+      await draft('p1', 'milk, eggs', 's1');
+      await saver.reconcile();
+      expect(timers.single.isActive, isTrue);
+      saver.dispose();
+      expect(timers.single.isActive, isFalse);
+    });
   });
 
   testWidgets('reconcile runs once the members gate passes', (tester) async {
@@ -316,4 +488,28 @@ void main() {
     final notes = await pagesTitled(db, 'Untitled (conflicted copy)');
     expect(notes.single['body'], 'rescued');
   });
+}
+
+class _FakeTimer implements Timer {
+  _FakeTimer(this.delay, this._callback);
+
+  final Duration delay;
+  final void Function() _callback;
+  bool _active = true;
+
+  /// Runs the callback now, as if [delay] had passed.
+  void fire() {
+    expect(_active, isTrue);
+    _active = false;
+    _callback();
+  }
+
+  @override
+  void cancel() => _active = false;
+
+  @override
+  bool get isActive => _active;
+
+  @override
+  int get tick => 0;
 }

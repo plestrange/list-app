@@ -56,27 +56,43 @@ class PageRepository {
     String title = '',
     String body = '',
   }) async {
+    final (id, written) = createNoteWithAck(
+      uid,
+      placement: placement,
+      title: title,
+      body: body,
+    );
+    unawaited(
+      written.catchError((Object e) => debugPrint('Could not create note: $e')),
+    );
+    return id;
+  }
+
+  /// [createNote], also returning the write's Future: it completes when the
+  /// server confirms the note (never, while offline) and fails if refused.
+  (String id, Future<void> written) createNoteWithAck(
+    String uid, {
+    required Placement placement,
+    String title = '',
+    String body = '',
+  }) {
     final ref = _pages.doc();
     final saveId = newSaveId();
-    unawaited(
-      ref
-          .set({
-            'kind': PageKind.note.name,
-            'title': title,
-            'ownerUid': uid,
-            'body': body,
-            'saveId': saveId,
-            'baseSaveId': saveId,
-            'lastSaveBy': {uid: saveId},
-            'sharedWith': <String>[],
-            'newFor': <String>[],
-            'folderPos': {uid: placement.toMap()},
-            'createdAt': FieldValue.serverTimestamp(),
-            'updatedAt': FieldValue.serverTimestamp(),
-          })
-          .catchError((Object e) => debugPrint('Could not create note: $e')),
-    );
-    return ref.id;
+    final written = ref.set({
+      'kind': PageKind.note.name,
+      'title': title,
+      'ownerUid': uid,
+      'body': body,
+      'saveId': saveId,
+      'baseSaveId': saveId,
+      'lastSaveBy': {uid: saveId},
+      'sharedWith': <String>[],
+      'newFor': <String>[],
+      'folderPos': {uid: placement.toMap()},
+      'createdAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+    return (ref.id, written);
   }
 
   Future<void> setTitle(String id, String title) => _pages.doc(id).update({

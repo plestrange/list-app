@@ -34,6 +34,27 @@ class ScriptedPages extends PageRepository {
   final saves = <({String body, String baseSaveId, String saveId})>[];
   Future<void> Function(int index)? onSave;
 
+  /// When set, a created note's write completes when this does (and fails if
+  /// it throws), instead of when the fake database confirms it.
+  Future<void> Function()? onCreateWritten;
+
+  @override
+  (String, Future<void>) createNoteWithAck(
+    String uid, {
+    required Placement placement,
+    String title = '',
+    String body = '',
+  }) {
+    final (id, written) = super.createNoteWithAck(
+      uid,
+      placement: placement,
+      title: title,
+      body: body,
+    );
+    final hook = onCreateWritten;
+    return (id, hook == null ? written : written.then((_) => hook()));
+  }
+
   @override
   Future<void> saveNoteBody(
     String id,

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../auth/auth_service.dart';
@@ -39,15 +40,23 @@ class NoteSaver {
     this.uid, {
     Future<void> Function()? waitForPendingWrites,
     Future<Page?> Function(String id)? fetchFromServer,
+    Timer Function(Duration, void Function())? startTimer,
   }) : _waitForPendingWrites =
            waitForPendingWrites ?? pages.waitForPendingWrites,
-       _fetchFromServer = fetchFromServer ?? pages.fetchFromServer;
+       _fetchFromServer = fetchFromServer ?? pages.fetchFromServer,
+       _startTimer = startTimer ?? Timer.new;
 
   final PageRepository pages;
   final DraftStore drafts;
   final String uid;
   final Future<void> Function() _waitForPendingWrites;
   final Future<Page?> Function(String id) _fetchFromServer;
+  final Timer Function(Duration, void Function()) _startTimer;
+
+  /// The first wait before retrying a [reconcile] that couldn't reach the
+  /// server; each retry doubles it, up to [maxRetryDelay].
+  static const firstRetryDelay = Duration(seconds: 5);
+  static const maxRetryDelay = Duration(minutes: 5);
 
   /// A document holds up to 1 MiB; this leaves room for the other fields.
   static const maxBodyBytes = 900000;
@@ -63,6 +72,15 @@ class NoteSaver {
     _queue = result.then<void>((_) {}, onError: (Object _) {});
     return result;
   }
+
+  /// The saveIds of drafts whose copy is written but not yet confirmed: their
+  /// drafts stay until it is, and nothing else settles them meanwhile.
+  final _settling = <String>{};
+
+  Future<void>? _reconciling;
+  Timer? _retry;
+  Duration _retryDelay = firstRetryDelay;
+  bool _disposed = false;
 
   /// Saves [body] as save [saveId], edited from save [baseSaveId]. Completes
   /// when the server confirms it (never, while offline). Throws [NoteTooLong]
@@ -96,13 +114,12 @@ class NoteSaver {
         saveId: saveId,
       );
     } on NoteConflict {
-      final copy = await _serial(() async {
-        final draft = await drafts.read(page.id);
-        if (draft == null) return null;
-        final copy = await _copy(page, draft.body);
-        await drafts.delete(page.id);
-        return copy;
-      });
+      // Any draft is fine here: a newer one in the same chain is refused too.
+      final copy = await _settle(
+        page.id,
+        null,
+        (draft) => _copy(page, draft.body),
+      );
       if (copy != null) throw copy;
       return;
     }
@@ -115,47 +132,136 @@ class NoteSaver {
     });
   }
 
-  /// Settles the drafts an earlier run left, once online and every queued write
-  /// has settled: a save that landed drops its draft, one that didn't becomes a
-  /// conflicted copy, and the text of a page that is gone or unshared becomes a
-  /// new private note in Unfiled. A draft whose page can't be fetched is kept.
-  Future<void> reconcile() async {
-    if ((await drafts.all()).isEmpty) return;
+  /// Settles the drafts left unconfirmed (by an earlier run, or by saves that
+  /// got no answer), once online and every write queued before has settled: a
+  /// save that landed drops its draft, one that didn't becomes a conflicted
+  /// copy, and the text of a page that is gone or unshared becomes a new
+  /// private note in Unfiled. A draft whose page can't be fetched is kept and
+  /// tried again later, waiting longer each time. Only one runs at a time.
+  Future<void> reconcile() =>
+      _reconciling ??= _reconcile().whenComplete(() => _reconciling = null);
+
+  Future<void> _reconcile() async {
+    _retry?.cancel();
+    _retry = null;
+    // Only drafts from before the wait: saves made during it may not be
+    // answered yet, and they settle themselves.
+    final pending = await drafts.all();
+    if (pending.isEmpty) {
+      _retryDelay = firstRetryDelay;
+      return;
+    }
     await _waitForPendingWrites();
-    for (final draft in await drafts.all()) {
-      final Page? server;
+    var unreachable = false;
+    for (final draft in pending) {
+      Page? server;
       try {
         server = await _fetchFromServer(draft.pageId);
       } on FirebaseException catch (e) {
-        if (e.code != 'permission-denied') continue;
-        await _settle(draft, () => _newUnfiled(draft.body));
-        continue;
+        if (e.code != 'permission-denied') {
+          unreachable = true;
+          continue;
+        }
+        server = null; // unshared: as good as gone
       } on Object {
+        unreachable = true;
         continue;
       }
-      if (server == null) {
-        await _settle(draft, () => _newUnfiled(draft.body));
-      } else if (server.lastSaveBy[uid] == draft.saveId ||
-          server.body == draft.body) {
-        await _settle(draft, () async {});
-      } else {
-        await _settle(draft, () => _copy(server!, draft.body));
+      final current = server;
+      try {
+        await _settle(
+          draft.pageId,
+          draft.saveId,
+          current == null
+              ? (d) => _newUnfiled(d.body)
+              : current.lastSaveBy[uid] == draft.saveId ||
+                    current.body == draft.body
+              ? null
+              : (d) => _copy(current, d.body),
+        );
+      } on Object catch (e) {
+        // The draft is kept; a later reconcile tries again.
+        debugPrint('Could not settle the draft for ${draft.pageId}: $e');
       }
+    }
+    if (_disposed) return;
+    if (unreachable) {
+      _retry = _startTimer(_retryDelay, () {
+        _retry = null;
+        unawaited(
+          reconcile().catchError(
+            (Object e) => debugPrint('Could not settle drafts: $e'),
+          ),
+        );
+      });
+      final doubled = _retryDelay * 2;
+      _retryDelay = doubled > maxRetryDelay ? maxRetryDelay : doubled;
+    } else {
+      _retryDelay = firstRetryDelay;
     }
   }
 
-  /// Runs [action] and deletes [draft], unless a save since replaced it (that
-  /// save settles itself).
-  Future<void> _settle(NoteDraft draft, Future<void> Function() action) =>
-      _serial(() async {
-        if ((await drafts.read(draft.pageId))?.saveId != draft.saveId) return;
-        await action();
-        await drafts.delete(draft.pageId);
+  /// Stops retrying (sign-out, or another account).
+  void dispose() {
+    _disposed = true;
+    _retry?.cancel();
+    _retry = null;
+  }
+
+  /// Settles [pageId]'s draft, if it is still save [saveId] (any save, when
+  /// null) and isn't already being settled. [write] makes the note that keeps
+  /// its text (none, when the save landed); the draft is deleted once that note
+  /// is confirmed and only if no newer save replaced it meanwhile. If the
+  /// write fails the draft is kept, for the next [reconcile], and the error is
+  /// thrown. Returns [write]'s result, or null when there was nothing to do.
+  Future<T?> _settle<T extends Object>(
+    String pageId,
+    String? saveId,
+    Future<(T, Future<void>)> Function(NoteDraft draft)? write,
+  ) async {
+    final started = await _serial(() async {
+      final draft = await drafts.read(pageId);
+      if (draft == null ||
+          _settling.contains(draft.saveId) ||
+          (saveId != null && draft.saveId != saveId)) {
+        return null;
+      }
+      if (write == null) {
+        await drafts.delete(pageId);
+        return null;
+      }
+      // Marked before the first await, so a refusal arriving meanwhile skips it.
+      _settling.add(draft.saveId);
+      try {
+        final (result, written) = await write(draft);
+        return (draft.saveId, result, written);
+      } catch (_) {
+        _settling.remove(draft.saveId);
+        rethrow;
+      }
+    });
+    if (started == null) return null;
+    final (settled, result, written) = started;
+    try {
+      // Outside the queue: offline this waits, and later saves mustn't.
+      await written;
+      await _serial(() async {
+        if ((await drafts.read(pageId))?.saveId == settled) {
+          await drafts.delete(pageId);
+        }
       });
+    } finally {
+      _settling.remove(settled);
+    }
+    return result;
+  }
 
   /// "<title> (conflicted copy)" holding [body], right after [original] in its
   /// folder for this user.
-  Future<ConflictCopied> _copy(Page original, String body) async {
+  Future<(ConflictCopied, Future<void>)> _copy(
+    Page original,
+    String body,
+  ) async {
     final title = '${original.displayTitle} (conflicted copy)';
     final at = original.placementFor(uid);
     final siblings = await _positionsIn(at?.folderId, except: original.id);
@@ -168,20 +274,20 @@ class NoteSaver {
           ? positionAfter(at.position)
           : positionBetween(at.position, next) ?? at.position;
     }
-    final id = await pages.createNote(
+    final (id, written) = pages.createNoteWithAck(
       uid,
       placement: Placement(folderId: at?.folderId, position: position),
       title: title,
       body: body,
     );
-    return ConflictCopied(id, title);
+    return (ConflictCopied(id, title), written);
   }
 
   /// A page's text with nowhere to go back to: a new private note at the end of
   /// Unfiled.
-  Future<void> _newUnfiled(String body) async {
+  Future<(String, Future<void>)> _newUnfiled(String body) async {
     final positions = await _positionsIn(null);
-    await pages.createNote(
+    return pages.createNoteWithAck(
       uid,
       placement: Placement(
         folderId: null,
@@ -210,9 +316,11 @@ final noteSaverProvider = Provider<NoteSaver>((ref) {
       ref.watch(currentUserProvider.select((u) => u.value?.uid)) ??
       ref.read(authServiceProvider).current?.uid ??
       '';
-  return NoteSaver(
+  final saver = NoteSaver(
     ref.watch(pageRepositoryProvider),
     ref.watch(draftStoreProvider),
     uid,
   );
+  ref.onDispose(saver.dispose);
+  return saver;
 });
