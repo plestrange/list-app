@@ -118,7 +118,8 @@ class NoteSaver {
       final copy = await _settle(
         page.id,
         null,
-        (draft) => _copy(page, draft.body),
+        prefix: 'copy',
+        write: (draft, id) => _copy(page, draft.body, id),
       );
       if (copy != null) throw copy;
       return;
@@ -168,20 +169,36 @@ class NoteSaver {
         continue;
       }
       final current = server;
+      if (current != null &&
+          (current.lastSaveBy[uid] == draft.saveId ||
+              current.body == draft.body)) {
+        await _settle(draft.pageId, draft.saveId); // it landed
+        continue;
+      }
       try {
-        await _settle(
-          draft.pageId,
-          draft.saveId,
-          current == null
-              ? (d) => _newUnfiled(d.body)
-              : current.lastSaveBy[uid] == draft.saveId ||
-                    current.body == draft.body
-              ? null
-              : (d) => _copy(current, d.body),
-        );
+        if (current == null) {
+          await _settle(
+            draft.pageId,
+            draft.saveId,
+            prefix: 'rescue',
+            write: (d, id) => _newUnfiled(d.body, id),
+          );
+        } else {
+          await _settle(
+            draft.pageId,
+            draft.saveId,
+            prefix: 'copy',
+            write: (d, id) => _copy(current, d.body, id),
+          );
+        }
       } on Object catch (e) {
-        // The draft is kept; a later reconcile tries again.
-        debugPrint('Could not settle the draft for ${draft.pageId}: $e');
+        // The draft is kept. Offline meanwhile, it waits for a retry; refused,
+        // for the next reconcile.
+        if (e is FirebaseException && e.code != 'permission-denied') {
+          unreachable = true;
+        } else {
+          debugPrint('Could not settle the draft for ${draft.pageId}: $e');
+        }
       }
     }
     if (_disposed) return;
@@ -209,17 +226,23 @@ class NoteSaver {
   }
 
   /// Settles [pageId]'s draft, if it is still save [saveId] (any save, when
-  /// null) and isn't already being settled. [write] makes the note that keeps
-  /// its text (none, when the save landed); the draft is deleted once that note
-  /// is confirmed and only if no newer save replaced it meanwhile. If the
-  /// write fails the draft is kept, for the next [reconcile], and the error is
-  /// thrown. Returns [write]'s result, or null when there was nothing to do.
+  /// null) and isn't already being settled.
+  ///
+  /// [write] makes the note that keeps its text (none, when the save landed),
+  /// under the ID `<prefix>-<the draft's saveId>`, so the same draft always
+  /// makes the same note. If that note already exists (an earlier run's write
+  /// landed after it closed), nothing is made. The draft is deleted once the
+  /// note is confirmed, and only if no newer save replaced it meanwhile. If the
+  /// check or the write fails, the draft is kept for the next [reconcile] and
+  /// the error is thrown. Returns [write]'s result, or null when nothing was
+  /// made.
   Future<T?> _settle<T extends Object>(
     String pageId,
-    String? saveId,
-    Future<(T, Future<void>)> Function(NoteDraft draft)? write,
-  ) async {
-    final started = await _serial(() async {
+    String? saveId, {
+    String prefix = '',
+    Future<(T, Future<void>)> Function(NoteDraft draft, String id)? write,
+  }) async {
+    final draft = await _serial(() async {
       final draft = await drafts.read(pageId);
       if (draft == null ||
           _settling.contains(draft.saveId) ||
@@ -232,28 +255,38 @@ class NoteSaver {
       }
       // Marked before the first await, so a refusal arriving meanwhile skips it.
       _settling.add(draft.saveId);
-      try {
-        final (result, written) = await write(draft);
-        return (draft.saveId, result, written);
-      } catch (_) {
-        _settling.remove(draft.saveId);
-        rethrow;
-      }
+      return draft;
     });
-    if (started == null) return null;
-    final (settled, result, written) = started;
+    if (draft == null || write == null) return null;
     try {
-      // Outside the queue: offline this waits, and later saves mustn't.
-      await written;
+      // Outside the queue: these wait on the server, and later saves mustn't.
+      final id = '$prefix-${draft.saveId}';
+      T? result;
+      if (!await _existsOnServer(id)) {
+        final (made, written) = await write(draft, id);
+        result = made;
+        await written;
+      }
       await _serial(() async {
-        if ((await drafts.read(pageId))?.saveId == settled) {
+        if ((await drafts.read(pageId))?.saveId == draft.saveId) {
           await drafts.delete(pageId);
         }
       });
+      return result;
     } finally {
-      _settling.remove(settled);
+      _settling.remove(draft.saveId);
     }
-    return result;
+  }
+
+  /// Whether page [id] is on the server. A page that isn't there can't be read
+  /// under the rules, so permission-denied means no too. Throws when offline.
+  Future<bool> _existsOnServer(String id) async {
+    try {
+      return await _fetchFromServer(id) != null;
+    } on FirebaseException catch (e) {
+      if (e.code == 'permission-denied') return false;
+      rethrow;
+    }
   }
 
   /// "<title> (conflicted copy)" holding [body], right after [original] in its
@@ -261,6 +294,7 @@ class NoteSaver {
   Future<(ConflictCopied, Future<void>)> _copy(
     Page original,
     String body,
+    String id,
   ) async {
     final title = '${original.displayTitle} (conflicted copy)';
     final at = original.placementFor(uid);
@@ -274,8 +308,9 @@ class NoteSaver {
           ? positionAfter(at.position)
           : positionBetween(at.position, next) ?? at.position;
     }
-    final (id, written) = pages.createNoteWithAck(
+    final (_, written) = pages.createNoteWithAck(
       uid,
+      id: id,
       placement: Placement(folderId: at?.folderId, position: position),
       title: title,
       body: body,
@@ -285,10 +320,11 @@ class NoteSaver {
 
   /// A page's text with nowhere to go back to: a new private note at the end of
   /// Unfiled.
-  Future<(String, Future<void>)> _newUnfiled(String body) async {
+  Future<(String, Future<void>)> _newUnfiled(String body, String id) async {
     final positions = await _positionsIn(null);
     return pages.createNoteWithAck(
       uid,
+      id: id,
       placement: Placement(
         folderId: null,
         position: positionAfter(positions.isEmpty ? null : positions.last),

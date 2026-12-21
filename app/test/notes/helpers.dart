@@ -38,21 +38,27 @@ class ScriptedPages extends PageRepository {
   /// it throws), instead of when the fake database confirms it.
   Future<void> Function()? onCreateWritten;
 
+  /// The IDs of notes created, in order.
+  final created = <String>[];
+
   @override
   (String, Future<void>) createNoteWithAck(
     String uid, {
+    String? id,
     required Placement placement,
     String title = '',
     String body = '',
   }) {
-    final (id, written) = super.createNoteWithAck(
+    final (made, written) = super.createNoteWithAck(
       uid,
+      id: id,
       placement: placement,
       title: title,
       body: body,
     );
+    created.add(made);
     final hook = onCreateWritten;
-    return (id, hook == null ? written : written.then((_) => hook()));
+    return (made, hook == null ? written : written.then((_) => hook()));
   }
 
   @override

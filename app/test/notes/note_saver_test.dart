@@ -334,6 +334,60 @@ void main() {
       expect(await pagesTitled(db, _copyTitle), isEmpty);
     });
 
+    test('a first reconcile makes the copy under copy-<saveId>', () async {
+      await draft('p1', 'milk, eggs', 's1');
+      await saver.reconcile();
+      final copy = await db.collection('pages').doc('copy-s1').get();
+      expect(copy['title'], _copyTitle);
+      expect(copy['body'], 'milk, eggs');
+      expect(pages.created, ['copy-s1']);
+      expect(drafts.drafts, isEmpty);
+    });
+
+    test('a copy already made by an earlier run (copy-<saveId>) is not made '
+        'again; the draft is cleared', () async {
+      await seedNote(db, 'copy-s1', title: _copyTitle, body: 'milk, eggs');
+      await draft('p1', 'milk, eggs', 's1');
+      await saver.reconcile();
+      expect(drafts.drafts, isEmpty);
+      expect(pages.created, isEmpty);
+      expect(await pagesTitled(db, _copyTitle), hasLength(1));
+    });
+
+    test('a rescued note already made by an earlier run (rescue-<saveId>) is '
+        'not made again; the draft is cleared', () async {
+      const title = 'Untitled (conflicted copy)';
+      await seedNote(db, 'rescue-s1', title: title, body: 'rescued');
+      await draft('gone', 'rescued', 's1');
+      await saver.reconcile();
+      expect(drafts.drafts, isEmpty);
+      expect(pages.created, isEmpty);
+      expect(await pagesTitled(db, title), hasLength(1));
+    });
+
+    test('offline at the copy check: the draft is kept and retried', () async {
+      final timers = <_FakeTimer>[];
+      saver = NoteSaver(
+        pages,
+        drafts,
+        uid,
+        waitForPendingWrites: () async {},
+        fetchFromServer: (id) async => id == 'p1'
+            ? pages.fetchFromServer(id)
+            : throw firebaseError('unavailable'),
+        startTimer: (delay, callback) {
+          final t = _FakeTimer(delay, callback);
+          timers.add(t);
+          return t;
+        },
+      );
+      await draft('p1', 'milk, eggs', 's1');
+      await saver.reconcile();
+      expect(drafts.drafts, hasLength(1));
+      expect(await pagesTitled(db, _copyTitle), isEmpty);
+      expect(timers.single.delay, NoteSaver.firstRetryDelay);
+    });
+
     test('settles only drafts from before the wait: a draft written during it '
         'is neither copied nor deleted', () async {
       final online = Completer<void>();

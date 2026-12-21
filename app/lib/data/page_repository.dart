@@ -70,13 +70,16 @@ class PageRepository {
 
   /// [createNote], also returning the write's Future: it completes when the
   /// server confirms the note (never, while offline) and fails if refused.
+  /// [id] picks the document ID (default: a random one), so making the same
+  /// note twice writes one document.
   (String id, Future<void> written) createNoteWithAck(
     String uid, {
+    String? id,
     required Placement placement,
     String title = '',
     String body = '',
   }) {
-    final ref = _pages.doc();
+    final ref = _pages.doc(id);
     final saveId = newSaveId();
     final written = ref.set({
       'kind': PageKind.note.name,
