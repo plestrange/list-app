@@ -52,13 +52,14 @@ class FakeAuth implements AuthService {
 /// Runs the app on [auth] and [db]. By default [db] is empty except for a members
 /// document for the signed-in user (or for [FakeAuth.signedInUser], for a test
 /// that signs in), so they get past the members gate. [settle] false pumps once,
-/// for screens with a spinner that never stops. Unsaved note text goes to a
-/// fresh in-memory store.
+/// for screens with a spinner that never stops. Unsaved note text goes to
+/// [drafts], by default a fresh in-memory store.
 Future<void> pumpApp(
   WidgetTester tester,
   FakeAuth auth, {
   FakeFirebaseFirestore? db,
   List<Override> overrides = const [],
+  DraftStore? drafts,
   bool settle = true,
 }) async {
   if (db == null) {
@@ -75,7 +76,7 @@ Future<void> pumpApp(
         firestoreProvider.overrideWithValue(db),
         // The fake database has no waitForPendingWrites for the startup sync.
         pendingDeletesProvider.overrideWithValue(PendingDeletes()),
-        draftStoreProvider.overrideWithValue(MemoryDraftStore()),
+        draftStoreProvider.overrideWithValue(drafts ?? MemoryDraftStore()),
         ...overrides,
       ],
       child: const ListsApp(),

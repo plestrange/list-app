@@ -190,9 +190,29 @@ class PageRepository {
   /// query with pending writes, or a delete not yet confirmed (see
   /// [PendingDeletes]).
   Stream<bool> watchPendingWrites(String uid) {
+    Stream<bool> pendingIn(Query<Map<String, Object?>> query) => query
+        .where('ownerUid', isEqualTo: uid)
+        .snapshots(includeMetadataChanges: true)
+        .map((snap) => snap.metadata.hasPendingWrites);
+    return anyPending(deletes, [
+      pendingIn(_db.collection('folders')),
+      pendingIn(_pages),
+    ]);
+  }
+
+  /// True while [deletes] has any unconfirmed or any of [queries] last said
+  /// true; emits only changes, starting with the value on listen. A query
+  /// counts as false until its first event. [watchPendingWrites] without the
+  /// database, for tests.
+  @visibleForTesting
+  static Stream<bool> anyPending(
+    PendingDeletes deletes,
+    List<Stream<bool>> queries,
+  ) {
     late final StreamController<bool> controller;
     final subscriptions = <StreamSubscription<Object?>>[];
-    final pending = [false, false, deletes.any];
+    final pending = [for (final _ in queries) false, deletes.any];
+    final del = queries.length;
     var last = false;
     void update(int i, bool value) {
       pending[i] = value;
@@ -203,26 +223,18 @@ class PageRepository {
       }
     }
 
-    void listenTo(int i, Query<Map<String, Object?>> query) {
-      subscriptions.add(
-        query
-            .where('ownerUid', isEqualTo: uid)
-            .snapshots(includeMetadataChanges: true)
-            .listen(
-              (snap) => update(i, snap.metadata.hasPendingWrites),
-              onError: controller.addError,
-            ),
-      );
-    }
-
     controller = StreamController<bool>(
       onListen: () {
-        pending[2] = deletes.any;
+        // Read on listen, not on call: a delete may change it in between.
+        pending[del] = deletes.any;
         last = deletes.any;
         controller.add(last);
-        subscriptions.add(deletes.changes.listen((v) => update(2, v)));
-        listenTo(0, _db.collection('folders'));
-        listenTo(1, _pages);
+        subscriptions.add(deletes.changes.listen((v) => update(del, v)));
+        for (final (i, query) in queries.indexed) {
+          subscriptions.add(
+            query.listen((v) => update(i, v), onError: controller.addError),
+          );
+        }
       },
       onCancel: () async {
         for (final s in subscriptions) {

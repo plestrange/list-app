@@ -434,6 +434,64 @@ void main() {
       await sub.cancel();
     });
 
+    test(
+      'anyPending is true while any query says pending or a delete is '
+      'unconfirmed, emits only changes, and passes on query errors',
+      () async {
+        final deletes = PendingDeletes();
+        final folders = StreamController<bool>();
+        final pagesQuery = StreamController<bool>();
+        final seen = <bool>[];
+        final errors = <Object>[];
+        final sub = PageRepository.anyPending(deletes, [
+          folders.stream,
+          pagesQuery.stream,
+        ]).listen(seen.add, onError: errors.add);
+        await pumpEventQueue();
+        expect(seen, [false]);
+
+        pagesQuery.add(true);
+        await pumpEventQueue();
+        expect(seen, [false, true]);
+        folders.add(true);
+        pagesQuery.add(false);
+        await pumpEventQueue();
+        expect(seen, [false, true], reason: 'folders still pending');
+        folders.add(false);
+        await pumpEventQueue();
+        expect(seen, [false, true, false]);
+
+        final confirm = Completer<void>();
+        deletes.track(confirm.future);
+        await pumpEventQueue();
+        expect(seen.last, isTrue);
+        folders.add(false);
+        await pumpEventQueue();
+        expect(seen.last, isTrue, reason: 'the delete is still unconfirmed');
+        confirm.complete();
+        await pumpEventQueue();
+        expect(seen, [false, true, false, true, false]);
+
+        pagesQuery.addError(StateError('offline'));
+        await pumpEventQueue();
+        expect(errors, hasLength(1));
+        await sub.cancel();
+        expect(folders.hasListener, isFalse);
+        expect(pagesQuery.hasListener, isFalse);
+      },
+    );
+
+    test(
+      'watchPendingWrites on a database with nothing pending is false',
+      () async {
+        await pages.createNote(
+          uid,
+          placement: const Placement(folderId: null, position: 1024),
+        );
+        expect(await pages.watchPendingWrites(uid).first, isFalse);
+      },
+    );
+
     test('a folder delete is tracked by the shared tracker', () async {
       final deletes = PendingDeletes();
       final repo = FolderRepository(db, deletes: deletes);
