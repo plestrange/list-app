@@ -13,10 +13,13 @@ import 'draft_store.dart';
 
 /// A refused save whose text was saved as a conflicted copy, named [title].
 class ConflictCopied implements Exception {
-  const ConflictCopied(this.pageId, this.copyId, this.title);
+  const ConflictCopied(this.pageId, this.draftSaveId, this.copyId, this.title);
 
   /// The page whose save was refused.
   final String pageId;
+
+  /// The save whose draft the copy holds: the copy has every edit up to it.
+  final String draftSaveId;
 
   final String copyId;
   final String title;
@@ -36,6 +39,18 @@ class CopyNotMade implements Exception {
 
   @override
   String toString() => 'CopyNotMade($cause)';
+}
+
+/// A save not made because the page's draft is from another chain of saves
+/// (its saveId isn't the save's base): writing over it would lose its text.
+/// The editor should switch to [draft]'s text and base.
+class DraftPending implements Exception {
+  const DraftPending(this.draft);
+
+  final NoteDraft draft;
+
+  @override
+  String toString() => 'DraftPending(${draft.saveId})';
 }
 
 /// A body over [NoteSaver.maxBodyBytes]: not saved.
@@ -106,11 +121,21 @@ class NoteSaver {
   Stream<ConflictCopied> get copies => _copies.stream;
 
   /// Saves [body] as save [saveId], edited from save [baseSaveId]. Completes
-  /// when the server confirms it (never, while offline). Throws [NoteTooLong]
-  /// without saving; [ConflictCopied] when refused and this call made the copy;
-  /// rethrows other failures, keeping the draft. A refused save whose draft is
-  /// already gone (an earlier refusal in the same chain made the copy) completes
-  /// quietly.
+  /// when the server confirms it (never, while offline).
+  ///
+  /// The page's draft is overwritten only by text that grew from it: there
+  /// must be no draft, or the draft must be save [baseSaveId]. Otherwise
+  /// throws [DraftPending] and saves nothing.
+  ///
+  /// Also throws, keeping the draft unless said otherwise:
+  /// - [NoteTooLong]: nothing saved;
+  /// - [ConflictCopied]: refused, and this call made the copy (the draft goes);
+  /// - [CopyNotMade]: refused, and the copy couldn't be made yet; a retry or
+  ///   [reconcile] makes it and announces it on [copies];
+  /// - any other failure of the save itself, rethrown.
+  ///
+  /// A refused save whose draft is already gone (an earlier refusal in the same
+  /// chain made the copy) completes quietly.
   Future<void> save(
     Page page,
     String body, {
@@ -118,16 +143,20 @@ class NoteSaver {
     required String saveId,
   }) async {
     if (isTooLong(body)) throw const NoteTooLong();
-    await _serial(
-      () => drafts.write(
+    final pending = await _serial(() async {
+      final draft = await drafts.read(page.id);
+      if (draft != null && draft.saveId != baseSaveId) return draft;
+      await drafts.write(
         NoteDraft(
           pageId: page.id,
           body: body,
           baseSaveId: baseSaveId,
           saveId: saveId,
         ),
-      ),
-    );
+      );
+      return null;
+    });
+    if (pending != null) throw DraftPending(pending);
     try {
       await pages.saveNoteBody(
         page.id,
@@ -144,7 +173,7 @@ class NoteSaver {
           page.id,
           null,
           prefix: 'copy',
-          write: (draft, id) => _copy(page, draft.body, id),
+          write: (draft, id) => _copy(page, draft, id),
         );
       } catch (e) {
         // The draft is kept. Unless refused outright, the signal likely
@@ -163,6 +192,11 @@ class NoteSaver {
       }
     });
   }
+
+  /// [pageId]'s draft, read in turn with the saves' draft writes, so a save
+  /// still being made is seen.
+  Future<NoteDraft?> draftFor(String pageId) =>
+      _serial(() => drafts.read(pageId));
 
   /// Settles the drafts left unconfirmed (by an earlier run, or by saves that
   /// got no answer), once online and every write queued before has settled: a
@@ -217,7 +251,7 @@ class NoteSaver {
             draft.pageId,
             draft.saveId,
             prefix: 'copy',
-            write: (d, id) => _copy(current, d.body, id),
+            write: (d, id) => _copy(current, d, id),
           );
         }
       } on Object catch (e) {
@@ -333,11 +367,11 @@ class NoteSaver {
     }
   }
 
-  /// "<title> (conflicted copy)" holding [body], right after [original] in its
-  /// folder for this user.
+  /// "<title> (conflicted copy)" holding [draft]'s text, right after
+  /// [original] in its folder for this user.
   Future<(ConflictCopied, Future<void>)> _copy(
     Page original,
-    String body,
+    NoteDraft draft,
     String id,
   ) async {
     final title = '${original.displayTitle} (conflicted copy)';
@@ -357,9 +391,9 @@ class NoteSaver {
       id: id,
       placement: Placement(folderId: at?.folderId, position: position),
       title: title,
-      body: body,
+      body: draft.body,
     );
-    return (ConflictCopied(original.id, id, title), written);
+    return (ConflictCopied(original.id, draft.saveId, id, title), written);
   }
 
   /// A page's text with nowhere to go back to: a new private note at the end of

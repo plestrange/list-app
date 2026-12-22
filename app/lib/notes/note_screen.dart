@@ -12,6 +12,7 @@ import '../data/page_repository.dart';
 import '../folders/folder_list.dart' show currentUid;
 import '../folders/folder_screen.dart' show unfiledId;
 import '../folders/trash_undo.dart';
+import 'draft_store.dart';
 import 'markdown_tasks.dart';
 import 'move_to_folder.dart';
 import 'note_saver.dart';
@@ -48,6 +49,14 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
 
   /// The newest snapshot of the page; null until it arrives.
   Page? _page;
+
+  /// The page's draft as the screen opened, once read. The editor waits for
+  /// it: a draft is text not yet on the server, and the editor continues it.
+  NoteDraft? _openDraft;
+  bool _draftRead = false;
+
+  /// The text is showing: the page and its draft have both arrived.
+  bool _loaded = false;
   bool _missing = false;
   late bool _editing = widget.startEditing;
   bool _tooLong = false;
@@ -92,6 +101,24 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
     _copies = _saver.copies.listen((copy) {
       if (copy.pageId == widget.pageId) _onCopied(copy);
     });
+    unawaited(
+      _saver
+          .draftFor(widget.pageId)
+          .then<NoteDraft?>(
+            (draft) => draft,
+            onError: (Object e) {
+              // Saves still refuse to write over a draft they didn't grow from.
+              debugPrint('Could not read the draft: $e');
+              return null;
+            },
+          )
+          .then((draft) {
+            if (!mounted) return;
+            _openDraft = draft;
+            _draftRead = true;
+            _firstLoad();
+          }),
+    );
     _body.addListener(_bodyChanged);
     _title.addListener(_titleChanged);
     ref.listenManual(
@@ -131,20 +158,53 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
       if (_page == null) setState(() => _missing = true);
       return;
     }
-    final first = _page == null;
     _page = page;
-    if (first) {
+    if (!_loaded) {
+      _firstLoad();
+      return;
+    }
+    _maybeReload();
+    if (page.title != _savedTitle && _title.text == _savedTitle) {
       _savedTitle = page.title;
       _title.text = page.title;
-      _loadServer(page);
-    } else {
-      _maybeReload();
-      if (page.title != _savedTitle && _title.text == _savedTitle) {
-        _savedTitle = page.title;
-        _title.text = page.title;
-      }
     }
     setState(() {});
+  }
+
+  /// Shows the text once both the page and its draft have arrived: the
+  /// draft's, if there is one, else the server's.
+  void _firstLoad() {
+    final page = _page;
+    if (_loaded || !_draftRead || page == null) return;
+    _loaded = true;
+    _savedTitle = page.title;
+    _title.text = page.title;
+    final draft = _openDraft;
+    if (draft != null) {
+      _loadDraft(draft);
+    } else {
+      _loadServer(page);
+    }
+    setState(() {});
+  }
+
+  /// Continues [draft]'s chain of saves: shows its text and bases the next
+  /// save on it, so the draft is only ever replaced by text grown from it.
+  /// Unless the page already shows that save, it was refused (or is still on
+  /// its way): stay refused until its copy is made, and ask the saver to make
+  /// it (or, if it landed, to clear the draft).
+  void _loadDraft(NoteDraft draft) {
+    _savedBody = draft.body;
+    _baseSaveId = draft.saveId;
+    _mySaveIds.add(draft.saveId);
+    _tooLong = false;
+    _body.text = draft.body;
+    _refused = _page?.saveId != draft.saveId;
+    unawaited(
+      _saver.reconcile().catchError(
+        (Object e) => debugPrint('Could not settle drafts: $e'),
+      ),
+    );
   }
 
   /// Replaces the editor's text with [page]'s, and bases the next save on it.
@@ -220,7 +280,7 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
     _bodyTimer?.cancel();
     final page = _page;
     final body = _body.text;
-    if (page == null || !_unsavedTyping) return;
+    if (page == null || !_loaded || !_unsavedTyping) return;
     // Over the limit, [_tooLong] is set and closing asks first.
     if (NoteSaver.isTooLong(body)) return;
     final saveId = _pages.newSaveId();
@@ -233,7 +293,11 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
       _saver
           .save(page, body, baseSaveId: base, saveId: saveId)
           .then(
-            (_) => _saveDone(),
+            (_) {
+              // It landed, so this editor's chain is the server's.
+              _refused = false;
+              _saveDone();
+            },
             onError: (Object e) {
               _onSaveError(e);
               _saveDone();
@@ -262,6 +326,9 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
   void _onSaveError(Object error) {
     if (error is ConflictCopied) {
       _onCopied(error);
+    } else if (error is DraftPending) {
+      // Not saved: a draft from another chain is waiting. Continue it.
+      if (mounted) setState(() => _loadDraft(error.draft));
     } else if (error is CopyNotMade) {
       if (!_refused) {
         _show(
@@ -276,16 +343,18 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
     }
   }
 
-  /// A refused save's text is now in [copy]: say so once, and switch to the
-  /// server's text.
+  /// A refused save's text is now in [copy]: say so once. If the copy holds
+  /// this editor's newest save, switch to the server's text; an older one
+  /// leaves a newer refused save still waiting for its own copy.
   void _onCopied(ConflictCopied copy) {
     if (!_announcedCopies.add(copy.copyId)) return;
-    _refused = false;
     _show(
       'Someone else changed this note. Your version is saved as '
       '"${copy.title}".',
       queue: true,
     );
+    if (copy.draftSaveId != _baseSaveId) return;
+    _refused = false;
     // With unsaved typing, keep it: its save is refused too and becomes a
     // copy, after which the editor reloads.
     if (mounted) _maybeReload();
@@ -352,7 +421,7 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    if (_page == null) {
+    if (!_loaded) {
       return Scaffold(
         appBar: AppBar(),
         body: Center(

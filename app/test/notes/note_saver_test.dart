@@ -98,6 +98,26 @@ void main() {
     expect(copies.single['body'], 'A');
   });
 
+  test('a save not grown from the page\'s draft leaves the draft alone, saves '
+      'nothing and throws DraftPending', () async {
+    const waiting = NoteDraft(
+      pageId: 'p1',
+      body: 'refused, no copy yet',
+      baseSaveId: 's0',
+      saveId: 's1',
+    );
+    await drafts.write(waiting);
+    await expectLater(
+      saver.save(page, 'on the server\'s text', baseSaveId: 'r1', saveId: 's2'),
+      throwsA(isA<DraftPending>().having((e) => e.draft.saveId, 'draft', 's1')),
+    );
+    expect(drafts.drafts['p1']?.body, 'refused, no copy yet');
+    expect(pages.saves, isEmpty);
+    // Grown from it: allowed.
+    await saver.save(page, 'refused, and more', baseSaveId: 's1', saveId: 's3');
+    expect(pages.saves.single.baseSaveId, 's1');
+  });
+
   test('a refused save creates "Shopping ideas (conflicted copy)" with the '
       'unsaved text, in the same folder, and clears the draft', () async {
     final announced = <ConflictCopied>[];
