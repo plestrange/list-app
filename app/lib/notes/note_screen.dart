@@ -585,6 +585,10 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
               )
             : MarkdownBody(
                 data: _body.text,
+                // A single line break shows as a new line (owner's choice,
+                // 2026-12-22), as in Keep and chat apps; standard Markdown
+                // would join the lines. The stored text is unchanged.
+                softLineBreak: true,
                 checkboxBuilder: checkbox,
                 onTapLink: (text, href, title) {
                   final uri = href == null ? null : Uri.tryParse(href);
