@@ -25,6 +25,9 @@ The database design was talked through on 2026-12-18 and 2026-12-19; the result 
 **Milestone: your notes live here.**
 
 ## Stage 3: Keep import
+Plan: [2026-12-22-stage-3-keep-import.md](2026-12-22-stage-3-keep-import.md) · Design: [2026-12-22-keep-importer-design.md](../specs/2026-12-22-keep-importer-design.md)
+
+9a. **Line breaks** (added 2026-12-22): a note's formatted view shows each line break as a new line (`softLineBreak`), so Keep's notes (and notes typed in the app) don't run together.
 9. **Keep importer:** Python script reading the Takeout export (active notes only) into the Imported folder, safe to re-run, prints what it dropped; ruff, mypy, pytest in CI.
 **Milestone: Keep can be retired for you.**
 
