@@ -11,6 +11,8 @@ import 'data/membership.dart';
 import 'folders/folder_screen.dart';
 import 'home_screen.dart';
 import 'notes/note_screen.dart';
+import 'search/search_screen.dart';
+import 'trash/trash_screen.dart';
 
 /// The app's routes. Signed out, every route leads to sign-in. Signed in, every
 /// route waits on the members gate: a spinner while membership is unknown, the
@@ -50,6 +52,11 @@ final routerProvider = Provider<GoRouter>((ref) {
           pageId: state.pathParameters['pageId']!,
           startEditing: state.uri.queryParameters['edit'] == '1',
         ),
+      ),
+      GoRoute(path: '/trash', builder: (context, state) => const TrashScreen()),
+      GoRoute(
+        path: '/search',
+        builder: (context, state) => const SearchScreen(),
       ),
       GoRoute(
         path: '/checking',

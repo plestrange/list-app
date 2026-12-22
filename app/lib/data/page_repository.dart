@@ -147,6 +147,38 @@ class PageRepository {
   Future<void> setPlacement(String id, String uid, Placement placement) =>
       _pages.doc(id).update({'folderPos.$uid': placement.toMap()});
 
+  /// Moves the page to Trash. `deletedAt` is a server timestamp, which reads
+  /// back as null until the server answers; [Page.inTrash] goes by the field
+  /// being present, so the page leaves its lists at once, offline too. Not an
+  /// edit to the page, so `updatedAt` stays (same as [setPlacement]).
+  Future<void> trashPage(String id) =>
+      _pages.doc(id).update({'deletedAt': FieldValue.serverTimestamp()});
+
+  /// Takes the page out of Trash: the field is deleted, never set to null.
+  Future<void> restorePage(String id) =>
+      _pages.doc(id).update({'deletedAt': FieldValue.delete()});
+
+  /// Permanently deletes [uid]'s own pages that have been in Trash 30 days or
+  /// more before [now], and returns how many. A pending (null) `deletedAt` is
+  /// never purged. If the app stops partway, the next start finishes the job.
+  ///
+  /// Stage 4 (pages with subcollections) must delete each page's subcollections
+  /// first, in batches of 500, check again that none are left, and delete the
+  /// page last in a write of its own.
+  Future<int> purgeExpired(String uid, {DateTime? now}) async {
+    final cutoff = (now ?? DateTime.now()).subtract(const Duration(days: 30));
+    final snap = await _pages.where('ownerUid', isEqualTo: uid).get();
+    var count = 0;
+    for (final d in snap.docs) {
+      final page = Page.fromSnapshot(d);
+      final at = page.deletedAt;
+      if (page.ownerUid != uid || at == null || at.isAfter(cutoff)) continue;
+      deletes.track(d.reference.delete());
+      count++;
+    }
+    return count;
+  }
+
   /// True while a write to my folders or pages hasn't reached the server: a
   /// query with pending writes, or a delete not yet confirmed (see
   /// [PendingDeletes]).

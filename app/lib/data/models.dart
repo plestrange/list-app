@@ -105,6 +105,7 @@ class Page {
     required this.createdAt,
     required this.updatedAt,
     required this.deletedAt,
+    required this.inTrash,
   });
 
   factory Page.fromSnapshot(DocumentSnapshot<Map<String, Object?>> snap) {
@@ -134,6 +135,7 @@ class Page {
       createdAt: _time(d['createdAt']),
       updatedAt: _time(d['updatedAt']),
       deletedAt: _time(d['deletedAt']),
+      inTrash: d.containsKey('deletedAt'),
     );
   }
 
@@ -151,7 +153,15 @@ class Page {
   final Map<String, String> lastSaveBy;
   final DateTime? createdAt;
   final DateTime? updatedAt;
+
+  /// When it went to Trash. Null while the write that sets it is still waiting
+  /// for the server's timestamp (treat that as now), and when not in Trash.
   final DateTime? deletedAt;
+
+  /// In its owner's Trash: the `deletedAt` field is present, even while its
+  /// server timestamp is still pending (which reads back as null). The app
+  /// separates Trash on the device; no query filters on it.
+  final bool inTrash;
 
   /// Where this page sits for [uid], or null (Unfiled, after the positioned pages).
   Placement? placementFor(String uid) => folderPos[uid];
@@ -162,10 +172,6 @@ class Page {
     final id = folderPos[uid]?.folderId;
     return id != null && existingFolderIds.contains(id) ? id : null;
   }
-
-  /// In its owner's Trash. The app separates Trash on the device; no query filters
-  /// on it.
-  bool get inTrash => deletedAt != null;
 
   String get displayTitle => title.isEmpty ? 'Untitled' : title;
 }

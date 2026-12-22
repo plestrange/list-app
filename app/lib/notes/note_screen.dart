@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart' hide Page;
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../data/folder_repository.dart';
@@ -10,6 +11,8 @@ import '../data/models.dart';
 import '../data/page_repository.dart';
 import '../folders/folder_list.dart' show currentUid;
 import '../folders/folder_screen.dart' show unfiledId;
+import '../folders/trash_undo.dart';
+import 'draft_store.dart';
 import 'markdown_tasks.dart';
 import 'move_to_folder.dart';
 import 'note_saver.dart';
@@ -46,6 +49,14 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
 
   /// The newest snapshot of the page; null until it arrives.
   Page? _page;
+
+  /// The page's draft as the screen opened, once read. The editor waits for
+  /// it: a draft is text not yet on the server, and the editor continues it.
+  NoteDraft? _openDraft;
+  bool _draftRead = false;
+
+  /// The text is showing: the page and its draft have both arrived.
+  bool _loaded = false;
   bool _missing = false;
   late bool _editing = widget.startEditing;
   bool _tooLong = false;
@@ -64,6 +75,22 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
   /// This screen's own saves, so their snapshots aren't mistaken for someone
   /// else's.
   final _mySaveIds = <String>{};
+
+  /// A save was refused and its copy isn't made yet (offline): the draft on
+  /// the device holds this editor's text. Until the copy is made, the editor
+  /// keeps saving on its refused base (each save is refused too, and its text
+  /// replaces the draft) and never takes the server's text, which would let
+  /// a save on the server's base replace that draft.
+  bool _refused = false;
+
+  /// Copies already announced: a copy made by a save is reported both by the
+  /// save and on [NoteSaver.copies].
+  final _announcedCopies = <String>{};
+  late final StreamSubscription<ConflictCopied> _copies;
+  late final StreamSubscription<({String pageId, String saveId})> _landed;
+
+  /// This editor's saves not yet answered (offline they never are).
+  int _inFlight = 0;
   Timer? _bodyTimer;
   Timer? _titleTimer;
 
@@ -72,6 +99,35 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
     super.initState();
     _saver = ref.read(noteSaverProvider);
     _pages = ref.read(pageRepositoryProvider);
+    _copies = _saver.copies.listen((copy) {
+      if (copy.pageId == widget.pageId) _onCopied(copy);
+    });
+    _landed = _saver.landed.listen((landed) {
+      // The save this editor is based on is the server's: not refused.
+      if (landed.pageId != widget.pageId || landed.saveId != _baseSaveId) {
+        return;
+      }
+      _refused = false;
+      if (mounted) _maybeReload();
+    });
+    unawaited(
+      _saver
+          .draftFor(widget.pageId)
+          .then<NoteDraft?>(
+            (draft) => draft,
+            onError: (Object e) {
+              // Saves still refuse to write over a draft they didn't grow from.
+              debugPrint('Could not read the draft: $e');
+              return null;
+            },
+          )
+          .then((draft) {
+            if (!mounted) return;
+            _openDraft = draft;
+            _draftRead = true;
+            _firstLoad();
+          }),
+    );
     _body.addListener(_bodyChanged);
     _title.addListener(_titleChanged);
     ref.listenManual(
@@ -93,6 +149,8 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
     _titleTimer?.cancel();
     _saveBody();
     _saveTitle();
+    unawaited(_copies.cancel());
+    unawaited(_landed.cancel());
     _title.dispose();
     _body.dispose();
     super.dispose();
@@ -110,22 +168,53 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
       if (_page == null) setState(() => _missing = true);
       return;
     }
-    final first = _page == null;
     _page = page;
-    if (first) {
+    if (!_loaded) {
+      _firstLoad();
+      return;
+    }
+    _maybeReload();
+    if (page.title != _savedTitle && _title.text == _savedTitle) {
       _savedTitle = page.title;
       _title.text = page.title;
-      _loadServer(page);
-    } else {
-      final remote =
-          page.saveId != _baseSaveId && !_mySaveIds.contains(page.saveId);
-      if (remote && !_unsavedTyping) _loadServer(page);
-      if (page.title != _savedTitle && _title.text == _savedTitle) {
-        _savedTitle = page.title;
-        _title.text = page.title;
-      }
     }
     setState(() {});
+  }
+
+  /// Shows the text once both the page and its draft have arrived: the
+  /// draft's, if there is one, else the server's.
+  void _firstLoad() {
+    final page = _page;
+    if (_loaded || !_draftRead || page == null) return;
+    _loaded = true;
+    _savedTitle = page.title;
+    _title.text = page.title;
+    final draft = _openDraft;
+    if (draft != null) {
+      _loadDraft(draft);
+    } else {
+      _loadServer(page);
+    }
+    setState(() {});
+  }
+
+  /// Continues [draft]'s chain of saves: shows its text and bases the next
+  /// save on it, so the draft is only ever replaced by text grown from it.
+  /// Unless the page already shows that save, it was refused (or is still on
+  /// its way): stay refused until its copy is made, and ask the saver to make
+  /// it (or, if it landed, to clear the draft).
+  void _loadDraft(NoteDraft draft) {
+    _savedBody = draft.body;
+    _baseSaveId = draft.saveId;
+    _mySaveIds.add(draft.saveId);
+    _tooLong = false;
+    _body.text = draft.body;
+    _refused = _page?.saveId != draft.saveId;
+    unawaited(
+      _saver.reconcile().catchError(
+        (Object e) => debugPrint('Could not settle drafts: $e'),
+      ),
+    );
   }
 
   /// Replaces the editor's text with [page]'s, and bases the next save on it.
@@ -201,7 +290,7 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
     _bodyTimer?.cancel();
     final page = _page;
     final body = _body.text;
-    if (page == null || !_unsavedTyping) return;
+    if (page == null || !_loaded || !_unsavedTyping) return;
     // Over the limit, [_tooLong] is set and closing asks first.
     if (NoteSaver.isTooLong(body)) return;
     final saveId = _pages.newSaveId();
@@ -209,34 +298,91 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
     _baseSaveId = saveId;
     _savedBody = body;
     _mySaveIds.add(saveId);
+    _inFlight++;
     unawaited(
       _saver
           .save(page, body, baseSaveId: base, saveId: saveId)
-          .catchError(_onSaveError),
+          .then(
+            (_) {
+              // It landed, so this editor's chain is the server's.
+              _refused = false;
+              _saveDone();
+            },
+            onError: (Object e) {
+              _onSaveError(e);
+              _saveDone();
+            },
+          ),
     );
+  }
+
+  void _saveDone() {
+    _inFlight--;
+    if (mounted) _maybeReload();
+  }
+
+  /// Switches to the server's text when someone else saved and nothing of
+  /// this editor's could still be lost by it: no unsaved typing, no save
+  /// waiting for an answer (a refusal would roll back to their text, and a
+  /// save on their base would replace the refused save's draft), and no
+  /// refused save whose copy isn't made yet.
+  void _maybeReload() {
+    final page = _page;
+    if (page == null || _unsavedTyping || _inFlight > 0 || _refused) return;
+    if (page.saveId == _baseSaveId || _mySaveIds.contains(page.saveId)) return;
+    setState(() => _loadServer(page));
   }
 
   void _onSaveError(Object error) {
     if (error is ConflictCopied) {
-      _show(
-        'Someone else changed this note. Your version is saved as '
-        '"${error.title}".',
-      );
-      // With unsaved typing, keep it: its save is refused too and becomes a
-      // copy, after which the editor reloads.
+      _onCopied(error);
+    } else if (error is DraftPending) {
+      // Not saved: a draft from another chain is waiting. The saver kept the
+      // save's text as a copy; continue the draft.
+      if (error.copy case final copy?) _onCopied(copy);
       final page = _page;
-      if (mounted && page != null && !_unsavedTyping) {
-        setState(() => _loadServer(page));
+      if (!mounted || page == null) return;
+      // Typing since that save isn't in its copy: keep it too.
+      if (_unsavedTyping && _body.text != error.draft.body) {
+        unawaited(_saver.copyText(page, _body.text).then(_onCopied));
       }
+      setState(() => _loadDraft(error.draft));
+    } else if (error is CopyNotMade) {
+      if (!_refused) {
+        _show(
+          'Someone else changed this note. Your version is kept on this '
+          'device and will be saved as a copy.',
+        );
+      }
+      _refused = true;
     } else {
       debugPrint('Could not save the note: $error');
       _show("Couldn't save this note. Your text is kept on this device.");
     }
   }
 
-  void _show(String message) => _messenger
-    ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(message)));
+  /// A refused save's text is now in [copy]: say so once. If the copy holds
+  /// this editor's newest save, switch to the server's text; an older one
+  /// leaves a newer refused save still waiting for its own copy.
+  void _onCopied(ConflictCopied copy) {
+    if (!_announcedCopies.add(copy.copyId)) return;
+    _show(
+      'Someone else changed this note. Your version is saved as '
+      '"${copy.title}".',
+      queue: true,
+    );
+    if (copy.draftSaveId != _baseSaveId) return;
+    _refused = false;
+    // With unsaved typing, keep it: its save is refused too and becomes a
+    // copy, after which the editor reloads.
+    if (mounted) _maybeReload();
+  }
+
+  /// Shows [message], replacing the current snackbar; with [queue], after it.
+  void _show(String message, {bool queue = false}) {
+    if (!queue) _messenger.hideCurrentSnackBar();
+    _messenger.showSnackBar(SnackBar(content: Text(message)));
+  }
 
   void _setEditing(bool editing) {
     if (!editing) _saveBody();
@@ -272,10 +418,28 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
     );
   }
 
+  Future<void> _delete() async {
+    final page = _page;
+    if (page == null) return;
+    // The folder screen's messenger: this screen's goes with it.
+    final messenger = ScaffoldMessenger.of(context);
+    final router = GoRouter.of(context);
+    // Save what was typed first; the page is gone from the lists after this.
+    _saveBody();
+    _saveTitle();
+    final undo = trashWithUndo(_pages, messenger, page.id);
+    if (router.canPop()) {
+      router.pop();
+    } else {
+      router.go('/');
+    }
+    await undo;
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    if (_page == null) {
+    if (!_loaded) {
       return Scaffold(
         appBar: AppBar(),
         body: Center(
@@ -310,6 +474,10 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
               PopupMenuItem<void>(
                 onTap: () => unawaited(_move()),
                 child: const Text('Move to folder'),
+              ),
+              PopupMenuItem<void>(
+                onTap: () => unawaited(_delete()),
+                child: const Text('Delete'),
               ),
             ],
           ),

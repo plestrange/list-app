@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lists/data/page_repository.dart';
+import 'package:lists/notes/draft_store.dart';
+import 'package:lists/notes/note_saver.dart';
 import 'package:lists/notes/note_screen.dart';
 
 import '../fake_auth.dart';
@@ -23,9 +27,87 @@ Future<void> _open(WidgetTester tester, String folder, String title) async {
 
 Finder get _body => find.byKey(NoteScreen.bodyFieldKey);
 
+const _copiedMessage =
+    'Someone else changed this note. Your version is saved as '
+    '"Plan (conflicted copy)".';
+
+/// Lets the snackbar showing now time out; a second one queued behind it
+/// would then be showing.
+Future<void> _snackBarTimesOut(WidgetTester tester) async {
+  await tester.pump(const Duration(seconds: 6));
+  await tester.pumpAndSettle();
+}
+
 /// Lets the debounce run out and the save's async steps finish.
 Future<void> _waitForSave(WidgetTester tester) async {
   await tester.pump(_pause);
+  await tester.pumpAndSettle();
+}
+
+/// A database where the other person always saved first (every body save is
+/// refused, after their save "r1" lands), and a saver whose server reads fail
+/// while [online] is false, with retries on [timers].
+class _Refusing {
+  _Refusing(this.db) : pages = ScriptedPages(db) {
+    pages.onSave = (_) async {
+      await db.collection('pages').doc('p1').update({
+        'body': 'theirs',
+        'saveId': 'r1',
+      });
+      throw const NoteConflict();
+    };
+  }
+
+  final FakeFirebaseFirestore db;
+  final ScriptedPages pages;
+  final drafts = MemoryDraftStore();
+  final timers = <FakeTimer>[];
+  var online = true;
+
+  /// What the saver's wait for queued writes does.
+  Future<void> Function() waitForPendingWrites = () async {};
+
+  Future<void> pump(WidgetTester tester) async {
+    await seedFolder(db, 'f', 'Ideas', 1024);
+    await seedNote(db, 'p1', title: 'Plan', folderId: 'f', body: 'one');
+    await pumpApp(
+      tester,
+      signedIn(),
+      db: db,
+      overrides: [
+        pageRepositoryProvider.overrideWithValue(pages),
+        noteSaverProvider.overrideWith(
+          (ref) => NoteSaver(
+            pages,
+            drafts,
+            uid,
+            waitForPendingWrites: () => waitForPendingWrites(),
+            fetchFromServer: (id) async => online
+                ? pages.fetchFromServer(id)
+                : throw firebaseError('unavailable'),
+            startTimer: (delay, callback) {
+              final t = FakeTimer(delay, callback);
+              timers.add(t);
+              return t;
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Future<List<Map<String, Object?>>> copies() =>
+      pagesTitled(db, 'Plan (conflicted copy)');
+
+  Future<String?> body(String id) async =>
+      (await db.collection('pages').doc(id).get()).data()?['body'] as String?;
+}
+
+String _editorText(WidgetTester tester) =>
+    tester.widget<TextField>(_body).controller!.text;
+
+Future<void> _edit(WidgetTester tester) async {
+  await tester.tap(find.byTooltip('Edit'));
   await tester.pumpAndSettle();
 }
 
@@ -196,13 +278,10 @@ void main() {
     await tester.enterText(_body, 'mine');
     await _waitForSave(tester);
 
-    expect(
-      find.text(
-        'Someone else changed this note. Your version is saved as '
-        '"Plan (conflicted copy)".',
-      ),
-      findsOneWidget,
-    );
+    expect(find.text(_copiedMessage), findsOneWidget);
+    // Told once, though both the save and the saver's copies stream report it.
+    await _snackBarTimesOut(tester);
+    expect(find.text(_copiedMessage), findsNothing);
     expect(find.text('theirs'), findsOneWidget);
     final copies = await pagesTitled(db, 'Plan (conflicted copy)');
     expect(copies.single['body'], 'mine');
@@ -211,6 +290,299 @@ void main() {
     await tester.enterText(_body, 'theirs, and mine');
     await _waitForSave(tester);
     expect(pages.saves.last.baseSaveId, 'r1');
+  });
+
+  testWidgets('a refused save whose copy can\'t be made offline keeps the '
+      'editor on its text; the retry\'s copy is announced once and the editor '
+      'switches to the server\'s text', (tester) async {
+    final db = await memberDb();
+    final drafts = MemoryDraftStore();
+    final timers = <FakeTimer>[];
+    var online = false;
+    final pages = ScriptedPages(db)
+      ..onSave = (_) async {
+        // The other person saved first.
+        await db.collection('pages').doc('p1').update({
+          'body': 'theirs',
+          'saveId': 'r1',
+        });
+        throw const NoteConflict();
+      };
+    await seedFolder(db, 'f', 'Ideas', 1024);
+    await seedNote(db, 'p1', title: 'Plan', folderId: 'f', body: 'one');
+    await pumpApp(
+      tester,
+      signedIn(),
+      db: db,
+      overrides: [
+        pageRepositoryProvider.overrideWithValue(pages),
+        noteSaverProvider.overrideWith(
+          (ref) => NoteSaver(
+            pages,
+            drafts,
+            uid,
+            waitForPendingWrites: () async {},
+            // The signal drops right after the refusal.
+            fetchFromServer: (id) async => online
+                ? pages.fetchFromServer(id)
+                : throw firebaseError('unavailable'),
+            startTimer: (delay, callback) {
+              final t = FakeTimer(delay, callback);
+              timers.add(t);
+              return t;
+            },
+          ),
+        ),
+      ],
+    );
+    await _open(tester, 'Ideas', 'Plan');
+    await tester.tap(find.byTooltip('Edit'));
+    await tester.pumpAndSettle();
+    await tester.enterText(_body, 'mine');
+    await _waitForSave(tester);
+
+    // Refused, no copy yet: the editor keeps its text, though the page now
+    // shows their save.
+    expect(
+      find.text(
+        'Someone else changed this note. Your version is kept on this device '
+        'and will be saved as a copy.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('mine'), findsOneWidget);
+    expect(timers, hasLength(1));
+
+    // Typing goes on; it is saved on the refused base and folds into the
+    // same draft.
+    await tester.enterText(_body, 'mine, and more');
+    await _waitForSave(tester);
+    expect(pages.saves.map((s) => s.baseSaveId), ['s0', pages.saves[0].saveId]);
+    expect(drafts.drafts['p1']?.body, 'mine, and more');
+    expect(timers, hasLength(1), reason: 'one retry waiting, not two');
+    await _snackBarTimesOut(tester);
+
+    online = true;
+    timers.single.fire();
+    await tester.pumpAndSettle();
+
+    final copies = await pagesTitled(db, 'Plan (conflicted copy)');
+    expect(copies.single['body'], 'mine, and more');
+    expect(drafts.drafts, isEmpty);
+    expect(find.text(_copiedMessage), findsOneWidget);
+    expect(tester.widget<TextField>(_body).controller!.text, 'theirs');
+    await _snackBarTimesOut(tester);
+    expect(find.text(_copiedMessage), findsNothing);
+
+    // The next save is based on the server's version.
+    pages.onSave = null;
+    await tester.enterText(_body, 'theirs, and mine');
+    await _waitForSave(tester);
+    expect(pages.saves.last.baseSaveId, 'r1');
+    expect(await pagesTitled(db, 'Plan (conflicted copy)'), hasLength(1));
+  });
+
+  testWidgets('a copy of an older save doesn\'t end the refused state while '
+      'a newer save waits for its copy', (tester) async {
+    final env = _Refusing(await memberDb());
+    final ack = Completer<void>();
+    var creates = 0;
+    env.pages.onCreateWritten = () =>
+        creates++ == 0 ? ack.future : Future.value();
+    await env.pump(tester);
+    await _open(tester, 'Ideas', 'Plan');
+    await _edit(tester);
+
+    // S1 is refused; its copy is written but not yet confirmed.
+    await tester.enterText(_body, 'one A');
+    await _waitForSave(tester);
+    // S2 is refused too, and its copy can't be made: the signal dropped.
+    env.online = false;
+    await tester.enterText(_body, 'one A B');
+    await _waitForSave(tester);
+    final s1 = env.pages.saves[0].saveId;
+    final s2 = env.pages.saves[1].saveId;
+    expect(env.pages.saves[1].baseSaveId, s1);
+
+    // copy-S1 is confirmed and announced: it doesn't hold S2's text.
+    ack.complete();
+    await tester.pumpAndSettle();
+    expect(await env.body('copy-$s1'), 'one A');
+    expect(_editorText(tester), 'one A B');
+    expect(env.drafts.drafts['p1']?.saveId, s2);
+    expect(env.drafts.drafts['p1']?.body, 'one A B');
+
+    // Still refused: a remote save doesn't replace the text.
+    await env.db.collection('pages').doc('p1').update({
+      'body': 'theirs again',
+      'saveId': 'r2',
+    });
+    await tester.pumpAndSettle();
+    expect(_editorText(tester), 'one A B');
+
+    env.online = true;
+    env.timers.last.fire();
+    await tester.pumpAndSettle();
+    expect(await env.body('copy-$s2'), 'one A B');
+    expect(await env.copies(), hasLength(2));
+    expect(env.drafts.drafts, isEmpty);
+    expect(_editorText(tester), 'theirs again');
+  });
+
+  testWidgets('reopening a note whose refused save has no copy yet continues '
+      'its draft', (tester) async {
+    final env = _Refusing(await memberDb())..online = false;
+    await env.pump(tester);
+    await _open(tester, 'Ideas', 'Plan');
+    await _edit(tester);
+    await tester.enterText(_body, 'mine');
+    await _waitForSave(tester);
+    final s1 = env.pages.saves.single.saveId;
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Plan'));
+    await tester.pumpAndSettle();
+    // The draft's text, not the server's.
+    expect(find.text('mine'), findsOneWidget);
+    expect(find.text('theirs'), findsNothing);
+
+    await _edit(tester);
+    await tester.enterText(_body, 'mine, and more');
+    await _waitForSave(tester);
+    expect(env.pages.saves.last.baseSaveId, s1);
+    expect(env.pages.saves.map((s) => s.baseSaveId), isNot(contains('r1')));
+    expect(env.drafts.drafts['p1']?.body, 'mine, and more');
+
+    env.online = true;
+    env.timers.last.fire();
+    await tester.pumpAndSettle();
+    final copies = await env.copies();
+    expect(copies.single['body'], 'mine, and more');
+    expect(_editorText(tester), 'theirs');
+  });
+
+  testWidgets('reopening a note whose draft\'s save landed shows it normally '
+      'and clears the draft', (tester) async {
+    final env = _Refusing(await memberDb());
+    env.pages.onSave = null;
+    // Saved as s0, but the app closed before the draft was cleared.
+    await env.drafts.write(
+      const NoteDraft(pageId: 'p1', body: 'one', baseSaveId: 'b', saveId: 's0'),
+    );
+    await env.pump(tester);
+    await _open(tester, 'Ideas', 'Plan');
+    expect(find.text('one'), findsOneWidget);
+    expect(env.drafts.drafts, isEmpty);
+    expect(await env.copies(), isEmpty);
+
+    await _edit(tester);
+    await tester.enterText(_body, 'one, two');
+    await _waitForSave(tester);
+    expect(env.pages.saves.single.baseSaveId, 's0');
+  });
+
+  testWidgets('a save refused for a waiting draft keeps the editor\'s text as '
+      'a copy, then switches to that draft', (tester) async {
+    final env = _Refusing(await memberDb())..online = false;
+    env.pages.onSave = null;
+    await env.pump(tester);
+    await _open(tester, 'Ideas', 'Plan');
+    await _edit(tester);
+    // A draft appears that this editor didn't grow from (it shouldn't).
+    await env.drafts.write(
+      const NoteDraft(
+        pageId: 'p1',
+        body: 'waiting text',
+        baseSaveId: 's0',
+        saveId: 'w1',
+      ),
+    );
+    await tester.enterText(_body, 'one, typed');
+    await _waitForSave(tester);
+    expect(env.pages.saves, isEmpty);
+    expect(env.drafts.drafts['p1']?.saveId, 'w1');
+    expect(env.drafts.drafts['p1']?.body, 'waiting text');
+    expect(_editorText(tester), 'waiting text');
+    // The typing it replaced is kept as a copy, right after the original.
+    final copies = await env.copies();
+    expect(copies.single['body'], 'one, typed');
+    expect((copies.single['folderPos'] as Map)[uid], {
+      'folderId': 'f',
+      'position': 2048,
+    });
+    expect(find.text(_copiedMessage), findsOneWidget);
+
+    await tester.enterText(_body, 'waiting text, more');
+    await _waitForSave(tester);
+    expect(env.pages.saves.single.baseSaveId, 'w1');
+  });
+
+  testWidgets('closing the screen when its last save meets a waiting draft '
+      'keeps the closing text as a copy', (tester) async {
+    final env = _Refusing(await memberDb())..online = false;
+    env.pages.onSave = null;
+    await env.pump(tester);
+    await _open(tester, 'Ideas', 'Plan');
+    await _edit(tester);
+    await env.drafts.write(
+      const NoteDraft(
+        pageId: 'p1',
+        body: 'waiting text',
+        baseSaveId: 's0',
+        saveId: 'w1',
+      ),
+    );
+    // Closed before the pause: the save is made as the screen goes.
+    await tester.enterText(_body, 'closing text');
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(_body, findsNothing);
+
+    expect(env.pages.saves, isEmpty);
+    expect(env.drafts.drafts['p1']?.body, 'waiting text');
+    final copies = await env.copies();
+    expect(copies.single['body'], 'closing text');
+  });
+
+  testWidgets('an editor opened refused from a draft whose save then lands '
+      'takes remote changes again', (tester) async {
+    final env = _Refusing(await memberDb());
+    env.pages.onSave = null;
+    final settled = Completer<void>();
+    env.waitForPendingWrites = () => settled.future;
+    // A save queued in an earlier run, not yet on the server.
+    await env.drafts.write(
+      const NoteDraft(
+        pageId: 'p1',
+        body: 'queued text',
+        baseSaveId: 's0',
+        saveId: 'q1',
+      ),
+    );
+    await env.pump(tester);
+    await _open(tester, 'Ideas', 'Plan');
+    expect(find.text('queued text'), findsOneWidget);
+
+    // It lands; reconcile confirms it and clears the draft.
+    await env.db.collection('pages').doc('p1').update({
+      'body': 'queued text',
+      'saveId': 'q1',
+      'baseSaveId': 's0',
+      'lastSaveBy.$uid': 'q1',
+    });
+    settled.complete();
+    await tester.pumpAndSettle();
+    expect(env.drafts.drafts, isEmpty);
+
+    // Not refused any more: someone else's save shows.
+    await env.db.collection('pages').doc('p1').update({
+      'body': 'theirs, later',
+      'saveId': 'r2',
+      'baseSaveId': 'q1',
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('theirs, later'), findsOneWidget);
   });
 
   testWidgets('a note too long to save says so and keeps the text', (
