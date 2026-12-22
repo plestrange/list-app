@@ -80,7 +80,15 @@ class NoteSaver {
   }) : _waitForPendingWrites =
            waitForPendingWrites ?? pages.waitForPendingWrites,
        _fetchFromServer = fetchFromServer ?? pages.fetchFromServer,
-       _startTimer = startTimer ?? Timer.new;
+       _startTimer = startTimer ?? Timer.new {
+    // In turn with the draft writes and deletes, so none is missed.
+    unawaited(
+      _serial(() async {
+        _draftPages.addAll([for (final d in await drafts.all()) d.pageId]);
+        _draftsChanged();
+      }).catchError((Object e) => debugPrint('Could not list drafts: $e')),
+    );
+  }
 
   final PageRepository pages;
   final DraftStore drafts;
@@ -117,6 +125,31 @@ class NoteSaver {
   Timer? _retry;
   Duration _retryDelay = firstRetryDelay;
   bool _disposed = false;
+
+  /// The pages with a draft, kept as each draft is written and deleted.
+  final _draftPages = <String>{};
+  final _hasDrafts = ValueNotifier(false);
+
+  /// True while any of this account's note text is only on the device: a
+  /// draft exists, whether its save is on its way, refused, failed, or left
+  /// by an earlier run. Starts from the store's drafts.
+  ValueListenable<bool> get hasDrafts => _hasDrafts;
+
+  void _draftsChanged() => _hasDrafts.value = _draftPages.isNotEmpty;
+
+  /// Every draft write and delete goes through these two (inside [_serial]).
+  Future<void> _writeDraft(NoteDraft draft) async {
+    // Counted before the write starts: a draft half-written is still unsynced.
+    _draftPages.add(draft.pageId);
+    _draftsChanged();
+    await drafts.write(draft);
+  }
+
+  Future<void> _deleteDraft(String pageId) async {
+    await drafts.delete(pageId);
+    _draftPages.remove(pageId);
+    _draftsChanged();
+  }
 
   final _copies = StreamController<ConflictCopied>.broadcast();
   final _landed =
@@ -155,10 +188,12 @@ class NoteSaver {
     required String saveId,
   }) async {
     if (isTooLong(body)) throw const NoteTooLong();
+    // The draft is written first, with nothing awaited before it but the
+    // check that it may be (an app closing may give it only moments).
     final pending = await _serial(() async {
       final draft = await drafts.read(page.id);
       if (draft != null && draft.saveId != baseSaveId) return draft;
-      await drafts.write(
+      await _writeDraft(
         NoteDraft(
           pageId: page.id,
           body: body,
@@ -204,7 +239,7 @@ class NoteSaver {
       // A newer save may have replaced the draft; it is still unconfirmed,
       // even when its text is the same as this one's.
       if ((await drafts.read(page.id))?.saveId == saveId) {
-        await drafts.delete(page.id);
+        await _deleteDraft(page.id);
       }
     });
   }
@@ -344,7 +379,7 @@ class NoteSaver {
         return null;
       }
       if (write == null) {
-        await drafts.delete(pageId);
+        await _deleteDraft(pageId);
         if (!_disposed) _landed.add((pageId: pageId, saveId: draft.saveId));
         return null;
       }
@@ -365,7 +400,7 @@ class NoteSaver {
       }
       await _serial(() async {
         if ((await drafts.read(pageId))?.saveId == draft.saveId) {
-          await drafts.delete(pageId);
+          await _deleteDraft(pageId);
         }
       });
       return result;

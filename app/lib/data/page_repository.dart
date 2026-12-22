@@ -36,16 +36,16 @@ class PageRepository {
   /// keep it on the device before the save is sent.
   String newSaveId() => _pages.doc().id;
 
-  /// My pages, trashed ones included (the app separates Trash on the device).
-  /// Stage 5 merges in a second query, `sharedWith array-contains uid`.
+  /// My pages, trashed ones included (the app separates Trash on the device),
+  /// of the kinds this build supports ([PageKind.isSupported]). Stage 5 merges in a second query, `sharedWith array-contains uid`.
   Stream<List<Page>> watchMyPages(String uid) => _pages
       .where('ownerUid', isEqualTo: uid)
       .snapshots()
       .map(
         (snap) => [
           for (final d in snap.docs)
-            if (Page.fromSnapshot(d).kind != PageKind.unknown)
-              Page.fromSnapshot(d),
+            if (Page.fromSnapshot(d) case final page when page.kind.isSupported)
+              page,
         ],
       );
 
@@ -161,6 +161,8 @@ class PageRepository {
   /// Permanently deletes [uid]'s own pages that have been in Trash 30 days or
   /// more before [now], and returns how many. A pending (null) `deletedAt` is
   /// never purged. If the app stops partway, the next start finishes the job.
+  /// Pages of a kind this build doesn't support are left for a build that
+  /// knows their subcollections.
   ///
   /// Stage 4 (pages with subcollections) must delete each page's subcollections
   /// first, in batches of 500, check again that none are left, and delete the
@@ -172,7 +174,12 @@ class PageRepository {
     for (final d in snap.docs) {
       final page = Page.fromSnapshot(d);
       final at = page.deletedAt;
-      if (page.ownerUid != uid || at == null || at.isAfter(cutoff)) continue;
+      if (!page.kind.isSupported ||
+          page.ownerUid != uid ||
+          at == null ||
+          at.isAfter(cutoff)) {
+        continue;
+      }
       deletes.track(d.reference.delete());
       count++;
     }
@@ -183,9 +190,29 @@ class PageRepository {
   /// query with pending writes, or a delete not yet confirmed (see
   /// [PendingDeletes]).
   Stream<bool> watchPendingWrites(String uid) {
+    Stream<bool> pendingIn(Query<Map<String, Object?>> query) => query
+        .where('ownerUid', isEqualTo: uid)
+        .snapshots(includeMetadataChanges: true)
+        .map((snap) => snap.metadata.hasPendingWrites);
+    return anyPending(deletes, [
+      pendingIn(_db.collection('folders')),
+      pendingIn(_pages),
+    ]);
+  }
+
+  /// True while [deletes] has any unconfirmed or any of [queries] last said
+  /// true; emits only changes, starting with the value on listen. A query
+  /// counts as false until its first event. [watchPendingWrites] without the
+  /// database, for tests.
+  @visibleForTesting
+  static Stream<bool> anyPending(
+    PendingDeletes deletes,
+    List<Stream<bool>> queries,
+  ) {
     late final StreamController<bool> controller;
     final subscriptions = <StreamSubscription<Object?>>[];
-    final pending = [false, false, deletes.any];
+    final pending = [for (final _ in queries) false, deletes.any];
+    final del = queries.length;
     var last = false;
     void update(int i, bool value) {
       pending[i] = value;
@@ -196,26 +223,18 @@ class PageRepository {
       }
     }
 
-    void listenTo(int i, Query<Map<String, Object?>> query) {
-      subscriptions.add(
-        query
-            .where('ownerUid', isEqualTo: uid)
-            .snapshots(includeMetadataChanges: true)
-            .listen(
-              (snap) => update(i, snap.metadata.hasPendingWrites),
-              onError: controller.addError,
-            ),
-      );
-    }
-
     controller = StreamController<bool>(
       onListen: () {
-        pending[2] = deletes.any;
+        // Read on listen, not on call: a delete may change it in between.
+        pending[del] = deletes.any;
         last = deletes.any;
         controller.add(last);
-        subscriptions.add(deletes.changes.listen((v) => update(2, v)));
-        listenTo(0, _db.collection('folders'));
-        listenTo(1, _pages);
+        subscriptions.add(deletes.changes.listen((v) => update(del, v)));
+        for (final (i, query) in queries.indexed) {
+          subscriptions.add(
+            query.listen((v) => update(i, v), onError: controller.addError),
+          );
+        }
       },
       onCancel: () async {
         for (final s in subscriptions) {

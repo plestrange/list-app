@@ -197,6 +197,31 @@ void main() {
     expect(list.map((p) => p.id).toSet(), {'a', 'b'});
   });
 
+  test('watchMyPages leaves out kinds this build has no screen for '
+      '(shopping, recipe)', () async {
+    for (final (id, kind) in [
+      ('n', 'note'),
+      ('s', 'shopping'),
+      ('r', 'recipe'),
+      ('x', 'later'),
+    ]) {
+      await db.collection('pages').doc(id).set({
+        'kind': kind,
+        'title': id,
+        'ownerUid': uid,
+        'sharedWith': <String>[],
+        'newFor': <String>[],
+        'folderPos': <String, Object?>{},
+      });
+    }
+    final list = await pages.watchMyPages(uid).first;
+    expect(list.map((p) => p.id), ['n']);
+    expect(PageKind.note.isSupported, isTrue);
+    expect(PageKind.shopping.isSupported, isFalse);
+    expect(PageKind.recipe.isSupported, isFalse);
+    expect(PageKind.unknown.isSupported, isFalse);
+  });
+
   test('deleteFolder moves its pages to Unfiled keeping their positions; '
       'restoreFolder undoes both', () async {
     final fid = await folders.createFolder(uid, 'Wood', position: 1024);
@@ -408,6 +433,64 @@ void main() {
       expect(seen.last, isFalse);
       await sub.cancel();
     });
+
+    test(
+      'anyPending is true while any query says pending or a delete is '
+      'unconfirmed, emits only changes, and passes on query errors',
+      () async {
+        final deletes = PendingDeletes();
+        final folders = StreamController<bool>();
+        final pagesQuery = StreamController<bool>();
+        final seen = <bool>[];
+        final errors = <Object>[];
+        final sub = PageRepository.anyPending(deletes, [
+          folders.stream,
+          pagesQuery.stream,
+        ]).listen(seen.add, onError: errors.add);
+        await pumpEventQueue();
+        expect(seen, [false]);
+
+        pagesQuery.add(true);
+        await pumpEventQueue();
+        expect(seen, [false, true]);
+        folders.add(true);
+        pagesQuery.add(false);
+        await pumpEventQueue();
+        expect(seen, [false, true], reason: 'folders still pending');
+        folders.add(false);
+        await pumpEventQueue();
+        expect(seen, [false, true, false]);
+
+        final confirm = Completer<void>();
+        deletes.track(confirm.future);
+        await pumpEventQueue();
+        expect(seen.last, isTrue);
+        folders.add(false);
+        await pumpEventQueue();
+        expect(seen.last, isTrue, reason: 'the delete is still unconfirmed');
+        confirm.complete();
+        await pumpEventQueue();
+        expect(seen, [false, true, false, true, false]);
+
+        pagesQuery.addError(StateError('offline'));
+        await pumpEventQueue();
+        expect(errors, hasLength(1));
+        await sub.cancel();
+        expect(folders.hasListener, isFalse);
+        expect(pagesQuery.hasListener, isFalse);
+      },
+    );
+
+    test(
+      'watchPendingWrites on a database with nothing pending is false',
+      () async {
+        await pages.createNote(
+          uid,
+          placement: const Placement(folderId: null, position: 1024),
+        );
+        expect(await pages.watchPendingWrites(uid).first, isFalse);
+      },
+    );
 
     test('a folder delete is tracked by the shared tracker', () async {
       final deletes = PendingDeletes();
