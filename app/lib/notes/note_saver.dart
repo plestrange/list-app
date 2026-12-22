@@ -188,6 +188,8 @@ class NoteSaver {
     required String saveId,
   }) async {
     if (isTooLong(body)) throw const NoteTooLong();
+    // The draft is written first, with nothing awaited before it but the
+    // check that it may be (an app closing may give it only moments).
     final pending = await _serial(() async {
       final draft = await drafts.read(page.id);
       if (draft != null && draft.saveId != baseSaveId) return draft;

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart' hide Page;
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -94,6 +95,10 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
   Timer? _bodyTimer;
   Timer? _titleTimer;
 
+  /// Saves at once when the app goes to the background or the tab closes: the
+  /// process may be killed before the pause runs out.
+  late final AppLifecycleListener _lifecycle;
+
   @override
   void initState() {
     super.initState();
@@ -130,6 +135,14 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
     );
     _body.addListener(_bodyChanged);
     _title.addListener(_titleChanged);
+    _lifecycle = AppLifecycleListener(
+      onHide: _saveNow,
+      onPause: _saveNow,
+      onDetach: _saveNow,
+      // A browser may close a tab without reporting it hidden first; leaving
+      // the window is reported as inactive.
+      onInactive: kIsWeb ? _saveNow : null,
+    );
     ref.listenManual(
       myPagesProvider,
       (_, next) => _onPages(next),
@@ -145,10 +158,8 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
 
   @override
   void dispose() {
-    _bodyTimer?.cancel();
-    _titleTimer?.cancel();
-    _saveBody();
-    _saveTitle();
+    _lifecycle.dispose();
+    _saveNow();
     unawaited(_copies.cancel());
     unawaited(_landed.cancel());
     _title.dispose();
@@ -157,6 +168,13 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
   }
 
   bool get _unsavedTyping => _body.text != _savedBody;
+
+  /// Runs the saves waiting for a pause now (each cancels its timer). The
+  /// body's draft write starts before anything else is awaited.
+  void _saveNow() {
+    _saveBody();
+    _saveTitle();
+  }
 
   void _onPages(AsyncValue<List<Page>> pages) {
     if (!pages.hasValue) return;

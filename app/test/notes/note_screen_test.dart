@@ -148,6 +148,91 @@ void main() {
     expect((await _doc(db, created.id))['title'], 'Greeting');
   });
 
+  group('saves at once without waiting for the pause', () {
+    late FakeFirebaseFirestore db;
+    late ScriptedPages pages;
+    late MemoryDraftStore drafts;
+
+    Future<void> openPlan(WidgetTester tester) async {
+      db = await memberDb();
+      pages = ScriptedPages(db);
+      drafts = MemoryDraftStore();
+      await seedFolder(db, 'f', 'Ideas', 1024);
+      await seedNote(db, 'p1', title: 'Plan', folderId: 'f', body: 'one');
+      await pumpApp(
+        tester,
+        signedIn(),
+        db: db,
+        drafts: drafts,
+        overrides: [pageRepositoryProvider.overrideWithValue(pages)],
+      );
+      await _open(tester, 'Ideas', 'Plan');
+      await _edit(tester);
+    }
+
+    testWidgets('when the app is hidden and paused', (tester) async {
+      await openPlan(tester);
+      await tester.enterText(_body, 'typed just now');
+      await tester.pump();
+      expect(pages.saves, isEmpty);
+
+      final binding = tester.binding;
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      // No time passes: the save and its draft are made at once.
+      await tester.pump();
+      expect(pages.saves.single.body, 'typed just now');
+      expect(pages.saves.single.baseSaveId, 's0');
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+
+      // The pause's timer was cancelled: no second save.
+      await tester.pump(_pause * 2);
+      expect(pages.saves, hasLength(1));
+      binding
+        ..handleAppLifecycleStateChanged(AppLifecycleState.hidden)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('when the app is paused, with the draft written before the '
+        'save is sent', (tester) async {
+      await openPlan(tester);
+      NoteDraft? draftWhenSent;
+      pages.onSave = (_) async => draftWhenSent = drafts.drafts['p1'];
+      await tester.enterText(_body, 'typed just now');
+      await tester.pump();
+      tester.binding
+        ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.hidden)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+      expect(pages.saves.single.body, 'typed just now');
+      expect(draftWhenSent?.body, 'typed just now');
+      tester.binding
+        ..handleAppLifecycleStateChanged(AppLifecycleState.hidden)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
+        ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('when the screen is closed', (tester) async {
+      await openPlan(tester);
+      await tester.enterText(_body, 'typed just now');
+      await tester.enterText(find.byKey(NoteScreen.titleFieldKey), 'Plan B');
+      await tester.pump();
+      expect(pages.saves, isEmpty);
+      await tester.pageBack();
+      await tester.pump();
+      expect(pages.saves.single.body, 'typed just now');
+      await tester.pumpAndSettle();
+      expect(_body, findsNothing);
+      expect(pages.saves, hasLength(1));
+      expect((await loadPage(db, 'p1')).title, 'Plan B');
+    });
+  });
+
   testWidgets('the formatted view shows headings, bullets and a table', (
     tester,
   ) async {
