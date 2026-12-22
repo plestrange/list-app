@@ -479,8 +479,8 @@ void main() {
     expect(env.pages.saves.single.baseSaveId, 's0');
   });
 
-  testWidgets('a save refused for a waiting draft switches the editor to that '
-      'draft', (tester) async {
+  testWidgets('a save refused for a waiting draft keeps the editor\'s text as '
+      'a copy, then switches to that draft', (tester) async {
     final env = _Refusing(await memberDb())..online = false;
     env.pages.onSave = null;
     await env.pump(tester);
@@ -498,8 +498,17 @@ void main() {
     await tester.enterText(_body, 'one, typed');
     await _waitForSave(tester);
     expect(env.pages.saves, isEmpty);
+    expect(env.drafts.drafts['p1']?.saveId, 'w1');
     expect(env.drafts.drafts['p1']?.body, 'waiting text');
     expect(_editorText(tester), 'waiting text');
+    // The typing it replaced is kept as a copy, right after the original.
+    final copies = await env.copies();
+    expect(copies.single['body'], 'one, typed');
+    expect((copies.single['folderPos'] as Map)[uid], {
+      'folderId': 'f',
+      'position': 2048,
+    });
+    expect(find.text(_copiedMessage), findsOneWidget);
 
     await tester.enterText(_body, 'waiting text, more');
     await _waitForSave(tester);

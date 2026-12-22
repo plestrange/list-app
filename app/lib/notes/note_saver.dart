@@ -374,7 +374,49 @@ class NoteSaver {
     NoteDraft draft,
     String id,
   ) async {
-    final title = '${original.displayTitle} (conflicted copy)';
+    final title = _copyTitle(original);
+    final (_, written) = pages.createNoteWithAck(
+      uid,
+      id: id,
+      placement: await _placementAfter(original),
+      title: title,
+      body: draft.body,
+    );
+    return (ConflictCopied(original.id, draft.saveId, id, title), written);
+  }
+
+  /// Saves [body], text that has no draft, as a conflicted copy of [original]
+  /// (placed as [_copy] does). The write queues in the offline cache, so the
+  /// text is kept even before the server has it. For [DraftPending]: the
+  /// editor's text that the waiting draft is about to replace.
+  Future<ConflictCopied> copyText(Page original, String body) async {
+    final title = _copyTitle(original);
+    Placement placement;
+    try {
+      placement = await _placementAfter(original);
+    } on Object {
+      // Its text must still be kept: right after the original, unchecked.
+      final at = original.placementFor(uid);
+      placement = Placement(
+        folderId: at?.folderId,
+        position: positionAfter(at?.position),
+      );
+    }
+    final id = await pages.createNote(
+      uid,
+      placement: placement,
+      title: title,
+      body: body,
+    );
+    return ConflictCopied(original.id, '', id, title);
+  }
+
+  static String _copyTitle(Page original) =>
+      '${original.displayTitle} (conflicted copy)';
+
+  /// Right after [original] in its folder for this user (between it and the
+  /// next page), or at the end of Unfiled if it has no place yet.
+  Future<Placement> _placementAfter(Page original) async {
     final at = original.placementFor(uid);
     final siblings = await _positionsIn(at?.folderId, except: original.id);
     final double position;
@@ -386,14 +428,7 @@ class NoteSaver {
           ? positionAfter(at.position)
           : positionBetween(at.position, next) ?? at.position;
     }
-    final (_, written) = pages.createNoteWithAck(
-      uid,
-      id: id,
-      placement: Placement(folderId: at?.folderId, position: position),
-      title: title,
-      body: draft.body,
-    );
-    return (ConflictCopied(original.id, draft.saveId, id, title), written);
+    return Placement(folderId: at?.folderId, position: position);
   }
 
   /// A page's text with nowhere to go back to: a new private note at the end of

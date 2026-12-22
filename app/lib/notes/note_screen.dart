@@ -327,8 +327,7 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
     if (error is ConflictCopied) {
       _onCopied(error);
     } else if (error is DraftPending) {
-      // Not saved: a draft from another chain is waiting. Continue it.
-      if (mounted) setState(() => _loadDraft(error.draft));
+      _continueDraft(error.draft);
     } else if (error is CopyNotMade) {
       if (!_refused) {
         _show(
@@ -341,6 +340,28 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
       debugPrint('Could not save the note: $error');
       _show("Couldn't save this note. Your text is kept on this device.");
     }
+  }
+
+  /// Not saved: a draft from another chain is waiting. Keep this editor's
+  /// text as a copy (taken now, so no typing is lost), then continue the
+  /// draft.
+  void _continueDraft(NoteDraft draft) {
+    final page = _page;
+    if (!mounted || page == null) return;
+    final text = _body.text;
+    setState(() => _loadDraft(draft));
+    if (text == draft.body) return;
+    unawaited(
+      _saver
+          .copyText(page, text)
+          .then(
+            _onCopied,
+            onError: (Object e) {
+              debugPrint('Could not save the note as a copy: $e');
+              _show("Couldn't keep your text as a copy.");
+            },
+          ),
+    );
   }
 
   /// A refused save's text is now in [copy]: say so once. If the copy holds
