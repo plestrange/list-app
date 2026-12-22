@@ -66,6 +66,21 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
   /// This screen's own saves, so their snapshots aren't mistaken for someone
   /// else's.
   final _mySaveIds = <String>{};
+
+  /// A save was refused and its copy isn't made yet (offline): the draft on
+  /// the device holds this editor's text. Until the copy is made, the editor
+  /// keeps saving on its refused base (each save is refused too, and its text
+  /// replaces the draft) and never takes the server's text, which would let
+  /// a save on the server's base replace that draft.
+  bool _refused = false;
+
+  /// Copies already announced: a copy made by a save is reported both by the
+  /// save and on [NoteSaver.copies].
+  final _announcedCopies = <String>{};
+  late final StreamSubscription<ConflictCopied> _copies;
+
+  /// This editor's saves not yet answered (offline they never are).
+  int _inFlight = 0;
   Timer? _bodyTimer;
   Timer? _titleTimer;
 
@@ -74,6 +89,9 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
     super.initState();
     _saver = ref.read(noteSaverProvider);
     _pages = ref.read(pageRepositoryProvider);
+    _copies = _saver.copies.listen((copy) {
+      if (copy.pageId == widget.pageId) _onCopied(copy);
+    });
     _body.addListener(_bodyChanged);
     _title.addListener(_titleChanged);
     ref.listenManual(
@@ -95,6 +113,7 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
     _titleTimer?.cancel();
     _saveBody();
     _saveTitle();
+    unawaited(_copies.cancel());
     _title.dispose();
     _body.dispose();
     super.dispose();
@@ -119,9 +138,7 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
       _title.text = page.title;
       _loadServer(page);
     } else {
-      final remote =
-          page.saveId != _baseSaveId && !_mySaveIds.contains(page.saveId);
-      if (remote && !_unsavedTyping) _loadServer(page);
+      _maybeReload();
       if (page.title != _savedTitle && _title.text == _savedTitle) {
         _savedTitle = page.title;
         _title.text = page.title;
@@ -211,34 +228,74 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
     _baseSaveId = saveId;
     _savedBody = body;
     _mySaveIds.add(saveId);
+    _inFlight++;
     unawaited(
       _saver
           .save(page, body, baseSaveId: base, saveId: saveId)
-          .catchError(_onSaveError),
+          .then(
+            (_) => _saveDone(),
+            onError: (Object e) {
+              _onSaveError(e);
+              _saveDone();
+            },
+          ),
     );
+  }
+
+  void _saveDone() {
+    _inFlight--;
+    if (mounted) _maybeReload();
+  }
+
+  /// Switches to the server's text when someone else saved and nothing of
+  /// this editor's could still be lost by it: no unsaved typing, no save
+  /// waiting for an answer (a refusal would roll back to their text, and a
+  /// save on their base would replace the refused save's draft), and no
+  /// refused save whose copy isn't made yet.
+  void _maybeReload() {
+    final page = _page;
+    if (page == null || _unsavedTyping || _inFlight > 0 || _refused) return;
+    if (page.saveId == _baseSaveId || _mySaveIds.contains(page.saveId)) return;
+    setState(() => _loadServer(page));
   }
 
   void _onSaveError(Object error) {
     if (error is ConflictCopied) {
-      _show(
-        'Someone else changed this note. Your version is saved as '
-        '"${error.title}".',
-      );
-      // With unsaved typing, keep it: its save is refused too and becomes a
-      // copy, after which the editor reloads.
-      final page = _page;
-      if (mounted && page != null && !_unsavedTyping) {
-        setState(() => _loadServer(page));
+      _onCopied(error);
+    } else if (error is CopyNotMade) {
+      if (!_refused) {
+        _show(
+          'Someone else changed this note. Your version is kept on this '
+          'device and will be saved as a copy.',
+        );
       }
+      _refused = true;
     } else {
       debugPrint('Could not save the note: $error');
       _show("Couldn't save this note. Your text is kept on this device.");
     }
   }
 
-  void _show(String message) => _messenger
-    ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(message)));
+  /// A refused save's text is now in [copy]: say so once, and switch to the
+  /// server's text.
+  void _onCopied(ConflictCopied copy) {
+    if (!_announcedCopies.add(copy.copyId)) return;
+    _refused = false;
+    _show(
+      'Someone else changed this note. Your version is saved as '
+      '"${copy.title}".',
+      queue: true,
+    );
+    // With unsaved typing, keep it: its save is refused too and becomes a
+    // copy, after which the editor reloads.
+    if (mounted) _maybeReload();
+  }
+
+  /// Shows [message], replacing the current snackbar; with [queue], after it.
+  void _show(String message, {bool queue = false}) {
+    if (!queue) _messenger.hideCurrentSnackBar();
+    _messenger.showSnackBar(SnackBar(content: Text(message)));
+  }
 
   void _setEditing(bool editing) {
     if (!editing) _saveBody();

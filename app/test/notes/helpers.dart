@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:flutter_test/flutter_test.dart';
 import 'package:lists/data/models.dart';
 import 'package:lists/data/page_repository.dart';
 import 'package:lists/notes/draft_store.dart';
@@ -118,3 +119,28 @@ Future<List<Map<String, Object?>>> pagesTitled(
 
 FirebaseException firebaseError(String code) =>
     FirebaseException(plugin: 'cloud_firestore', code: code);
+
+/// A [Timer] that runs only when a test calls [fire].
+class FakeTimer implements Timer {
+  FakeTimer(this.delay, this._callback);
+
+  final Duration delay;
+  final void Function() _callback;
+  bool _active = true;
+
+  /// Runs the callback now, as if [delay] had passed.
+  void fire() {
+    expect(_active, isTrue);
+    _active = false;
+    _callback();
+  }
+
+  @override
+  void cancel() => _active = false;
+
+  @override
+  bool get isActive => _active;
+
+  @override
+  int get tick => 0;
+}

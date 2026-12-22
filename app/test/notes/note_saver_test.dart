@@ -100,13 +100,18 @@ void main() {
 
   test('a refused save creates "Shopping ideas (conflicted copy)" with the '
       'unsaved text, in the same folder, and clears the draft', () async {
+    final announced = <ConflictCopied>[];
+    saver.copies.listen(announced.add);
     pages.onSave = (_) async => throw const NoteConflict();
     await expectLater(
       saver.save(page, 'milk, eggs', baseSaveId: 's0', saveId: 's1'),
       throwsA(
-        isA<ConflictCopied>().having((c) => c.title, 'title', _copyTitle),
+        isA<ConflictCopied>()
+            .having((c) => c.title, 'title', _copyTitle)
+            .having((c) => c.pageId, 'pageId', 'p1'),
       ),
     );
+    expect([for (final c in announced) c.copyId], ['copy-s1']);
     expect(pages.created, ['copy-s1']);
     final copies = await pagesTitled(db, _copyTitle);
     expect(copies, hasLength(1));
@@ -194,9 +199,9 @@ void main() {
     await expectLater(
       saver.save(page, 'milk, eggs', baseSaveId: 's0', saveId: 's1'),
       throwsA(
-        isA<FirebaseException>().having(
-          (e) => e.code,
-          'code',
+        isA<CopyNotMade>().having(
+          (e) => (e.cause as FirebaseException).code,
+          'cause',
           'permission-denied',
         ),
       ),
@@ -206,7 +211,7 @@ void main() {
 
   test('a refused save whose copy check fails offline keeps the draft and '
       'retries; online, the retry makes copy-<saveId>', () async {
-    final timers = <_FakeTimer>[];
+    final timers = <FakeTimer>[];
     var online = false;
     saver = NoteSaver(
       pages,
@@ -217,18 +222,25 @@ void main() {
           ? pages.fetchFromServer(id)
           : throw firebaseError('unavailable'),
       startTimer: (delay, callback) {
-        final t = _FakeTimer(delay, callback);
+        final t = FakeTimer(delay, callback);
         timers.add(t);
         return t;
       },
     );
+    final announced = <ConflictCopied>[];
+    saver.copies.listen(announced.add);
     pages.onSave = (_) async => throw const NoteConflict();
     await expectLater(
       saver.save(page, 'milk, eggs', baseSaveId: 's0', saveId: 's1'),
       throwsA(
-        isA<FirebaseException>().having((e) => e.code, 'code', 'unavailable'),
+        isA<CopyNotMade>().having(
+          (e) => (e.cause as FirebaseException).code,
+          'cause',
+          'unavailable',
+        ),
       ),
     );
+    expect(announced, isEmpty);
     expect((await drafts.read('p1'))?.saveId, 's1');
     expect(pages.created, isEmpty);
     expect(timers.single.delay, NoteSaver.firstRetryDelay);
@@ -240,6 +252,11 @@ void main() {
     expect(
       (await db.collection('pages').doc('copy-s1').get())['body'],
       'milk, eggs',
+    );
+    // The retry's copy is announced, for the open editor.
+    expect(
+      [for (final c in announced) (c.pageId, c.copyId)],
+      [('p1', 'copy-s1')],
     );
     expect(drafts.drafts, isEmpty);
     expect(timers, hasLength(1));
@@ -408,7 +425,7 @@ void main() {
     });
 
     test('offline at the copy check: the draft is kept and retried', () async {
-      final timers = <_FakeTimer>[];
+      final timers = <FakeTimer>[];
       saver = NoteSaver(
         pages,
         drafts,
@@ -418,7 +435,7 @@ void main() {
             ? pages.fetchFromServer(id)
             : throw firebaseError('unavailable'),
         startTimer: (delay, callback) {
-          final t = _FakeTimer(delay, callback);
+          final t = FakeTimer(delay, callback);
           timers.add(t);
           return t;
         },
@@ -433,11 +450,17 @@ void main() {
     test('settles only drafts from before the wait: a draft written during it '
         'is neither copied nor deleted', () async {
       final online = Completer<void>();
+      final timers = <FakeTimer>[];
       saver = NoteSaver(
         pages,
         drafts,
         uid,
         waitForPendingWrites: () => online.future,
+        startTimer: (delay, callback) {
+          final t = FakeTimer(delay, callback);
+          timers.add(t);
+          return t;
+        },
       );
       await draft('p1', 'milk, eggs', 's1');
       final done = saver.reconcile();
@@ -451,6 +474,41 @@ void main() {
       expect(drafts.drafts['p2']?.saveId, 's3');
       expect(await pagesTitled(db, _copyTitle), isEmpty);
       expect(await pagesTitled(db, 'Next (conflicted copy)'), isEmpty);
+      // They aren't left for the next start: a retry is scheduled.
+      expect(timers.single.delay, NoteSaver.firstRetryDelay);
+    });
+
+    test('a retry that joins a running reconcile still settles a draft written '
+        'after that run took its list', () async {
+      final online = Completer<void>();
+      final timers = <FakeTimer>[];
+      saver = NoteSaver(
+        pages,
+        drafts,
+        uid,
+        waitForPendingWrites: () => online.future,
+        startTimer: (delay, callback) {
+          final t = FakeTimer(delay, callback);
+          timers.add(t);
+          return t;
+        },
+      );
+      await draft('p1', 'milk', 's1'); // landed: same body as the server's
+      final running = saver.reconcile();
+      await pumpEventQueue();
+      // A refused save's draft, whose copy failed, while the run waits; its
+      // retry fires and joins the run.
+      await draft('p2', 'unconfirmed', 's3');
+      final joined = saver.reconcile();
+      online.complete();
+      await Future.wait([running, joined]);
+      expect(drafts.drafts.keys, ['p2']);
+
+      timers.single.fire();
+      await pumpEventQueue();
+      expect(drafts.drafts, isEmpty);
+      final copies = await pagesTitled(db, 'Next (conflicted copy)');
+      expect(copies.single['body'], 'unconfirmed');
     });
 
     test('a refused copy keeps the draft for the next reconcile; a confirmed '
@@ -495,7 +553,7 @@ void main() {
 
     test('offline at the fetch, then online: the draft settles on a retry, '
         'which waits 5 s, doubling up to 5 minutes', () async {
-      final timers = <_FakeTimer>[];
+      final timers = <FakeTimer>[];
       var online = false;
       saver = NoteSaver(
         pages,
@@ -506,7 +564,7 @@ void main() {
             ? pages.fetchFromServer(id)
             : throw firebaseError('unavailable'),
         startTimer: (delay, callback) {
-          final t = _FakeTimer(delay, callback);
+          final t = FakeTimer(delay, callback);
           timers.add(t);
           return t;
         },
@@ -533,7 +591,7 @@ void main() {
     });
 
     test('disposing the saver cancels the retry', () async {
-      final timers = <_FakeTimer>[];
+      final timers = <FakeTimer>[];
       saver = NoteSaver(
         pages,
         drafts,
@@ -541,7 +599,7 @@ void main() {
         waitForPendingWrites: () async {},
         fetchFromServer: (_) async => throw firebaseError('unavailable'),
         startTimer: (delay, callback) {
-          final t = _FakeTimer(delay, callback);
+          final t = FakeTimer(delay, callback);
           timers.add(t);
           return t;
         },
@@ -584,28 +642,4 @@ void main() {
     final notes = await pagesTitled(db, 'Untitled (conflicted copy)');
     expect(notes.single['body'], 'rescued');
   });
-}
-
-class _FakeTimer implements Timer {
-  _FakeTimer(this.delay, this._callback);
-
-  final Duration delay;
-  final void Function() _callback;
-  bool _active = true;
-
-  /// Runs the callback now, as if [delay] had passed.
-  void fire() {
-    expect(_active, isTrue);
-    _active = false;
-    _callback();
-  }
-
-  @override
-  void cancel() => _active = false;
-
-  @override
-  bool get isActive => _active;
-
-  @override
-  int get tick => 0;
 }

@@ -13,13 +13,29 @@ import 'draft_store.dart';
 
 /// A refused save whose text was saved as a conflicted copy, named [title].
 class ConflictCopied implements Exception {
-  const ConflictCopied(this.copyId, this.title);
+  const ConflictCopied(this.pageId, this.copyId, this.title);
+
+  /// The page whose save was refused.
+  final String pageId;
 
   final String copyId;
   final String title;
 
   @override
   String toString() => 'ConflictCopied($title)';
+}
+
+/// A refused save whose copy couldn't be made yet ([cause]: offline, or the
+/// copy was refused). Its text stays on the device; a later retry or
+/// [NoteSaver.reconcile] makes the copy and announces it on
+/// [NoteSaver.copies].
+class CopyNotMade implements Exception {
+  const CopyNotMade(this.cause);
+
+  final Object cause;
+
+  @override
+  String toString() => 'CopyNotMade($cause)';
 }
 
 /// A body over [NoteSaver.maxBodyBytes]: not saved.
@@ -82,6 +98,13 @@ class NoteSaver {
   Duration _retryDelay = firstRetryDelay;
   bool _disposed = false;
 
+  final _copies = StreamController<ConflictCopied>.broadcast();
+
+  /// Every conflicted copy this saver makes, whichever path made it (a refused
+  /// save, a retry, or [reconcile]), once the copy is confirmed. A copy made by
+  /// [save] is also thrown from it.
+  Stream<ConflictCopied> get copies => _copies.stream;
+
   /// Saves [body] as save [saveId], edited from save [baseSaveId]. Completes
   /// when the server confirms it (never, while offline). Throws [NoteTooLong]
   /// without saving; [ConflictCopied] when refused and this call made the copy;
@@ -127,7 +150,7 @@ class NoteSaver {
         // The draft is kept. Unless refused outright, the signal likely
         // dropped: settle it with reconcile's retry.
         if (!_isRefusal(e)) _scheduleRetry();
-        rethrow;
+        throw CopyNotMade(e);
       }
       if (copy != null) throw copy;
       return;
@@ -207,7 +230,11 @@ class NoteSaver {
         }
       }
     }
-    if (unreachable) {
+    // Drafts written since the list was taken (a refused save whose copy
+    // failed, while a retry joined this run) aren't settled by it: try again.
+    final known = {for (final d in pending) d.saveId};
+    final newer = (await drafts.all()).any((d) => !known.contains(d.saveId));
+    if (unreachable || newer) {
       _scheduleRetry();
     } else {
       _retryDelay = firstRetryDelay;
@@ -236,6 +263,7 @@ class NoteSaver {
   /// Stops retrying (sign-out, or another account).
   void dispose() {
     _disposed = true;
+    unawaited(_copies.close());
     _retry?.cancel();
     _retry = null;
   }
@@ -281,6 +309,7 @@ class NoteSaver {
         final (made, written) = await write(draft, id);
         result = made;
         await written;
+        if (made is ConflictCopied && !_disposed) _copies.add(made);
       }
       await _serial(() async {
         if ((await drafts.read(pageId))?.saveId == draft.saveId) {
@@ -330,7 +359,7 @@ class NoteSaver {
       title: title,
       body: body,
     );
-    return (ConflictCopied(id, title), written);
+    return (ConflictCopied(original.id, id, title), written);
   }
 
   /// A page's text with nowhere to go back to: a new private note at the end of
