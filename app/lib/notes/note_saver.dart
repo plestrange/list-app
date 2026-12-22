@@ -43,11 +43,16 @@ class CopyNotMade implements Exception {
 
 /// A save not made because the page's draft is from another chain of saves
 /// (its saveId isn't the save's base): writing over it would lose its text.
-/// The editor should switch to [draft]'s text and base.
+/// The save's text is kept as [copy] instead; the editor should switch to
+/// [draft]'s text and base.
 class DraftPending implements Exception {
-  const DraftPending(this.draft);
+  const DraftPending(this.draft, {this.copy});
 
   final NoteDraft draft;
+
+  /// The conflicted copy [NoteSaver.save] made of the text it didn't save;
+  /// null when that text was the draft's.
+  final ConflictCopied? copy;
 
   @override
   String toString() => 'DraftPending(${draft.saveId})';
@@ -114,6 +119,12 @@ class NoteSaver {
   bool _disposed = false;
 
   final _copies = StreamController<ConflictCopied>.broadcast();
+  final _landed =
+      StreamController<({String pageId, String saveId})>.broadcast();
+
+  /// Each draft that [reconcile] found had landed (the server has its save)
+  /// and cleared: an editor based on that save is the server's again.
+  Stream<({String pageId, String saveId})> get landed => _landed.stream;
 
   /// Every conflicted copy this saver makes, whichever path made it (a refused
   /// save, a retry, or [reconcile]), once the copy is confirmed. A copy made by
@@ -125,7 +136,8 @@ class NoteSaver {
   ///
   /// The page's draft is overwritten only by text that grew from it: there
   /// must be no draft, or the draft must be save [baseSaveId]. Otherwise
-  /// throws [DraftPending] and saves nothing.
+  /// throws [DraftPending] and saves nothing, keeping [body] as a conflicted
+  /// copy (unless it is the draft's text).
   ///
   /// Also throws, keeping the draft unless said otherwise:
   /// - [NoteTooLong]: nothing saved;
@@ -156,7 +168,11 @@ class NoteSaver {
       );
       return null;
     });
-    if (pending != null) throw DraftPending(pending);
+    if (pending != null) {
+      // Kept here, not by the editor, which may be closing.
+      final copy = body == pending.body ? null : await copyText(page, body);
+      throw DraftPending(pending, copy: copy);
+    }
     try {
       await pages.saveNoteBody(
         page.id,
@@ -298,6 +314,7 @@ class NoteSaver {
   void dispose() {
     _disposed = true;
     unawaited(_copies.close());
+    unawaited(_landed.close());
     _retry?.cancel();
     _retry = null;
   }
@@ -328,6 +345,7 @@ class NoteSaver {
       }
       if (write == null) {
         await drafts.delete(pageId);
+        if (!_disposed) _landed.add((pageId: pageId, saveId: draft.saveId));
         return null;
       }
       // Marked before the first await, so a refusal arriving meanwhile skips it.
@@ -393,7 +411,8 @@ class NoteSaver {
     final title = _copyTitle(original);
     Placement placement;
     try {
-      placement = await _placementAfter(original);
+      placement = await _placementAfter(original)
+          .timeout(const Duration(seconds: 2));
     } on Object {
       // Its text must still be kept: right after the original, unchecked.
       final at = original.placementFor(uid);

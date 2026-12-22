@@ -98,24 +98,77 @@ void main() {
     expect(copies.single['body'], 'A');
   });
 
-  test('a save not grown from the page\'s draft leaves the draft alone, saves '
-      'nothing and throws DraftPending', () async {
-    const waiting = NoteDraft(
-      pageId: 'p1',
-      body: 'refused, no copy yet',
-      baseSaveId: 's0',
-      saveId: 's1',
+  test(
+    'a save not grown from the page\'s draft leaves the draft alone, saves '
+    'nothing, keeps its own text as a copy and throws DraftPending',
+    () async {
+      const waiting = NoteDraft(
+        pageId: 'p1',
+        body: 'refused, no copy yet',
+        baseSaveId: 's0',
+        saveId: 's1',
+      );
+      await drafts.write(waiting);
+      await expectLater(
+        saver.save(
+          page,
+          'on the server\'s text',
+          baseSaveId: 'r1',
+          saveId: 's2',
+        ),
+        throwsA(
+          isA<DraftPending>()
+              .having((e) => e.draft.saveId, 'draft', 's1')
+              .having((e) => e.copy?.title, 'copy', _copyTitle),
+        ),
+      );
+      expect(drafts.drafts['p1']?.body, 'refused, no copy yet');
+      expect(pages.saves, isEmpty);
+      // The save itself kept its text, right after the original.
+      final copies = await pagesTitled(db, _copyTitle);
+      expect(copies.single['body'], 'on the server\'s text');
+      final placement = (copies.single['folderPos'] as Map)[uid] as Map;
+      expect(placement['folderId'], 'f');
+      expect(placement['position'], allOf(greaterThan(1024), lessThan(2048)));
+      // Grown from it: allowed.
+      await saver.save(
+        page,
+        'refused, and more',
+        baseSaveId: 's1',
+        saveId: 's3',
+      );
+      expect(pages.saves.single.baseSaveId, 's1');
+    },
+  );
+
+  test('a save not grown from the draft but with the draft\'s text makes no '
+      'copy', () async {
+    await drafts.write(
+      const NoteDraft(
+        pageId: 'p1',
+        body: 'same text',
+        baseSaveId: 's0',
+        saveId: 's1',
+      ),
     );
-    await drafts.write(waiting);
     await expectLater(
-      saver.save(page, 'on the server\'s text', baseSaveId: 'r1', saveId: 's2'),
-      throwsA(isA<DraftPending>().having((e) => e.draft.saveId, 'draft', 's1')),
+      saver.save(page, 'same text', baseSaveId: 'r1', saveId: 's2'),
+      throwsA(isA<DraftPending>().having((e) => e.copy, 'copy', isNull)),
     );
-    expect(drafts.drafts['p1']?.body, 'refused, no copy yet');
-    expect(pages.saves, isEmpty);
-    // Grown from it: allowed.
-    await saver.save(page, 'refused, and more', baseSaveId: 's1', saveId: 's3');
-    expect(pages.saves.single.baseSaveId, 's1');
+    expect(await pagesTitled(db, _copyTitle), isEmpty);
+    expect(drafts.drafts['p1']?.saveId, 's1');
+  });
+
+  test('copyText keeps the text even when the folder\'s positions can\'t be '
+      'read', () async {
+    final broken = _NoPositions(db);
+    final copy = await NoteSaver(broken, drafts, uid).copyText(page, 'kept');
+    final made = await db.collection('pages').doc(copy.copyId).get();
+    expect(made['body'], 'kept');
+    expect((made['folderPos'] as Map)[uid], {
+      'folderId': 'f',
+      'position': 2048,
+    });
   });
 
   test('a refused save creates "Shopping ideas (conflicted copy)" with the '
@@ -337,6 +390,14 @@ void main() {
       await saver.reconcile();
       expect(drafts.drafts, isEmpty);
       expect(await pagesTitled(db, _copyTitle), isEmpty);
+    });
+
+    test('a draft found landed is announced on landed', () async {
+      final landed = <({String pageId, String saveId})>[];
+      saver.landed.listen(landed.add);
+      await draft('p1', 'milk', 's9');
+      await saver.reconcile();
+      expect(landed, [(pageId: 'p1', saveId: 's9')]);
     });
 
     test('the bodies match: draft cleared, no copy', () async {
@@ -662,4 +723,13 @@ void main() {
     final notes = await pagesTitled(db, 'Untitled (conflicted copy)');
     expect(notes.single['body'], 'rescued');
   });
+}
+
+/// A repository whose list of pages can't be read.
+class _NoPositions extends PageRepository {
+  _NoPositions(super.db);
+
+  @override
+  Stream<List<Page>> watchMyPages(String uid) =>
+      Stream.error(firebaseError('unavailable'));
 }

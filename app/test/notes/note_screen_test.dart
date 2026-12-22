@@ -64,6 +64,9 @@ class _Refusing {
   final timers = <FakeTimer>[];
   var online = true;
 
+  /// What the saver's wait for queued writes does.
+  Future<void> Function() waitForPendingWrites = () async {};
+
   Future<void> pump(WidgetTester tester) async {
     await seedFolder(db, 'f', 'Ideas', 1024);
     await seedNote(db, 'p1', title: 'Plan', folderId: 'f', body: 'one');
@@ -78,7 +81,7 @@ class _Refusing {
             pages,
             drafts,
             uid,
-            waitForPendingWrites: () async {},
+            waitForPendingWrites: () => waitForPendingWrites(),
             fetchFromServer: (id) async => online
                 ? pages.fetchFromServer(id)
                 : throw firebaseError('unavailable'),
@@ -513,6 +516,73 @@ void main() {
     await tester.enterText(_body, 'waiting text, more');
     await _waitForSave(tester);
     expect(env.pages.saves.single.baseSaveId, 'w1');
+  });
+
+  testWidgets('closing the screen when its last save meets a waiting draft '
+      'keeps the closing text as a copy', (tester) async {
+    final env = _Refusing(await memberDb())..online = false;
+    env.pages.onSave = null;
+    await env.pump(tester);
+    await _open(tester, 'Ideas', 'Plan');
+    await _edit(tester);
+    await env.drafts.write(
+      const NoteDraft(
+        pageId: 'p1',
+        body: 'waiting text',
+        baseSaveId: 's0',
+        saveId: 'w1',
+      ),
+    );
+    // Closed before the pause: the save is made as the screen goes.
+    await tester.enterText(_body, 'closing text');
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(_body, findsNothing);
+
+    expect(env.pages.saves, isEmpty);
+    expect(env.drafts.drafts['p1']?.body, 'waiting text');
+    final copies = await env.copies();
+    expect(copies.single['body'], 'closing text');
+  });
+
+  testWidgets('an editor opened refused from a draft whose save then lands '
+      'takes remote changes again', (tester) async {
+    final env = _Refusing(await memberDb());
+    env.pages.onSave = null;
+    final settled = Completer<void>();
+    env.waitForPendingWrites = () => settled.future;
+    // A save queued in an earlier run, not yet on the server.
+    await env.drafts.write(
+      const NoteDraft(
+        pageId: 'p1',
+        body: 'queued text',
+        baseSaveId: 's0',
+        saveId: 'q1',
+      ),
+    );
+    await env.pump(tester);
+    await _open(tester, 'Ideas', 'Plan');
+    expect(find.text('queued text'), findsOneWidget);
+
+    // It lands; reconcile confirms it and clears the draft.
+    await env.db.collection('pages').doc('p1').update({
+      'body': 'queued text',
+      'saveId': 'q1',
+      'baseSaveId': 's0',
+      'lastSaveBy.$uid': 'q1',
+    });
+    settled.complete();
+    await tester.pumpAndSettle();
+    expect(env.drafts.drafts, isEmpty);
+
+    // Not refused any more: someone else's save shows.
+    await env.db.collection('pages').doc('p1').update({
+      'body': 'theirs, later',
+      'saveId': 'r2',
+      'baseSaveId': 'q1',
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('theirs, later'), findsOneWidget);
   });
 
   testWidgets('a note too long to save says so and keeps the text', (
