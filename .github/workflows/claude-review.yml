@@ -101,8 +101,15 @@ jobs:
             praise. Put each problem as an inline comment on the line it is about, starting
             with "**${{ matrix.name }}:**", saying what goes wrong and when. Then leave one
             short summary comment with `gh pr comment`, headed "### Review by
-            ${{ matrix.name }}": the most serious problems first, or say plainly that you
-            found nothing worth fixing.
+            ${{ matrix.name }}". Its first line after the heading is the verdict, in bold,
+            exactly one of:
+              **Verdict: changes requested** (N issues to fix)
+              **Verdict: clean, ready to merge**
+            "Changes requested" means at least one problem should be fixed before merging;
+            minor points alone don't count, so a review with only minor points is clean and
+            lists them under "Minor". Then the most serious problems first, or say plainly
+            that you found nothing worth fixing. When the PR doesn't change firestore.rules,
+            say "No security-rule changes." rather than "the rules are unchanged".
           claude_args: |
             --model ${{ matrix.model }}
             --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*)"
