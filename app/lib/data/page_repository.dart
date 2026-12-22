@@ -36,16 +36,16 @@ class PageRepository {
   /// keep it on the device before the save is sent.
   String newSaveId() => _pages.doc().id;
 
-  /// My pages, trashed ones included (the app separates Trash on the device).
-  /// Stage 5 merges in a second query, `sharedWith array-contains uid`.
+  /// My pages, trashed ones included (the app separates Trash on the device),
+  /// of the kinds this build supports ([PageKind.isSupported]). Stage 5 merges in a second query, `sharedWith array-contains uid`.
   Stream<List<Page>> watchMyPages(String uid) => _pages
       .where('ownerUid', isEqualTo: uid)
       .snapshots()
       .map(
         (snap) => [
           for (final d in snap.docs)
-            if (Page.fromSnapshot(d).kind != PageKind.unknown)
-              Page.fromSnapshot(d),
+            if (Page.fromSnapshot(d) case final page when page.kind.isSupported)
+              page,
         ],
       );
 
@@ -161,6 +161,8 @@ class PageRepository {
   /// Permanently deletes [uid]'s own pages that have been in Trash 30 days or
   /// more before [now], and returns how many. A pending (null) `deletedAt` is
   /// never purged. If the app stops partway, the next start finishes the job.
+  /// Pages of a kind this build doesn't support are left for a build that
+  /// knows their subcollections.
   ///
   /// Stage 4 (pages with subcollections) must delete each page's subcollections
   /// first, in batches of 500, check again that none are left, and delete the
@@ -172,7 +174,12 @@ class PageRepository {
     for (final d in snap.docs) {
       final page = Page.fromSnapshot(d);
       final at = page.deletedAt;
-      if (page.ownerUid != uid || at == null || at.isAfter(cutoff)) continue;
+      if (!page.kind.isSupported ||
+          page.ownerUid != uid ||
+          at == null ||
+          at.isAfter(cutoff)) {
+        continue;
+      }
       deletes.track(d.reference.delete());
       count++;
     }

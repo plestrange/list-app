@@ -63,6 +63,33 @@ void main() {
     expect(find.text('Gone'), findsNothing);
   });
 
+  testWidgets('shopping and recipe pages are not listed, counted or found '
+      'by search', (tester) async {
+    final db = await memberDb();
+    await seedFolder(db, 'a', 'Recipes', 1024);
+    await seedPage(db, 'p1', 'Live soup', folderId: 'a', position: 1024);
+    await seedPage(db, 'p2', 'Groceries soup', folderId: 'a', position: 2048);
+    await seedPage(db, 'p3', 'Stew soup', folderId: null, position: 1024);
+    await db.collection('pages').doc('p2').update({'kind': 'shopping'});
+    await db.collection('pages').doc('p3').update({'kind': 'recipe'});
+    await pumpHome(tester, db);
+    expect(find.text('1 page'), findsOneWidget); // Recipes
+    expect(find.text('0 pages'), findsOneWidget); // Unfiled
+    await tester.tap(find.text('Recipes'));
+    await tester.pumpAndSettle();
+    expect(find.text('Live soup'), findsOneWidget);
+    expect(find.text('Groceries soup'), findsNothing);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Search'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'soup');
+    await tester.pumpAndSettle();
+    expect(find.text('Live soup'), findsOneWidget);
+    expect(find.text('Groceries soup'), findsNothing);
+    expect(find.text('Stew soup'), findsNothing);
+  });
+
   testWidgets('New folder adds it at the end', (tester) async {
     final db = await memberDb();
     await seedFolder(db, 'a', 'Recipes', 1024);

@@ -197,6 +197,31 @@ void main() {
     expect(list.map((p) => p.id).toSet(), {'a', 'b'});
   });
 
+  test('watchMyPages leaves out kinds this build has no screen for '
+      '(shopping, recipe)', () async {
+    for (final (id, kind) in [
+      ('n', 'note'),
+      ('s', 'shopping'),
+      ('r', 'recipe'),
+      ('x', 'later'),
+    ]) {
+      await db.collection('pages').doc(id).set({
+        'kind': kind,
+        'title': id,
+        'ownerUid': uid,
+        'sharedWith': <String>[],
+        'newFor': <String>[],
+        'folderPos': <String, Object?>{},
+      });
+    }
+    final list = await pages.watchMyPages(uid).first;
+    expect(list.map((p) => p.id), ['n']);
+    expect(PageKind.note.isSupported, isTrue);
+    expect(PageKind.shopping.isSupported, isFalse);
+    expect(PageKind.recipe.isSupported, isFalse);
+    expect(PageKind.unknown.isSupported, isFalse);
+  });
+
   test('deleteFolder moves its pages to Unfiled keeping their positions; '
       'restoreFolder undoes both', () async {
     final fid = await folders.createFolder(uid, 'Wood', position: 1024);

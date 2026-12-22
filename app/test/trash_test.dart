@@ -116,6 +116,20 @@ void main() {
     expect(left.toSet(), {'new', 'live', 'pending', 'theirs'});
   });
 
+  test('purgeExpired leaves a page of a kind this build has no screen for '
+      '(shopping, trashed 45 days ago) alone', () async {
+    final db = FakeFirebaseFirestore();
+    final now = DateTime(2026, 6, 1);
+    await seedNote(db, 'list');
+    await db.collection('pages').doc('list').update({'kind': 'shopping'});
+    await _trashedAt(db, 'list', now.subtract(const Duration(days: 45)));
+
+    final n = await PageRepository(db).purgeExpired(uid, now: now);
+
+    expect(n, 0);
+    expect((await db.collection('pages').doc('list').get()).exists, isTrue);
+  });
+
   testWidgets('Trash lists trashed pages newest first, says "Pages in Trash '
       'are deleted after 30 days", and Restore puts one back in its folder', (
     tester,
