@@ -34,7 +34,7 @@ So the owner can retire Google Keep: their active Keep notes move into the app o
 
 **PR 9a, line breaks:** `MarkdownBody(softLineBreak: true, …)` in the note's formatted view (`app/lib/notes/note_screen.dart`), with a widget test that two lines separated by one line break render as two lines. Ticking checkboxes is unaffected.
 
-**Where (PR 9):** `importer/` at the repo root: a Python 3.12 package run with `uv`, plus its own CI workflow (ruff, mypy, pytest, and the emulator tests below), triggered only by changes under `importer/`.
+**Where (PR 9):** `importer/` at the repo root: a Python 3.12 package run with `uv`, plus its own CI workflow (ruff, mypy, pytest, and the emulator tests below), triggered by changes under `importer/` and by changes to `firestore.rules` or `firebase.json`, since the shape tests check the importer's documents against the rules.
 
 **Running it:** `uv run keep-import --project <id> --email <owner's Google email> <path to the Keep folder of the Takeout>`. It looks up the account's uid through Admin Auth and refuses to go on unless `members/{uid}` exists. Without `--write` it only prints the report (a dry run). *Builder's calls: the dry-run default, and naming the project and account explicitly, guard against writing to the wrong place.*
 
@@ -57,7 +57,7 @@ So the owner can retire Google Keep: their active Keep notes move into the app o
 
 No provenance field such as `keepId`: the rules allow only their own keys, so it would make every later save of the note fail. Provenance lives in the doc ID.
 
-**The Imported folder:** doc ID `imported-<uid>`, with exactly the folder fields (`ownerUid`, `name: "Imported"`, `position` after the owner's last folder, `sortMode: "manual"`, `createdAt`, `updatedAt`). A re-run reuses it, even if the owner renamed it; if they deleted it, a re-run makes it again.
+**The Imported folder:** doc ID `imported-<uid>`, with exactly the folder fields (`ownerUid`, `name: "Imported"`, `position` after the owner's last folder, `sortMode: "manual"`, `createdAt`, `updatedAt`). A re-run reuses it, even if the owner renamed it. The folder is created only when at least one note is about to be created: deleting a folder in the app moves its notes to Unfiled, and those notes count as already imported, so a re-run after deleting Imported makes no empty folder (only notes new to the app, such as ones emptied from Trash, bring it back).
 
 **Order in the folder** *(builder's call)*: as Keep shows them, pinned first, then most recently edited first, at positions 1024, 2048, … (the app's gap). A re-run places newly imported notes after the folder's current last position.
 
