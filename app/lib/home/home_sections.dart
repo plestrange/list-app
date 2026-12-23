@@ -1,6 +1,8 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart' show HitTestResult;
 import 'package:flutter/material.dart' hide Page;
+import 'package:flutter/rendering.dart' show RenderMetaData;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -119,17 +121,17 @@ class HomeSections extends ConsumerWidget {
               return _DraggableCard(
                 key: ValueKey(sorted[i].id),
                 pageId: sorted[i].id,
-                onDropped: (draggedId) {
-                  final from = sorted.indexWhere((p) => p.id == draggedId);
-                  if (from < 0 || from == i) return;
+                onDroppedOn: (targetId) {
+                  final to = sorted.indexWhere((p) => p.id == targetId);
+                  if (to < 0 || to == i) return; // another section, or itself
                   unawaited(
                     reorderPages(
                       ref.read(pageRepositoryProvider),
                       uid,
                       sorted,
-                      from,
-                      // The dragged card takes this card's place.
-                      i > from ? i + 1 : i,
+                      i,
+                      // This card takes the target's place.
+                      to > i ? to + 1 : to,
                     ),
                   );
                 },
@@ -158,12 +160,14 @@ class _DraggableCard extends StatefulWidget {
   const _DraggableCard({
     super.key,
     required this.pageId,
-    required this.onDropped,
+    required this.onDroppedOn,
     required this.child,
   });
 
   final String pageId;
-  final void Function(String draggedId) onDropped;
+
+  /// Called on the dragged card with the ID of the card it was let go over.
+  final void Function(String targetId) onDroppedOn;
   final Widget child;
 
   @override
@@ -215,6 +219,24 @@ class _DraggableCardState extends State<_DraggableCard>
     if (to != position.pixels) position.jumpTo(to);
   }
 
+  /// Finds the card under the finger where it was let go, by hit-testing then
+  /// and there: Flutter only re-checks drop targets when the pointer moves, so
+  /// after the list scrolled under a still finger its target is stale.
+  void _drop() {
+    final at = _pointer;
+    if (at == null || !mounted) return;
+    final result = HitTestResult();
+    WidgetsBinding.instance.hitTestInView(result, at, View.of(context).viewId);
+    for (final entry in result.path) {
+      final target = entry.target;
+      if (target is RenderMetaData) {
+        final id = target.metaData;
+        if (id is String && id != widget.pageId) widget.onDroppedOn(id);
+        return;
+      }
+    }
+  }
+
   void _stop() {
     _timer?.cancel();
     _timer = null;
@@ -234,17 +256,24 @@ class _DraggableCardState extends State<_DraggableCard>
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    final child = widget.child;
+    // Tagged so _drop can tell which card is under the finger.
+    final child = MetaData(
+      metaData: widget.pageId,
+      behavior: HitTestBehavior.translucent,
+      child: widget.child,
+    );
     return LayoutBuilder(
       builder: (context, constraints) => DragTarget<String>(
+        // Only for the highlight; the move itself happens in _drop.
         onWillAcceptWithDetails: (details) => details.data != widget.pageId,
-        onAcceptWithDetails: (details) => widget.onDropped(details.data),
         builder: (context, candidates, _) => LongPressDraggable<String>(
           data: widget.pageId,
           onDragStarted: _start,
           onDragUpdate: (details) => _pointer = details.globalPosition,
-          onDragEnd: (_) => _stop(),
-          onDraggableCanceled: (_, _) => _stop(),
+          onDragEnd: (_) {
+            _drop();
+            _stop();
+          },
           feedback: Material(
             color: Colors.transparent,
             elevation: 6,

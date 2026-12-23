@@ -38,6 +38,25 @@ class _NeverStore implements CollapsedStore {
   Future<void> write(Set<String> ids) async {}
 }
 
+/// A store whose first read waits until [answer] is called.
+class _SlowStore extends MemoryCollapsedStore {
+  _SlowStore(super.initial);
+
+  final _gate = Completer<void>();
+  bool _first = true;
+
+  void answer() => _gate.complete();
+
+  @override
+  Future<Set<String>> read() async {
+    if (_first) {
+      _first = false;
+      await _gate.future;
+    }
+    return super.read();
+  }
+}
+
 Finder _section(String id) => find.byKey(ValueKey('section-$id'));
 
 Finder _menuOf(String id) =>
@@ -479,6 +498,88 @@ void main() {
     await pumpApp(tester, signedIn(), db: db, collapsed: _NeverStore());
     expect(find.text('Recipes'), findsOneWidget);
     expect(find.text('Soup'), findsOneWidget); // expanded until it answers
+  });
+
+  testWidgets('dragging a card onto an earlier card puts it before that card', (
+    tester,
+  ) async {
+    final db = await memberDb();
+    await seedFolder(db, 'f', 'Recipes', 1024);
+    await seedPage(db, 'p1', 'One', folderId: 'f', position: 1024);
+    await seedPage(db, 'p2', 'Two', folderId: 'f', position: 2048);
+    await seedPage(db, 'p3', 'Three', folderId: 'f', position: 3072);
+    await pumpHome(tester, db);
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.text('Three')),
+    );
+    await tester.pump(kLongPressTimeout + const Duration(milliseconds: 100));
+    await gesture.moveTo(tester.getCenter(find.text('One').first));
+    await tester.pump();
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect((await db.doc('pages/p3').get())['folderPos'][uid]['position'], 0);
+  });
+
+  testWidgets('letting go after the list scrolled under a still finger drops '
+      'on the card under it now', (tester) async {
+    final db = await memberDb();
+    await seedFolder(db, 'f', 'Recipes', 1024);
+    for (var i = 0; i < 60; i++) {
+      await seedPage(
+        db,
+        'p$i',
+        'Card $i',
+        folderId: 'f',
+        position: 1024.0 * (i + 1),
+      );
+    }
+    await pumpHome(tester, db);
+    final list = find.byType(Scrollable).first;
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.text('Card 0')),
+    );
+    await tester.pump(kLongPressTimeout + const Duration(milliseconds: 100));
+    final release = Offset(
+      tester.getTopLeft(list).dx + 100,
+      tester.getBottomLeft(list).dy - 40,
+    );
+    await gesture.moveTo(release);
+    for (var i = 0; i < 40; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    // Which card is under the finger now that the list has moved.
+    int? under;
+    for (var i = 1; i < 60; i++) {
+      final card = find.text('Card $i');
+      if (card.evaluate().isEmpty) continue;
+      final rect = tester.getRect(
+        find.ancestor(of: card, matching: find.byType(Card)),
+      );
+      if (rect.contains(release)) under = i;
+    }
+    expect(under, isNotNull);
+    expect(under, greaterThan(4)); // well past where the drag started
+    await gesture.up();
+    await tester.pumpAndSettle();
+    // Card 0 now sits right after that card.
+    expect(
+      (await db.doc('pages/p0').get())['folderPos'][uid]['position'],
+      (1024.0 * (under! + 1) + 1024.0 * (under + 2)) / 2,
+    );
+  });
+
+  testWidgets('a header tapped before the collapsed read answers keeps what '
+      'was stored', (tester) async {
+    final db = await memberDb();
+    await seedFolder(db, 'f', 'Recipes', 1024);
+    final store = _SlowStore({'other'});
+    await pumpApp(tester, signedIn(), db: db, collapsed: store);
+    await tester.tap(find.text('Recipes'));
+    await tester.pump();
+    store.answer();
+    await tester.pumpAndSettle();
+    expect(await store.read(), {'other', 'f'});
+    expect(find.byTooltip('Expand'), findsOneWidget); // Recipes now collapsed
   });
 
   test('reorderPages respaces the group when the gap has run out, keeping '

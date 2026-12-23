@@ -56,7 +56,9 @@ class CollapsedSections extends AsyncNotifier<Set<String>> {
   /// Collapses an expanded section or expands a collapsed one, at once on
   /// screen, then stores it.
   Future<void> toggle(String id) async {
-    final now = {...(state.value ?? const <String>{})};
+    // Tapped before the stored set has loaded: start from it, not from
+    // nothing, or the write would wipe the other collapsed sections.
+    final now = {...(state.isLoading ? await future : state.value ?? {})};
     if (!now.remove(id)) now.add(id);
     state = AsyncData(now);
     await ref.read(collapsedStoreProvider).write(now);
