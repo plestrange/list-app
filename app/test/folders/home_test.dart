@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/gestures.dart';
@@ -26,6 +28,15 @@ Future<void> _dragDown(WidgetTester tester, Finder handle, double dy) async {
 }
 
 double _y(WidgetTester t, String text) => t.getTopLeft(find.text(text)).dy;
+
+/// A store whose read never answers, like a stalled device read.
+class _NeverStore implements CollapsedStore {
+  @override
+  Future<Set<String>> read() => Completer<Set<String>>().future;
+
+  @override
+  Future<void> write(Set<String> ids) async {}
+}
 
 Finder _section(String id) => find.byKey(ValueKey('section-$id'));
 
@@ -422,6 +433,52 @@ void main() {
     await seedPage(db, 'p1', 'One', folderId: 'f', position: 1024);
     await pumpHome(tester, db);
     expect(find.byType(LongPressDraggable<String>), findsNothing);
+  });
+
+  testWidgets('holding a dragged card at the bottom edge scrolls the list', (
+    tester,
+  ) async {
+    final db = await memberDb();
+    await seedFolder(db, 'f', 'Recipes', 1024);
+    for (var i = 0; i < 60; i++) {
+      await seedPage(
+        db,
+        'p$i',
+        'Card $i',
+        folderId: 'f',
+        position: 1024.0 * (i + 1),
+      );
+    }
+    await pumpHome(tester, db);
+    final scroll = tester.state<ScrollableState>(find.byType(Scrollable).first);
+    expect(scroll.position.pixels, 0);
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.text('Card 0')),
+    );
+    await tester.pump(kLongPressTimeout + const Duration(milliseconds: 100));
+    final bottom = tester.getBottomLeft(find.byType(Scrollable).first).dy;
+    await gesture.moveTo(Offset(200, bottom - 4));
+    for (var i = 0; i < 200; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    // Past a whole screen: the dragged card, long scrolled out of view, must
+    // not stop the scrolling.
+    expect(
+      scroll.position.pixels,
+      greaterThan(scroll.position.viewportDimension),
+    );
+    await gesture.up();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('home shows its sections while the collapsed-sections read is '
+      'still waiting', (tester) async {
+    final db = await memberDb();
+    await seedFolder(db, 'f', 'Recipes', 1024);
+    await seedPage(db, 'p1', 'Soup', folderId: 'f', position: 1024);
+    await pumpApp(tester, signedIn(), db: db, collapsed: _NeverStore());
+    expect(find.text('Recipes'), findsOneWidget);
+    expect(find.text('Soup'), findsOneWidget); // expanded until it answers
   });
 
   test('reorderPages respaces the group when the gap has run out, keeping '

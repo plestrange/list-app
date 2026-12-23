@@ -62,7 +62,9 @@ class HomeSections extends ConsumerWidget {
     final folders = ref.watch(foldersProvider);
     final pages = ref.watch(myPagesProvider);
     final collapsed = ref.watch(collapsedSectionsProvider);
-    if (folders.isLoading || pages.isLoading || collapsed.isLoading) {
+    // Not waiting on the collapsed sections: they're a device-only nicety, so
+    // until (or unless) that read answers, every section shows expanded.
+    if (folders.isLoading || pages.isLoading) {
       return const Center(child: CircularProgressIndicator());
     }
     final folderList = folders.value ?? const <Folder>[];
@@ -150,7 +152,9 @@ class HomeSections extends ConsumerWidget {
 }
 
 /// In manual sort: long-press a card and drop it on another to move it there.
-class _DraggableCard extends StatelessWidget {
+/// Holding it near the top or bottom edge scrolls the list, so a card can go
+/// further than one screen.
+class _DraggableCard extends StatefulWidget {
   const _DraggableCard({
     super.key,
     required this.pageId,
@@ -163,13 +167,84 @@ class _DraggableCard extends StatelessWidget {
   final Widget child;
 
   @override
+  State<_DraggableCard> createState() => _DraggableCardState();
+}
+
+class _DraggableCardState extends State<_DraggableCard>
+    with AutomaticKeepAliveClientMixin {
+  static const _edge = 64.0; // how close to the top or bottom starts scrolling
+  static const _step = 12.0; // pixels per frame, about 750 a second
+
+  ScrollableState? _scrollable;
+  Offset? _pointer;
+  Timer? _timer;
+  bool _dragging = false;
+
+  // Kept alive while dragged: the grid would otherwise dispose this card once
+  // it scrolls out of view, ending the drag's scrolling.
+  @override
+  bool get wantKeepAlive => _dragging;
+
+  void _start() {
+    _scrollable = Scrollable.of(context);
+    _dragging = true;
+    updateKeepAlive();
+    // Rechecked every frame, so a finger held still at the edge keeps going.
+    _timer = Timer.periodic(const Duration(milliseconds: 16), (_) => _tick());
+  }
+
+  void _tick() {
+    final scrollable = _scrollable;
+    final at = _pointer;
+    final box = scrollable?.context.findRenderObject();
+    if (scrollable == null || at == null || box is! RenderBox) return;
+    if (!box.hasSize) return;
+    final top = box.localToGlobal(Offset.zero).dy;
+    final bottom = top + box.size.height;
+    final step = at.dy > bottom - _edge
+        ? _step
+        : at.dy < top + _edge
+        ? -_step
+        : 0.0;
+    if (step == 0) return;
+    final position = scrollable.position;
+    final to = (position.pixels + step).clamp(
+      position.minScrollExtent,
+      position.maxScrollExtent,
+    );
+    if (to != position.pixels) position.jumpTo(to);
+  }
+
+  void _stop() {
+    _timer?.cancel();
+    _timer = null;
+    _pointer = null;
+    if (_dragging) {
+      _dragging = false;
+      if (mounted) updateKeepAlive();
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    super.build(context);
+    final child = widget.child;
     return LayoutBuilder(
       builder: (context, constraints) => DragTarget<String>(
-        onWillAcceptWithDetails: (details) => details.data != pageId,
-        onAcceptWithDetails: (details) => onDropped(details.data),
+        onWillAcceptWithDetails: (details) => details.data != widget.pageId,
+        onAcceptWithDetails: (details) => widget.onDropped(details.data),
         builder: (context, candidates, _) => LongPressDraggable<String>(
-          data: pageId,
+          data: widget.pageId,
+          onDragStarted: _start,
+          onDragUpdate: (details) => _pointer = details.globalPosition,
+          onDragEnd: (_) => _stop(),
+          onDraggableCanceled: (_, _) => _stop(),
           feedback: Material(
             color: Colors.transparent,
             elevation: 6,
