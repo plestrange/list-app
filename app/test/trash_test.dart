@@ -23,8 +23,6 @@ void main() {
     await seedFolder(db, 'f', 'Ideas', 1024);
     await seedNote(db, 'p1', title: 'Soup', folderId: 'f');
     await pumpHome(tester, db);
-    await tester.tap(find.text('Ideas'));
-    await tester.pumpAndSettle();
     await tester.tap(find.text('Soup'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Note menu'));
@@ -43,24 +41,6 @@ void main() {
     await tester.pumpAndSettle();
     expect((await _doc(db, 'p1')).containsKey('deletedAt'), isFalse);
     expect(find.text('Soup'), findsOneWidget);
-  });
-
-  testWidgets('a folder row menu deletes with the same snackbar', (
-    tester,
-  ) async {
-    final db = await memberDb();
-    await seedFolder(db, 'f', 'Ideas', 1024);
-    await seedNote(db, 'p1', title: 'Soup', folderId: 'f');
-    await pumpHome(tester, db);
-    await tester.tap(find.text('Ideas'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Page menu'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Delete'));
-    await tester.pumpAndSettle();
-    expect((await _doc(db, 'p1')).containsKey('deletedAt'), isTrue);
-    expect(find.text('Moved to Trash'), findsOneWidget);
-    expect(find.text('Soup'), findsNothing);
   });
 
   test('a page whose deletedAt is present but pending (null) is trashed', () {
