@@ -3,15 +3,31 @@
 final _task = RegExp(r'^(\s*>)*\s*([-*+]|\d+[.)])\s+\[( |x|X)\](?=[ \t])');
 final _fence = RegExp(r'^ {0,3}(`{3,}|~{3,})');
 
-/// [body] with its [index]-th task (counting from 0, in order, skipping fenced
-/// code blocks, counting only the boxes the formatted view draws) checked or
-/// unchecked. `[X]` counts as checked. Returns [body]
-/// unchanged when there is no such task.
-String toggleTask(String body, int index) {
-  if (index < 0) return body;
+/// One task line: its line number in the body, its number among the boxes the
+/// formatted view draws, whether it's ticked or inside a blockquote, and the
+/// text after its box.
+class TaskLine {
+  const TaskLine({
+    required this.line,
+    required this.index,
+    required this.checked,
+    required this.quoted,
+    required this.text,
+  });
+
+  final int line;
+  final int index;
+  final bool checked;
+  final bool quoted;
+  final String text;
+}
+
+/// Every task in [body], in order, skipping fenced code blocks and counting
+/// only the boxes the formatted view draws. `[X]` counts as ticked.
+List<TaskLine> scanTasks(String body) {
   final lines = body.split('\n');
+  final tasks = <TaskLine>[];
   String? fence;
-  var seen = 0;
   for (var i = 0; i < lines.length; i++) {
     final line = lines[i];
     final opening = _fence.firstMatch(line)?.group(1);
@@ -31,12 +47,97 @@ String toggleTask(String body, int index) {
     }
     final match = _task.firstMatch(line);
     if (match == null) continue;
-    if (seen++ != index) continue;
-    // The mark sits just before the closing bracket at the end of the match.
-    final at = match.end - 2;
-    final next = line[at] == ' ' ? 'x' : ' ';
-    lines[i] = line.replaceRange(at, at + 1, next);
-    return lines.join('\n');
+    tasks.add(
+      TaskLine(
+        line: i,
+        index: tasks.length,
+        checked: match.group(3) != ' ',
+        quoted: match.group(1) != null,
+        // The lookahead guarantees one space or tab after the box.
+        text: line.substring(match.end + 1),
+      ),
+    );
   }
-  return body;
+  return tasks;
+}
+
+/// [body] with its [index]-th task (as [scanTasks] numbers them) ticked or
+/// unticked. Returns [body] unchanged when there is no such task.
+String toggleTask(String body, int index) {
+  if (index < 0) return body;
+  final tasks = scanTasks(body);
+  if (index >= tasks.length) return body;
+  final lines = body.split('\n');
+  final line = lines[tasks[index].line];
+  // The mark sits just before the closing bracket at the end of the match.
+  final at = _task.firstMatch(line)!.end - 2;
+  final next = line[at] == ' ' ? 'x' : ' ';
+  lines[tasks[index].line] = line.replaceRange(at, at + 1, next);
+  return lines.join('\n');
+}
+
+/// A piece of a note for the formatted view.
+sealed class ViewSegment {
+  const ViewSegment();
+}
+
+/// Ordinary Markdown, with the indexes of any (quoted) tasks drawn inside it.
+class MarkdownSegment extends ViewSegment {
+  const MarkdownSegment(this.text, this.taskIndexes);
+
+  final String text;
+  final List<int> taskIndexes;
+}
+
+/// A run of consecutive task lines outside blockquotes: shown as a checklist
+/// whose ticked items fold into a group.
+class ChecklistRun extends ViewSegment {
+  const ChecklistRun(this.items, this.lines);
+
+  final List<TaskLine> items;
+
+  /// The run's lines as written.
+  final List<String> lines;
+}
+
+/// Cuts [body] into Markdown segments and checklist runs, in order. Joining
+/// every segment's lines gives back the body.
+List<ViewSegment> splitForView(String body) {
+  final lines = body.split('\n');
+  final byLine = {for (final t in scanTasks(body)) t.line: t};
+  final parts = <ViewSegment>[];
+  var text = <String>[];
+  var indexes = <int>[];
+  var run = <TaskLine>[];
+  var runLines = <String>[];
+
+  void flushText() {
+    if (text.isEmpty) return;
+    parts.add(MarkdownSegment(text.join('\n'), indexes));
+    text = [];
+    indexes = [];
+  }
+
+  void flushRun() {
+    if (run.isEmpty) return;
+    parts.add(ChecklistRun(run, runLines));
+    run = [];
+    runLines = [];
+  }
+
+  for (var i = 0; i < lines.length; i++) {
+    final task = byLine[i];
+    if (task != null && !task.quoted) {
+      flushText();
+      run.add(task);
+      runLines.add(lines[i]);
+    } else {
+      flushRun();
+      text.add(lines[i]);
+      if (task != null) indexes.add(task.index);
+    }
+  }
+  flushText();
+  flushRun();
+  return parts;
 }

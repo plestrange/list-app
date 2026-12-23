@@ -48,4 +48,80 @@ void main() {
     expect(toggleTask('- [ ] a', -1), '- [ ] a');
     expect(toggleTask('no tasks', 0), 'no tasks');
   });
+
+  group('scanTasks', () {
+    const body =
+        '- [ ] eggs\n'
+        '- [X] jam\n'
+        '> - [ ] quoted\n'
+        '```\n- [ ] fake\n```\n'
+        '3. [x] numbered';
+
+    test('finds every task with its line, index and state', () {
+      final tasks = scanTasks(body);
+      expect([for (final t in tasks) t.line], [0, 1, 2, 6]);
+      expect([for (final t in tasks) t.index], [0, 1, 2, 3]);
+      expect([for (final t in tasks) t.checked], [false, true, false, true]);
+      expect([for (final t in tasks) t.quoted], [false, false, true, false]);
+      expect(
+        [for (final t in tasks) t.text],
+        ['eggs', 'jam', 'quoted', 'numbered'],
+      );
+    });
+
+    test('every scanned index toggles that same line', () {
+      final lines = body.split('\n');
+      for (final t in scanTasks(body)) {
+        final after = toggleTask(body, t.index).split('\n');
+        for (var i = 0; i < lines.length; i++) {
+          expect(after[i] == lines[i], i != t.line, reason: 'task ${t.index}');
+        }
+      }
+    });
+  });
+
+  group('splitForView', () {
+    List<String> linesOf(ViewSegment s) => switch (s) {
+      MarkdownSegment(:final text) => text.split('\n'),
+      ChecklistRun(:final lines) => lines,
+    };
+
+    test('text, run, text; the pieces rebuild the body', () {
+      const body = '# Shop\nmilk\n- [ ] eggs\n- [x] jam\n\nAfter';
+      final parts = splitForView(body);
+      expect(parts.length, 3);
+      expect((parts[0] as MarkdownSegment).text, '# Shop\nmilk');
+      final run = parts[1] as ChecklistRun;
+      expect([for (final t in run.items) t.text], ['eggs', 'jam']);
+      expect([for (final t in run.items) t.index], [0, 1]);
+      expect((parts[2] as MarkdownSegment).text, '\nAfter');
+      expect([for (final p in parts) ...linesOf(p)], body.split('\n'));
+    });
+
+    test('a quoted task stays in its Markdown segment with its index', () {
+      final parts = splitForView('- [ ] a\n> - [ ] q\n- [ ] b');
+      expect(parts.length, 3);
+      final quoted = parts[1] as MarkdownSegment;
+      expect(quoted.text, '> - [ ] q');
+      expect(quoted.taskIndexes, [1]);
+      expect((parts[2] as ChecklistRun).items.single.index, 2);
+    });
+
+    test('indented tasks join the run', () {
+      final parts = splitForView('- [ ] a\n  - [x] b\n- [ ] c');
+      expect(parts.length, 1);
+      expect((parts.single as ChecklistRun).items.length, 3);
+    });
+
+    test('a task in fenced code is not a run', () {
+      final parts = splitForView('```\n- [ ] no\n```');
+      expect(parts.single, isA<MarkdownSegment>());
+    });
+
+    test('no tasks gives one Markdown segment equal to the body', () {
+      final parts = splitForView('# Title\n\nJust text');
+      expect((parts.single as MarkdownSegment).text, '# Title\n\nJust text');
+      expect((parts.single as MarkdownSegment).taskIndexes, isEmpty);
+    });
+  });
 }
