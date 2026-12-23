@@ -106,14 +106,34 @@ class HomeSections extends ConsumerWidget {
               mainAxisSpacing: 8,
               crossAxisSpacing: 8,
             ),
-            delegate: SliverChildBuilderDelegate(
-              (context, i) => PageCard(
-                key: ValueKey(sorted[i].id),
+            delegate: SliverChildBuilderDelegate((context, i) {
+              final card = PageCard(
                 page: sorted[i],
                 onTap: () => unawaited(context.push('/note/${sorted[i].id}')),
-              ),
-              childCount: sorted.length,
-            ),
+              );
+              if (mode != SortMode.manual) {
+                return KeyedSubtree(key: ValueKey(sorted[i].id), child: card);
+              }
+              return _DraggableCard(
+                key: ValueKey(sorted[i].id),
+                pageId: sorted[i].id,
+                onDropped: (draggedId) {
+                  final from = sorted.indexWhere((p) => p.id == draggedId);
+                  if (from < 0 || from == i) return;
+                  unawaited(
+                    reorderPages(
+                      ref.read(pageRepositoryProvider),
+                      uid,
+                      sorted,
+                      from,
+                      // The dragged card takes this card's place.
+                      i > from ? i + 1 : i,
+                    ),
+                  );
+                },
+                child: card,
+              );
+            }, childCount: sorted.length),
           ),
         ),
       );
@@ -126,6 +146,52 @@ class HomeSections extends ConsumerWidget {
     // Room under the last section for the New note button.
     slivers.add(const SliverToBoxAdapter(child: SizedBox(height: 88)));
     return CustomScrollView(slivers: slivers);
+  }
+}
+
+/// In manual sort: long-press a card and drop it on another to move it there.
+class _DraggableCard extends StatelessWidget {
+  const _DraggableCard({
+    super.key,
+    required this.pageId,
+    required this.onDropped,
+    required this.child,
+  });
+
+  final String pageId;
+  final void Function(String draggedId) onDropped;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) => DragTarget<String>(
+        onWillAcceptWithDetails: (details) => details.data != pageId,
+        onAcceptWithDetails: (details) => onDropped(details.data),
+        builder: (context, candidates, _) => LongPressDraggable<String>(
+          data: pageId,
+          feedback: Material(
+            color: Colors.transparent,
+            elevation: 6,
+            child: SizedBox(width: constraints.maxWidth, child: child),
+          ),
+          childWhenDragging: Opacity(opacity: 0.3, child: child),
+          child: candidates.isEmpty
+              ? child
+              : DecoratedBox(
+                  position: DecorationPosition.foreground,
+                  decoration: BoxDecoration(
+                    border: Border.all(
+                      color: Theme.of(context).colorScheme.primary,
+                      width: 2,
+                    ),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: child,
+                ),
+        ),
+      ),
+    );
   }
 }
 

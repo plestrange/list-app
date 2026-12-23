@@ -1,4 +1,6 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart' hide Page;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lists/data/folder_repository.dart';
@@ -350,6 +352,76 @@ void main() {
       lessThan(tester.getTopLeft(find.text('Newer')).dx),
     );
     expect(_y(tester, 'Newer'), lessThan(_y(tester, 'Older')));
+  });
+
+  testWidgets('dragging a card onto a later card saves its folderPos between '
+      'that card and the next, leaving updatedAt alone', (tester) async {
+    final db = await memberDb();
+    await seedFolder(db, 'f', 'Recipes', 1024);
+    await seedPage(db, 'p1', 'One', folderId: 'f', position: 1024);
+    await seedPage(db, 'p2', 'Two', folderId: 'f', position: 2048);
+    await seedPage(db, 'p3', 'Three', folderId: 'f', position: 3072);
+    await pumpHome(tester, db);
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.text('One')),
+    );
+    await tester.pump(kLongPressTimeout + const Duration(milliseconds: 100));
+    await gesture.moveTo(tester.getCenter(find.text('Two').first));
+    await tester.pump();
+    await gesture.up();
+    await tester.pumpAndSettle();
+    Future<Map<String, Object?>> place(String id) async =>
+        ((await db.doc('pages/$id').get())['folderPos'] as Map)[uid]
+            as Map<String, Object?>;
+    expect((await place('p1'))['position'], 2560);
+    expect((await place('p1'))['folderId'], 'f');
+    expect((await place('p2'))['position'], 2048);
+    expect((await place('p3'))['position'], 3072);
+    expect(
+      (await db.doc('pages/p1').get())['updatedAt'],
+      Timestamp.fromDate(DateTime(2026, 1, 1)),
+    );
+  });
+
+  testWidgets('dropping a card on itself or outside any card writes nothing', (
+    tester,
+  ) async {
+    final db = await memberDb();
+    await seedFolder(db, 'f', 'Recipes', 1024);
+    await seedPage(db, 'p1', 'One', folderId: 'f', position: 1024);
+    await seedPage(db, 'p2', 'Two', folderId: 'f', position: 2048);
+    await pumpHome(tester, db);
+    Future<void> dragTo(Offset to) async {
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.text('One')),
+      );
+      await tester.pump(kLongPressTimeout + const Duration(milliseconds: 100));
+      await gesture.moveTo(to);
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+    }
+
+    await dragTo(tester.getCenter(find.text('One')) + const Offset(4, 4));
+    await dragTo(tester.getCenter(find.text('Recipes')));
+    expect(
+      (await db.doc('pages/p1').get())['folderPos'][uid]['position'],
+      1024,
+    );
+    expect(
+      (await db.doc('pages/p2').get())['folderPos'][uid]['position'],
+      2048,
+    );
+  });
+
+  testWidgets('cards in a title-sorted section can\'t be dragged', (
+    tester,
+  ) async {
+    final db = await memberDb();
+    await seedFolder(db, 'f', 'Recipes', 1024, sortMode: 'title');
+    await seedPage(db, 'p1', 'One', folderId: 'f', position: 1024);
+    await pumpHome(tester, db);
+    expect(find.byType(LongPressDraggable<String>), findsNothing);
   });
 
   test('reorderPages respaces the group when the gap has run out, keeping '
