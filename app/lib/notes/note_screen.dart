@@ -13,6 +13,7 @@ import '../data/page_repository.dart';
 import '../folders/folder_list.dart' show currentUid, unfiledId;
 import '../folders/trash_undo.dart';
 import 'draft_store.dart';
+import 'checklist_run_view.dart';
 import 'markdown_tasks.dart';
 import 'move_to_folder.dart';
 import 'note_saver.dart';
@@ -551,23 +552,73 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
   );
 
   Widget _formatted(ThemeData theme) {
-    // The markdown widget builds checkboxes in document order, all in one go
-    // each time it parses; number them from 0 within each parse.
-    var next = 0;
-    var parsing = false;
-    Widget checkbox(bool value) {
-      if (!parsing) {
-        parsing = true;
-        next = 0;
-        scheduleMicrotask(() => parsing = false);
+    void onTapLink(String text, String? href, String title) {
+      final uri = href == null ? null : Uri.tryParse(href);
+      if (uri != null) {
+        unawaited(launchUrl(uri, mode: LaunchMode.externalApplication));
       }
-      final index = next++;
-      return Checkbox(
-        value: value,
-        visualDensity: VisualDensity.compact,
-        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        onChanged: (_) => _toggleTask(index),
-      );
+    }
+
+    Widget image(Uri uri, String? title, String? alt) =>
+        uri.scheme == 'https' || uri.scheme == 'http'
+        ? Image.network(
+            uri.toString(),
+            errorBuilder: (context, error, stack) => Text(alt ?? ''),
+          )
+        : Text(alt ?? '');
+
+    // A single line break shows as a new line (owner's choice, 2026-12-22), as
+    // in Keep and chat apps; standard Markdown would join the lines. The
+    // stored text is unchanged.
+    Widget markdown(
+      String data, {
+      Widget Function(bool value)? checkboxBuilder,
+      TextStyle? style,
+    }) => MarkdownBody(
+      data: data,
+      softLineBreak: true,
+      checkboxBuilder: checkboxBuilder,
+      onTapLink: onTapLink,
+      imageBuilder: image,
+      styleSheet: style == null
+          ? null
+          : MarkdownStyleSheet.fromTheme(theme).copyWith(p: style),
+    );
+
+    // Checklists show as runs whose ticked items fold away; everything else
+    // is Markdown. Tasks inside blockquotes stay in the Markdown, where the
+    // widget builds their checkboxes in order, all in one go each parse:
+    // number them from 0 within each parse and map to their task index.
+    Widget segment(ViewSegment part) {
+      switch (part) {
+        case ChecklistRun():
+          return ChecklistRunView(
+            run: part,
+            onToggle: _toggleTask,
+            markdownBuilder: (text, style) => markdown(text, style: style),
+          );
+        case MarkdownSegment(:final text, :final taskIndexes):
+          if (text.trim().isEmpty) return const SizedBox(height: 12);
+          var next = 0;
+          var parsing = false;
+          Widget checkbox(bool value) {
+            if (!parsing) {
+              parsing = true;
+              next = 0;
+              scheduleMicrotask(() => parsing = false);
+            }
+            final k = next++;
+            final index = k < taskIndexes.length ? taskIndexes[k] : -1;
+            return Checkbox(
+              value: value,
+              visualDensity: VisualDensity.compact,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              onChanged: (_) => _toggleTask(index),
+            );
+          }
+
+          return markdown(text, checkboxBuilder: checkbox);
+      }
     }
 
     return GestureDetector(
@@ -582,29 +633,11 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
               )
-            : MarkdownBody(
-                data: _body.text,
-                // A single line break shows as a new line (owner's choice,
-                // 2026-12-22), as in Keep and chat apps; standard Markdown
-                // would join the lines. The stored text is unchanged.
-                softLineBreak: true,
-                checkboxBuilder: checkbox,
-                onTapLink: (text, href, title) {
-                  final uri = href == null ? null : Uri.tryParse(href);
-                  if (uri != null) {
-                    unawaited(
-                      launchUrl(uri, mode: LaunchMode.externalApplication),
-                    );
-                  }
-                },
-                imageBuilder: (uri, title, alt) =>
-                    uri.scheme == 'https' || uri.scheme == 'http'
-                    ? Image.network(
-                        uri.toString(),
-                        errorBuilder: (context, error, stack) =>
-                            Text(alt ?? ''),
-                      )
-                    : Text(alt ?? ''),
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final part in splitForView(_body.text)) segment(part),
+                ],
               ),
       ),
     );

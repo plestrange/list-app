@@ -24,6 +24,8 @@ Future<void> _open(WidgetTester tester, String folder, String title) async {
   await tester.pumpAndSettle();
 }
 
+FakeFirebaseFirestore? _lastDb;
+
 Finder get _body => find.byKey(NoteScreen.bodyFieldKey);
 
 const _copiedMessage =
@@ -311,13 +313,140 @@ void main() {
     expect(saved['body'], '- [ ] milk\n- [x] eggs\n- [ ] bread');
     expect(saved['baseSaveId'], 's0');
     expect(_body, findsNothing);
+    // eggs moved into the checked group, which starts collapsed.
     expect(
       [
         for (final c in tester.widgetList<Checkbox>(find.byType(Checkbox)))
           c.value,
       ],
-      [false, true, false],
+      [false, false],
     );
+    expect(find.text('✓ 1 checked'), findsOneWidget);
+  });
+
+  Future<void> openNote(WidgetTester tester, String body) async {
+    final db = await memberDb();
+    await seedFolder(db, 'f', 'Ideas', 1024);
+    await seedNote(db, 'p1', title: 'Jobs', folderId: 'f', body: body);
+    await pumpHome(tester, db);
+    await _open(tester, 'Ideas', 'Jobs');
+    _lastDb = db;
+  }
+
+  List<bool?> boxes(WidgetTester tester) => [
+    for (final c in tester.widgetList<Checkbox>(find.byType(Checkbox))) c.value,
+  ];
+
+  testWidgets('ticked items sit in a collapsed group below the unticked ones', (
+    tester,
+  ) async {
+    await openNote(tester, '- [x] milk\n- [ ] eggs\n- [ ] bread');
+    expect(boxes(tester), [false, false]);
+    expect(find.text('eggs'), findsOneWidget);
+    expect(find.text('milk'), findsNothing);
+    expect(find.text('✓ 1 checked'), findsOneWidget);
+  });
+
+  testWidgets('opening the group shows ticked items greyed and struck '
+      'through', (tester) async {
+    await openNote(tester, '- [x] milk\n- [ ] eggs');
+    await tester.tap(find.byTooltip('Show checked'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Hide checked'), findsOneWidget);
+    final milk = tester.widget<RichText>(
+      find
+          .descendant(
+            of: find.byKey(const ValueKey('checked-item-0')),
+            matching: find.byType(RichText),
+          )
+          .first,
+    );
+    final theme = Theme.of(tester.element(find.text('eggs')));
+    // The style the word is drawn in: Text.rich puts the item's own span
+    // under a root span carrying the ambient style.
+    TextStyle? drawn;
+    milk.text.visitChildren((span) {
+      if (span is TextSpan && span.text == 'milk') {
+        drawn = span.style;
+        return false;
+      }
+      return true;
+    });
+    expect(drawn?.decoration, TextDecoration.lineThrough);
+    expect(drawn?.color, theme.colorScheme.onSurfaceVariant);
+    expect(boxes(tester), [false, true]);
+  });
+
+  testWidgets('ticking an item saves only that box and moves it into the '
+      'group', (tester) async {
+    await openNote(tester, '- [x] milk\n- [ ] eggs\n- [ ] bread');
+    await tester.tap(find.byType(Checkbox).first);
+    await tester.pumpAndSettle();
+    expect(
+      (await _doc(_lastDb!, 'p1'))['body'],
+      '- [x] milk\n- [x] eggs\n- [ ] bread',
+    );
+    expect(find.text('✓ 2 checked'), findsOneWidget);
+    expect(boxes(tester), [false]);
+  });
+
+  testWidgets('unticking from the group puts it back in its place', (
+    tester,
+  ) async {
+    await openNote(tester, '- [x] milk\n- [ ] eggs\n- [ ] bread');
+    await tester.tap(find.byTooltip('Show checked'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(Checkbox).last);
+    await tester.pumpAndSettle();
+    expect(
+      (await _doc(_lastDb!, 'p1'))['body'],
+      '- [ ] milk\n- [ ] eggs\n- [ ] bread',
+    );
+    expect(
+      tester.getTopLeft(find.text('milk')).dy,
+      lessThan(tester.getTopLeft(find.text('eggs')).dy),
+    );
+    expect(find.textContaining('checked'), findsNothing);
+  });
+
+  testWidgets('a run that is all ticked shows only the group row', (
+    tester,
+  ) async {
+    await openNote(tester, '- [x] milk\n- [x] eggs');
+    expect(find.byType(Checkbox), findsNothing);
+    expect(find.text('✓ 2 checked'), findsOneWidget);
+  });
+
+  testWidgets('headings, text and tables around a checklist still render', (
+    tester,
+  ) async {
+    await openNote(
+      tester,
+      '# Weekend\nBefore\n- [ ] milk\n- [x] eggs\n\n| Shop | Day |\n'
+      '|---|---|\n| Market | Sat |',
+    );
+    expect(find.text('Weekend'), findsOneWidget);
+    expect(find.text('Before'), findsOneWidget);
+    expect(find.text('milk'), findsOneWidget);
+    expect(find.byType(Table), findsOneWidget);
+    expect(find.text('Market'), findsOneWidget);
+  });
+
+  testWidgets('a quoted task still ticks its own line', (tester) async {
+    await openNote(tester, '- [ ] a\n> - [ ] quoted\n- [ ] b');
+    await tester.tap(find.byType(Checkbox).at(1));
+    await tester.pumpAndSettle();
+    expect(
+      (await _doc(_lastDb!, 'p1'))['body'],
+      '- [ ] a\n> - [x] quoted\n- [ ] b',
+    );
+  });
+
+  testWidgets('tapping an item\'s text doesn\'t tick it', (tester) async {
+    await openNote(tester, '- [ ] milk');
+    await tester.tap(find.text('milk'));
+    await tester.pumpAndSettle();
+    expect((await _doc(_lastDb!, 'p1'))['body'], '- [ ] milk');
   });
 
   testWidgets('a remote save arriving during unsaved typing does not change '
