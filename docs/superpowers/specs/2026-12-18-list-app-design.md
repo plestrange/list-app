@@ -110,7 +110,7 @@ pages/{pageId}                   kind: note|shopping|recipe, title, ownerUid, sh
 
 ## Behaviour details (builder's calls, shown to the owner for review)
 
-- **Checked items** in shopping lists drop into a collapsed "Checked (n)" group at the bottom; **Clear checked** deletes them from the list, but they stay in remembered items. A note's checkboxes stay where they are written (Markdown).
+- **Checked items** in shopping lists leave the list at once (changed 2026-12-23, see the [Stage 4 design](2026-12-23-stage-4-shopping-design.md)): no Checked group, no Clear checked; Undo (one at a time, newest first) or a suggestion brings one back, and they stay in remembered items. In a note, ticked lines fold into a collapsed group at the end of their checklist, view only (PR #21).
 - **Adding to a shopping list:** a single input at the top or bottom with suggestions (remembered items, then the catalog). A new item's aisle comes from, in order: (1) this list's remembered item, (2) the **aisle rules** below, (3) **Other**. Once you give an item an aisle, it's remembered from then on.
 
 ### Aisle rules (owner's request)
