@@ -50,3 +50,12 @@ updates:
       infra-security:
         applies-to: security-updates
         patterns: ["*"]
+  - package-ecosystem: uv
+    directory: /importer
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    groups:
+      importer-security:
+        applies-to: security-updates
+        patterns: ["*"]

@@ -41,3 +41,10 @@ ui-debug.log
 
 # Scratch files, e.g. screen renders
 /tmp/
+
+# Python (importer)
+.venv/
+__pycache__/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/

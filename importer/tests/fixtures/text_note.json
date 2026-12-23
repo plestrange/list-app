@@ -1,0 +1,7 @@
+{"color": "YELLOW", "isTrashed": false, "isPinned": true, "isArchived": false,
+ "textContent": "Plane the boards\nGlue up Saturday", "textContentHtml": "<p>Plane the boards</p>",
+ "title": "Workbench", "userEditedTimestampUsec": 1700000500000000, "createdTimestampUsec": 1700000000123456,
+ "attachments": [{"filePath": "a.png", "mimetype": "image/png"}, {"filePath": "b.3gp", "mimetype": "audio/3gp"}],
+ "annotations": [{"description": "", "source": "WEBLINK", "title": "Plans", "url": "https://example.com"}],
+ "sharees": [{"isOwner": true, "type": "WRITER", "email": "someone@example.com"}],
+ "labels": [{"name": "Shop"}, {"name": "Ideas"}]}

@@ -1,0 +1,5 @@
+{"color": "DEFAULT", "isTrashed": false, "isPinned": false, "isArchived": false,
+ "textContent": "stray text",
+ "listContent": [{"textHtml": "<p>milk</p>", "text": "milk", "isChecked": false},
+                 {"textHtml": "<p>eggs</p>", "text": "eggs", "isChecked": true}],
+ "title": "Groceries", "userEditedTimestampUsec": 1700000600000000, "createdTimestampUsec": 1700000100000000}
