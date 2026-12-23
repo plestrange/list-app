@@ -1,0 +1,57 @@
+# Checks the Keep importer (importer/) on every push and pull request that touches it or the
+# rules: lint, types and tests. The importer writes with admin access, which skips the security
+# rules, so its tests write the same documents as the owner through the real firestore.rules in
+# the emulator. That's why a rules-only change runs this too: a rule the importer's documents
+# no longer pass would make every later save of an imported note fail. Nothing here touches a
+# real project.
+name: Importer
+
+on:
+  push:
+    branches: [main]
+    paths: [importer/**, firestore.rules, firebase.json, .github/workflows/importer.yml]
+  pull_request:
+    paths: [importer/**, firestore.rules, firebase.json, .github/workflows/importer.yml]
+  workflow_dispatch:
+
+# A newer push to a pull request cancels its run still going; runs on a branch queue.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('importer-pr-{0}', github.event.pull_request.number) || format('importer-{0}', github.ref) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: importer
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: importer/uv.lock
+      - run: uv sync --locked
+      - run: uv run ruff check
+      - run: uv run ruff format --check
+      - run: uv run mypy
+      # The Firestore emulator comes from the rules tests' firebase-tools.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: rules-tests/package-lock.json
+      # The emulator needs Java 25 or newer (firebase-tools 16); the runner's default is 17.
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 25
+      - working-directory: rules-tests
+        run: npm ci
+      # firebase-tools finds the repo-root firebase.json by walking up, so the emulator loads
+      # the real firestore.rules. Unit and emulator tests run together here.
+      - run: ../rules-tests/node_modules/.bin/firebase emulators:exec --only firestore --project demo-lists "uv run pytest"
