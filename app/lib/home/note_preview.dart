@@ -5,7 +5,9 @@ import '../notes/markdown_tasks.dart';
 /// checked"; other tasks show as ☐/☑ in place. Heading, bullet and quote marks
 /// dropped, numbered lines kept, blank runs collapsed.
 String notePreview(String body) {
-  final task = RegExp(r'^((\d+[.)])\s+)?(?:[-*+]\s+)?\[([ xX])\]\s?(.*)$');
+  // A list item with a box, as the view's task pattern: a marker, then a
+  // space or tab after the box.
+  final task = RegExp(r'^(?:(\d+[.)])|[-*+])\s+\[([ xX])\][ \t](.*)$');
   final mark = RegExp(r'^(#{1,6}|[-*+>])\s+');
   final out = <String>[];
   void add(String text) {
@@ -27,12 +29,10 @@ String notePreview(String body) {
           while (line.startsWith('>')) {
             line = line.substring(1).trimLeft();
           }
-          final t = task.firstMatch(
-            line.replaceFirst(RegExp(r'^[-*+]\s+(?=\[)'), ''),
-          );
+          final t = task.firstMatch(line);
           if (t != null) {
-            final number = t.group(2) == null ? '' : '${t.group(2)} ';
-            add('$number${t.group(3) == ' ' ? '☐' : '☑'} ${t.group(4)}');
+            final number = t.group(1) == null ? '' : '${t.group(1)} ';
+            add('$number${t.group(2) == ' ' ? '☐' : '☑'} ${t.group(3)}');
           } else {
             add(line.replaceFirst(mark, '').trimRight());
           }

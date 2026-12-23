@@ -39,4 +39,9 @@ void main() {
   test('ticked tasks in fenced code are not counted as checked', () {
     expect(notePreview('```\n- [x] code\n```'), '```\n☑ code\n```');
   });
+
+  test('a box with no list marker is plain text, as in the note view', () {
+    expect(notePreview('[ ] maybe'), '[ ] maybe');
+    expect(notePreview('[x](https://example.com)'), '[x](https://example.com)');
+  });
 }
