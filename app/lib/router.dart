@@ -8,7 +8,6 @@ import 'auth/auth_service.dart';
 import 'auth/not_member_screen.dart';
 import 'auth/sign_in_screen.dart';
 import 'data/membership.dart';
-import 'folders/folder_screen.dart';
 import 'home_screen.dart';
 import 'notes/note_screen.dart';
 import 'search/search_screen.dart';
@@ -41,11 +40,6 @@ final routerProvider = Provider<GoRouter>((ref) {
     },
     routes: [
       GoRoute(path: '/', builder: (context, state) => const HomeScreen()),
-      GoRoute(
-        path: '/folder/:folderId',
-        builder: (context, state) =>
-            FolderScreen(folderId: state.pathParameters['folderId']!),
-      ),
       GoRoute(
         path: '/note/:pageId',
         builder: (context, state) => NoteScreen(

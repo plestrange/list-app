@@ -1,4 +1,3 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart' hide Page;
 import 'package:flutter_test/flutter_test.dart';
@@ -6,6 +5,9 @@ import 'package:lists/data/folder_repository.dart';
 import 'package:lists/data/models.dart';
 import 'package:lists/data/page_repository.dart';
 import 'package:lists/folders/folder_list.dart';
+import 'package:lists/home/collapsed_sections.dart';
+
+import '../fake_auth.dart';
 
 import 'helpers.dart';
 
@@ -23,9 +25,28 @@ Future<void> _dragDown(WidgetTester tester, Finder handle, double dy) async {
 
 double _y(WidgetTester t, String text) => t.getTopLeft(find.text(text)).dy;
 
+Finder _section(String id) => find.byKey(ValueKey('section-$id'));
+
+Finder _menuOf(String id) =>
+    find.descendant(of: _section(id), matching: find.byTooltip('Section menu'));
+
+Future<void> _menu(WidgetTester tester, String id, String item) async {
+  await tester.tap(_menuOf(id));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(item).last);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _openReorder(WidgetTester tester) async {
+  await tester.tap(_menuOf('a'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Reorder folders'));
+  await tester.pumpAndSettle();
+}
+
 void main() {
-  testWidgets('home lists folders in position order, then Unfiled with its '
-      'page count', (tester) async {
+  testWidgets('home shows folder sections in position order, then Unfiled, '
+      'each with its count', (tester) async {
     final db = await memberDb();
     await seedFolder(db, 'a', 'Recipes', 2048);
     await seedFolder(db, 'b', 'Work', 1024);
@@ -36,14 +57,28 @@ void main() {
     await pumpHome(tester, db);
 
     expect(_y(tester, 'Work'), lessThan(_y(tester, 'Recipes')));
-    expect(_y(tester, 'Recipes'), lessThan(_y(tester, 'Unfiled')));
+    expect(_y(tester, 'Recipes'), lessThan(_y(tester, 'One')));
+    expect(_y(tester, 'One'), lessThan(_y(tester, 'Unfiled')));
+    expect(_y(tester, 'Unfiled'), lessThan(_y(tester, 'Loose')));
     // Recipes has two; Unfiled has Loose plus Orphan (its folder is gone);
     // Work has none.
     expect(find.text('2 pages'), findsNWidgets(2));
     expect(find.text('0 pages'), findsOneWidget);
+    expect(find.text('Orphan'), findsOneWidget);
   });
 
-  testWidgets('trashed pages are not listed or counted', (tester) async {
+  testWidgets('cards in a section follow its sort mode', (tester) async {
+    final db = await memberDb();
+    await seedFolder(db, 'a', 'Recipes', 1024, sortMode: 'title');
+    await seedPage(db, 'p1', 'Zucchini', folderId: 'a', position: 1024);
+    await seedPage(db, 'p2', 'apple', folderId: 'a', position: 2048);
+    await pumpHome(tester, db);
+    final apple = tester.getTopLeft(find.text('apple'));
+    final zucchini = tester.getTopLeft(find.text('Zucchini'));
+    expect(apple.dx, lessThan(zucchini.dx)); // first column, then second
+  });
+
+  testWidgets('trashed pages are not shown or counted', (tester) async {
     final db = await memberDb();
     await seedFolder(db, 'a', 'Recipes', 1024);
     await seedPage(db, 'p1', 'Live', folderId: 'a', position: 1024);
@@ -57,13 +92,11 @@ void main() {
     );
     await pumpHome(tester, db);
     expect(find.text('1 page'), findsOneWidget);
-    await tester.tap(find.text('Recipes'));
-    await tester.pumpAndSettle();
     expect(find.text('Live'), findsOneWidget);
     expect(find.text('Gone'), findsNothing);
   });
 
-  testWidgets('shopping and recipe pages are not listed, counted or found '
+  testWidgets('shopping and recipe pages are not shown, counted or found '
       'by search', (tester) async {
     final db = await memberDb();
     await seedFolder(db, 'a', 'Recipes', 1024);
@@ -75,12 +108,9 @@ void main() {
     await pumpHome(tester, db);
     expect(find.text('1 page'), findsOneWidget); // Recipes
     expect(find.text('0 pages'), findsOneWidget); // Unfiled
-    await tester.tap(find.text('Recipes'));
-    await tester.pumpAndSettle();
     expect(find.text('Live soup'), findsOneWidget);
     expect(find.text('Groceries soup'), findsNothing);
-    await tester.pageBack();
-    await tester.pumpAndSettle();
+    expect(find.text('Stew soup'), findsNothing);
     await tester.tap(find.byTooltip('Search'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'soup');
@@ -88,6 +118,63 @@ void main() {
     expect(find.text('Live soup'), findsOneWidget);
     expect(find.text('Groceries soup'), findsNothing);
     expect(find.text('Stew soup'), findsNothing);
+  });
+
+  testWidgets('tapping a section header collapses it and remembers; tapping '
+      'again expands', (tester) async {
+    final db = await memberDb();
+    await seedFolder(db, 'f', 'Recipes', 1024);
+    await seedPage(db, 'p1', 'Soup', folderId: 'f', position: 1024);
+    final store = MemoryCollapsedStore();
+    await pumpApp(tester, signedIn(), db: db, collapsed: store);
+    expect(find.text('Soup'), findsOneWidget);
+    expect(find.byTooltip('Collapse'), findsNWidgets(2));
+
+    await tester.tap(find.text('Recipes'));
+    await tester.pumpAndSettle();
+    expect(find.text('Soup'), findsNothing);
+    expect(find.text('1 page'), findsOneWidget); // count still shown
+    expect(await store.read(), {'f'});
+
+    await tester.tap(find.text('Recipes'));
+    await tester.pumpAndSettle();
+    expect(find.text('Soup'), findsOneWidget);
+    expect(await store.read(), <String>{});
+  });
+
+  testWidgets('a section collapsed earlier starts collapsed', (tester) async {
+    final db = await memberDb();
+    await seedFolder(db, 'f', 'Recipes', 1024);
+    await seedPage(db, 'p1', 'Soup', folderId: 'f', position: 1024);
+    await pumpApp(
+      tester,
+      signedIn(),
+      db: db,
+      collapsed: MemoryCollapsedStore({'f'}),
+    );
+    expect(find.text('Soup'), findsNothing);
+    expect(find.byTooltip('Expand'), findsOneWidget);
+  });
+
+  testWidgets('a stale collapsed ID is ignored and a missing folder\'s pages '
+      'show in Unfiled', (tester) async {
+    final db = await memberDb();
+    await seedPage(db, 'p1', 'Orphan', folderId: 'gone', position: 1024);
+    await pumpApp(
+      tester,
+      signedIn(),
+      db: db,
+      collapsed: MemoryCollapsedStore({'gone'}),
+    );
+    expect(find.text('Orphan'), findsOneWidget);
+  });
+
+  testWidgets('an expanded empty folder says Nothing here yet', (tester) async {
+    final db = await memberDb();
+    await seedFolder(db, 'f', 'Recipes', 1024);
+    await seedPage(db, 'p1', 'Loose', folderId: null, position: 1024);
+    await pumpHome(tester, db);
+    expect(find.text('Nothing here yet'), findsOneWidget);
   });
 
   testWidgets('New folder adds it at the end', (tester) async {
@@ -105,98 +192,62 @@ void main() {
     expect(travel['position'], 2048);
   });
 
-  testWidgets('dragging a folder to the top saves one position', (
-    tester,
-  ) async {
+  testWidgets('Reorder folders: dragging a folder to the top saves one '
+      'position', (tester) async {
     final db = await memberDb();
     await seedFolder(db, 'a', 'Alpha', 1024);
     await seedFolder(db, 'b', 'Beta', 2048);
     await seedFolder(db, 'c', 'Gamma', 3072);
     await pumpHome(tester, db);
+    await _openReorder(tester);
     final handle = find.byIcon(Icons.drag_handle).at(2);
     await tester.drag(handle, const Offset(0, -300));
     await tester.pumpAndSettle();
-    expect(_y(tester, 'Gamma'), lessThan(_y(tester, 'Alpha')));
     expect((await db.doc('folders/c').get())['position'], 0);
     expect((await db.doc('folders/a').get())['position'], 1024);
     expect((await db.doc('folders/b').get())['position'], 2048);
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    expect(_y(tester, 'Gamma'), lessThan(_y(tester, 'Alpha')));
   });
 
-  testWidgets('dragging a folder downward saves one position between its '
-      'new neighbours', (tester) async {
+  testWidgets('Reorder folders: dragging a folder downward saves one position '
+      'between its new neighbours', (tester) async {
     final db = await memberDb();
     await seedFolder(db, 'a', 'Alpha', 1024);
     await seedFolder(db, 'b', 'Beta', 2048);
     await seedFolder(db, 'c', 'Gamma', 3072);
     await pumpHome(tester, db);
+    await _openReorder(tester);
     await _dragDown(tester, find.byIcon(Icons.drag_handle).at(0), 80);
     await tester.pumpAndSettle();
-    expect(_y(tester, 'Beta'), lessThan(_y(tester, 'Alpha')));
-    expect(_y(tester, 'Alpha'), lessThan(_y(tester, 'Gamma')));
     expect((await db.doc('folders/a').get())['position'], 2560);
     expect((await db.doc('folders/b').get())['position'], 2048);
     expect((await db.doc('folders/c').get())['position'], 3072);
   });
 
-  testWidgets('dragging a page downward in manual mode saves its folderPos '
-      'between its new neighbours and leaves updatedAt alone', (tester) async {
-    final db = await memberDb();
-    await seedFolder(db, 'f', 'Recipes', 1024);
-    await seedPage(db, 'p1', 'One', folderId: 'f', position: 1024);
-    await seedPage(db, 'p2', 'Two', folderId: 'f', position: 2048);
-    await seedPage(db, 'p3', 'Three', folderId: 'f', position: 3072);
-    await pumpHome(tester, db);
-    await tester.tap(find.text('Recipes'));
-    await tester.pumpAndSettle();
-    await _dragDown(tester, find.byIcon(Icons.drag_handle).at(0), 80);
-    await tester.pumpAndSettle();
-    expect(_y(tester, 'Two'), lessThan(_y(tester, 'One')));
-    expect(_y(tester, 'One'), lessThan(_y(tester, 'Three')));
-    Future<Map<String, Object?>> place(String id) async =>
-        ((await db.doc('pages/$id').get())['folderPos'] as Map)[uid]
-            as Map<String, Object?>;
-    expect((await place('p1'))['position'], 2560);
-    expect((await place('p1'))['folderId'], 'f');
-    expect((await place('p2'))['position'], 2048);
-    expect((await place('p3'))['position'], 3072);
-    expect(
-      (await db.doc('pages/p1').get())['updatedAt'],
-      Timestamp.fromDate(DateTime(2026, 1, 1)),
-    );
-  });
-
-  testWidgets('rename and sort mode are saved; Unfiled\'s sort goes to '
-      'users.views.unfiled.sort', (tester) async {
+  testWidgets('section menu Rename and Sort are saved; Unfiled\'s sort goes '
+      'to users.views.unfiled.sort', (tester) async {
     final db = await memberDb();
     await seedFolder(db, 'a', 'Recipes', 1024);
     await pumpHome(tester, db);
-    await tester.tap(find.text('Recipes'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Folder menu'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Rename'));
-    await tester.pumpAndSettle();
+    await _menu(tester, 'a', 'Rename');
     await tester.enterText(find.byType(TextField), 'Dinners');
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
     expect((await db.doc('folders/a').get())['name'], 'Dinners');
+    expect(find.text('Dinners'), findsOneWidget);
 
-    await tester.tap(find.byTooltip('Folder menu'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Sort'));
-    await tester.pumpAndSettle();
+    await _menu(tester, 'a', 'Sort');
     await tester.tap(find.text('Title'));
     await tester.pumpAndSettle();
     expect((await db.doc('folders/a').get())['sortMode'], 'title');
 
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Unfiled'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Folder menu'));
+    await tester.tap(_menuOf('unfiled'));
     await tester.pumpAndSettle();
     expect(find.text('Rename'), findsNothing);
     expect(find.text('Delete'), findsNothing);
+    expect(find.text('Reorder folders'), findsNothing);
     await tester.tap(find.text('Sort'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Last updated'));
@@ -205,18 +256,13 @@ void main() {
     expect(user['views']['unfiled']['sort'], 'updated');
   });
 
-  testWidgets('delete folder asks first, moves its pages to Unfiled, and Undo '
-      'restores folder and pages', (tester) async {
+  testWidgets('section menu Delete asks first, moves its pages to Unfiled, '
+      'and Undo restores folder and pages', (tester) async {
     final db = await memberDb();
     await seedFolder(db, 'a', 'Recipes', 1024);
     await seedPage(db, 'p1', 'Soup', folderId: 'a', position: 1024);
     await pumpHome(tester, db);
-    await tester.tap(find.text('Recipes'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Folder menu'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Delete'));
-    await tester.pumpAndSettle();
+    await _menu(tester, 'a', 'Delete');
     expect(
       find.text('Delete Recipes? Its pages move to Unfiled.'),
       findsOneWidget,
@@ -225,10 +271,7 @@ void main() {
     await tester.pumpAndSettle();
     expect((await db.doc('folders/a').get()).exists, isTrue);
 
-    await tester.tap(find.byTooltip('Folder menu'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Delete'));
-    await tester.pumpAndSettle();
+    await _menu(tester, 'a', 'Delete');
     await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
     await tester.pumpAndSettle();
     expect((await db.doc('folders/a').get()).exists, isFalse);
@@ -238,12 +281,45 @@ void main() {
     );
     expect(find.text('Folder deleted'), findsOneWidget);
     expect(find.text('1 page'), findsOneWidget); // Unfiled
+    expect(find.text('Soup'), findsOneWidget); // still on home, in Unfiled
 
     await tester.tap(find.text('Undo'));
     await tester.pumpAndSettle();
     expect((await db.doc('folders/a').get())['name'], 'Recipes');
     expect((await db.doc('pages/p1').get())['folderPos'][uid]['folderId'], 'a');
     expect(find.text('Recipes'), findsOneWidget);
+  });
+
+  testWidgets('section menu New note creates it at the end of that folder and '
+      'opens it for editing', (tester) async {
+    final db = await memberDb();
+    await seedFolder(db, 'a', 'Recipes', 1024);
+    await seedPage(db, 'p1', 'Soup', folderId: 'a', position: 1024);
+    await pumpHome(tester, db);
+    await _menu(tester, 'a', 'New note');
+    final created = (await db.collection('pages').get()).docs.singleWhere(
+      (d) => d.id != 'p1',
+    );
+    expect((created['folderPos'] as Map)[uid], {
+      'folderId': 'a',
+      'position': 2048,
+    });
+    expect(find.byTooltip('Done'), findsOneWidget);
+  });
+
+  testWidgets('home New note creates it in Unfiled', (tester) async {
+    final db = await memberDb();
+    await seedPage(db, 'p1', 'Loose', folderId: null, position: 1024);
+    await pumpHome(tester, db);
+    await tester.tap(find.byTooltip('New note').first);
+    await tester.pumpAndSettle();
+    final created = (await db.collection('pages').get()).docs.singleWhere(
+      (d) => d.id != 'p1',
+    );
+    expect((created['folderPos'] as Map)[uid], {
+      'folderId': null,
+      'position': 2048,
+    });
   });
 
   testWidgets('a folder sorted by updated puts a pending page (null '
@@ -268,11 +344,12 @@ void main() {
       pending: true,
     );
     await pumpHome(tester, db);
-    await tester.tap(find.text('Recipes'));
-    await tester.pumpAndSettle();
-    expect(_y(tester, 'Pending'), lessThan(_y(tester, 'Newer')));
+    // Two per row: Pending, Newer on the first row; Older below.
+    expect(
+      tester.getTopLeft(find.text('Pending')).dx,
+      lessThan(tester.getTopLeft(find.text('Newer')).dx),
+    );
     expect(_y(tester, 'Newer'), lessThan(_y(tester, 'Older')));
-    expect(find.byIcon(Icons.drag_handle), findsNothing);
   });
 
   test('reorderPages respaces the group when the gap has run out, keeping '

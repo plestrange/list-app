@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Page;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -9,10 +9,12 @@ import 'data/folder_repository.dart';
 import 'folders/folder_dialogs.dart';
 import 'data/positions.dart';
 import 'folders/folder_list.dart';
+import 'data/models.dart';
+import 'data/page_repository.dart';
+import 'home/home_sections.dart';
 import 'sync_mark.dart';
 
-/// The home screen. Folders and cards arrive in stage 2; for now it shows the
-/// empty state and the account menu.
+/// The home screen: folder sections of preview cards, and the top bar.
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
 
@@ -22,6 +24,19 @@ class HomeScreen extends ConsumerWidget {
         ref.watch(currentUserProvider).value ??
         ref.read(authServiceProvider).current;
     return Scaffold(
+      floatingActionButton: FloatingActionButton(
+        tooltip: 'New note',
+        onPressed: () {
+          final uid = currentUid(ref);
+          final folders = ref.read(foldersProvider).value ?? const <Folder>[];
+          final pages = ref.read(myPagesProvider).value ?? const <Page>[];
+          final ids = {for (final f in folders) f.id};
+          unawaited(
+            newNoteIn(ref, context, null, pagesIn(pages, uid, ids, null)),
+          );
+        },
+        child: const Icon(Icons.add),
+      ),
       appBar: AppBar(
         title: const Text('Lists'),
         actions: [
@@ -74,7 +89,7 @@ class HomeScreen extends ConsumerWidget {
           ),
         ],
       ),
-      body: const FolderList(),
+      body: const HomeSections(),
     );
   }
 }

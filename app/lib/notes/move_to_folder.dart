@@ -3,7 +3,7 @@ import 'package:flutter/material.dart' hide Page;
 import '../data/models.dart';
 import '../data/page_repository.dart';
 import '../data/positions.dart';
-import '../folders/folder_screen.dart' show unfiledId;
+import '../folders/folder_list.dart' show unfiledId;
 
 /// Asks which folder to move a page to, marking [current] (null = Unfiled).
 /// Returns a folder ID, [unfiledId] for Unfiled, or null when cancelled.

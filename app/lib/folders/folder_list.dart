@@ -1,12 +1,20 @@
-import 'package:flutter/material.dart' hide Page;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../auth/auth_service.dart';
 import '../data/folder_repository.dart';
 import '../data/models.dart';
 import '../data/page_repository.dart';
 import '../data/positions.dart';
+import '../data/user_repository.dart';
+
+/// Unfiled's ID in routes, menus and the collapsed-sections store.
+const unfiledId = 'unfiled';
+
+final unfiledSortProvider = StreamProvider<SortMode>((ref) {
+  final uid = ref.watch(currentUserProvider.select((u) => u.value?.uid)) ?? '';
+  if (uid.isEmpty) return Stream.value(SortMode.manual);
+  return ref.watch(userRepositoryProvider).watchUnfiledSort(uid);
+});
 
 /// The signed-in person's uid ("" when signed out).
 String currentUid(WidgetRef ref) =>
@@ -106,68 +114,3 @@ Future<void> reorderFolders(
 }
 
 String pageCount(int n) => n == 1 ? '1 page' : '$n pages';
-
-/// The home body: folders in order (draggable), then Unfiled.
-class FolderList extends ConsumerWidget {
-  const FolderList({super.key});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final uid = currentUid(ref);
-    final folders = ref.watch(foldersProvider);
-    final pages = ref.watch(myPagesProvider);
-    if (folders.isLoading || pages.isLoading) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    final folderList = folders.value ?? const <Folder>[];
-    final ids = {for (final f in folderList) f.id};
-    final live = [
-      for (final p in pages.value ?? const <Page>[])
-        if (!p.inTrash) p,
-    ];
-    final counts = <String?, int>{};
-    for (final p in live) {
-      final id = p.folderIdFor(uid, ids);
-      counts[id] = (counts[id] ?? 0) + 1;
-    }
-    final theme = Theme.of(context);
-    return ReorderableListView.builder(
-      buildDefaultDragHandles: false,
-      itemCount: folderList.length,
-      onReorderItem: (from, to) => reorderFolders(
-        ref.read(folderRepositoryProvider),
-        folderList,
-        from,
-        // onReorderItem already adjusts for the removal; reorderFolders expects
-        // the unadjusted index.
-        to >= from ? to + 1 : to,
-      ),
-      itemBuilder: (context, i) {
-        final folder = folderList[i];
-        return ListTile(
-          key: ValueKey(folder.id),
-          leading: const Icon(Icons.folder_outlined),
-          title: Text(folder.name),
-          subtitle: Text(pageCount(counts[folder.id] ?? 0)),
-          onTap: () => context.push('/folder/${folder.id}'),
-          trailing: ReorderableDragStartListener(
-            index: i,
-            child: Tooltip(
-              message: 'Reorder',
-              child: Icon(
-                Icons.drag_handle,
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ),
-        );
-      },
-      footer: ListTile(
-        leading: const Icon(Icons.inbox_outlined),
-        title: const Text('Unfiled'),
-        subtitle: Text(pageCount(counts[null] ?? 0)),
-        onTap: () => context.push('/folder/unfiled'),
-      ),
-    );
-  }
-}

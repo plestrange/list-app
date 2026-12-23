@@ -31,9 +31,13 @@ Plan: [2026-12-22-stage-3-keep-import.md](2026-12-22-stage-3-keep-import.md) · 
 9. **Keep importer:** Python script reading the Takeout export (active notes only) into the Imported folder, safe to re-run, prints what it dropped; ruff, mypy, pytest in CI.
 **Milestone: Keep can be retired for you.**
 
+9b. **Home cards** (added 2026-12-23, after the import; design: [2026-12-23-home-cards-design.md](../specs/2026-12-23-home-cards-design.md), plan: [2026-12-23-home-cards.md](2026-12-23-home-cards.md)): home shows each folder as a collapsible section of two-column preview cards, replacing the separate folder screen. Display only.
+9c. **Checked items in notes** (added 2026-12-23): in a note's formatted view, ticked lines grey out and move into a collapsed "N checked" section at the end of their checklist; the stored text keeps its order. Cards preview unticked items plus "+ N checked".
+
 ## Stage 4: Shopping lists
 10. **Aisle rules engine:** `aisle_rules.json` starter set and the matcher (case, plurals, word matching, longest match wins), pure Dart with unit tests. No UI.
 11. **Shopping list basics:** the list's own aisles (grocery starter set or none), items grouped by aisle, add box with suggestions (the list's remembered items, then the catalog; aisle from remembered → rule → Other), the remembered-item key, item notes, `addedBy`/`checkedBy`, "Checked (n)" group, Clear checked, default aisle order; rules tests for two phones writing the same new remembered item in either order, and for batches at real size (a new list with its starter aisles, clearing 50 checked items, a purge batch), with the app's batch size set to what passes.
+11b. **Tabs and converting** (added 2026-12-23): bottom tabs like Dead Bug's (Everything, Notes, Lists; Lists shows shopping lists only), each with collapsible folder sections; shopping-list cards preview items still to buy; **Convert to shopping list** turns a note's `- [ ]` lines into items (aisles from the rules). Round 2 adds the Recipes tab (no folders, tag filter).
 12. **Stores:** the household (created on sign-in from your `members` document's `householdId`; add that field first), household stores, store tags on items (remembered too), store filter (tagged + untagged, deleted stores ignored), per-store aisle order on the list (copied from default), aisle and store management, "items in Other" view.
 **Milestone: your grocery and hardware lists live here.**
 

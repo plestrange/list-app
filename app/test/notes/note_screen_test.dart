@@ -17,10 +17,9 @@ const _pause = Duration(milliseconds: 800);
 Future<Map<String, Object?>> _doc(FakeFirebaseFirestore db, String id) async =>
     (await db.collection('pages').doc(id).get()).data()!;
 
-/// Opens home, then the folder [folder], then the page [title].
+/// Opens the page [title] from its card in the (expanded) section [folder].
 Future<void> _open(WidgetTester tester, String folder, String title) async {
-  await tester.tap(find.text(folder));
-  await tester.pumpAndSettle();
+  expect(find.text(folder), findsOneWidget);
   await tester.tap(find.text(title));
   await tester.pumpAndSettle();
 }
@@ -118,9 +117,14 @@ void main() {
     await seedFolder(db, 'f', 'Ideas', 1024);
     await seedNote(db, 'p1', title: 'Old', folderId: 'f', position: 1024);
     await pumpHome(tester, db);
-    await tester.tap(find.text('Ideas'));
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('section-f')),
+        matching: find.byTooltip('Section menu'),
+      ),
+    );
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('New note'));
+    await tester.tap(find.text('New note').last);
     await tester.pumpAndSettle();
 
     final created = (await db.collection('pages').get()).docs.singleWhere(
