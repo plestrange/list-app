@@ -27,8 +27,8 @@ So the owner can retire Google Keep: their active Keep notes move into the app o
 
 ## Found while looking
 
-- **Takeout's Keep JSON carries no note ID**, so the spec's "keyed by Keep's note ID" can't be done as written. A note is keyed by its creation time instead (below). To confirm against the owner's real export.
-- No Takeout export is on the laptop yet; the owner downloads one (Keep only, from takeout.google.com) before the real run.
+- **Takeout's Keep JSON carries no note ID**, so the spec's "keyed by Keep's note ID" can't be done as written. A note is keyed by its creation time instead (below).
+- **Confirmed against the owner's export (2026-12-22):** 256 notes, no ID field, the field names and types as below. 28 are active (14 checklists, 4 untitled, 4 with link previews, none pinned or coloured); 228 are archived and stay out (the owner confirmed, having seen the numbers). Two pairs of archived notes share a creation time to the microsecond, so creation time alone wouldn't be unique if archived notes were ever imported; no active notes share one. 32 notes rely on single line breaks.
 
 ## The design
 
