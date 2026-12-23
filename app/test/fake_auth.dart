@@ -4,6 +4,7 @@ import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lists/home/collapsed_sections.dart';
 import 'package:lists/auth/auth_service.dart';
 import 'package:lists/data/firestore.dart';
 import 'package:lists/data/pending_deletes.dart';
@@ -60,6 +61,7 @@ Future<void> pumpApp(
   FakeFirebaseFirestore? db,
   List<Override> overrides = const [],
   DraftStore? drafts,
+  CollapsedStore? collapsed,
   bool settle = true,
 }) async {
   if (db == null) {
@@ -77,6 +79,9 @@ Future<void> pumpApp(
         // The fake database has no waitForPendingWrites for the startup sync.
         pendingDeletesProvider.overrideWithValue(PendingDeletes()),
         draftStoreProvider.overrideWithValue(drafts ?? MemoryDraftStore()),
+        collapsedStoreProvider.overrideWithValue(
+          collapsed ?? MemoryCollapsedStore(),
+        ),
         ...overrides,
       ],
       child: const ListsApp(),
