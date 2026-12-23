@@ -107,10 +107,47 @@ void main() {
       expect((parts[2] as ChecklistRun).items.single.index, 2);
     });
 
-    test('indented tasks join the run', () {
-      final parts = splitForView('- [ ] a\n  - [x] b\n- [ ] c');
-      expect(parts.length, 1);
-      expect((parts.single as ChecklistRun).items.length, 3);
+    // A checklist folds only when folding can't change its shape; any other
+    // task block stays Markdown, its boxes drawn in place.
+    void staysMarkdown(String body, List<int> indexes) {
+      final parts = splitForView(body);
+      expect(parts.single, isA<MarkdownSegment>(), reason: body);
+      expect((parts.single as MarkdownSegment).text, body);
+      expect((parts.single as MarkdownSegment).taskIndexes, indexes);
+    }
+
+    test('a checklist with a sub-task stays Markdown', () {
+      staysMarkdown('- [ ] a\n  - [x] b\n- [ ] c', [0, 1, 2]);
+    });
+
+    test('a numbered checklist stays Markdown', () {
+      staysMarkdown('1. [ ] boil\n2. [x] drain', [0, 1]);
+    });
+
+    test('tasks inside a longer list stay Markdown', () {
+      staysMarkdown('- apple\n- [ ] pear\n- plum', [0]);
+    });
+
+    test('a line continuing a task keeps the checklist Markdown', () {
+      staysMarkdown('- [x] call bob\n  re: invoice', [0]);
+      staysMarkdown('- [x] call bob\nre: invoice', [0]);
+    });
+
+    test('a checklist folds before a blank line, a heading or the end', () {
+      for (final body in [
+        '- [ ] a\n- [x] b',
+        '- [ ] a\n\nmore',
+        '- [ ] a\n## Next',
+        'Shop\n- [ ] a',
+        '- [ ] a\n> quote',
+        '- [ ] a\n```\ncode\n```',
+      ]) {
+        expect(
+          splitForView(body).whereType<ChecklistRun>().length,
+          1,
+          reason: body,
+        );
+      }
     });
 
     test('a task in fenced code is not a run', () {

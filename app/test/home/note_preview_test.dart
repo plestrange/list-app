@@ -30,4 +30,13 @@ void main() {
   test('empty stays empty', () {
     expect(notePreview(''), '');
   });
+
+  test('a checklist that stays Markdown shows its boxes in place', () {
+    expect(notePreview('1. [ ] boil\n2. [x] drain'), '1. ☐ boil\n2. ☑ drain');
+    expect(notePreview('- [ ] Party\n  - [x] cake'), '☐ Party\n☑ cake');
+  });
+
+  test('ticked tasks in fenced code are not counted as checked', () {
+    expect(notePreview('```\n- [x] code\n```'), '```\n☑ code\n```');
+  });
 }

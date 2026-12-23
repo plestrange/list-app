@@ -449,6 +449,37 @@ void main() {
     expect((await _doc(_lastDb!, 'p1'))['body'], '- [ ] milk');
   });
 
+  testWidgets('after a remote edit adds a task above it, a quoted box still '
+      'ticks its own line', (tester) async {
+    await openNote(tester, '- [ ] a\n\n> - [ ] q');
+    await _lastDb!.collection('pages').doc('p1').update({
+      'body': '- [ ] a\n- [ ] b\n\n> - [ ] q',
+      'saveId': 'r1',
+      'baseSaveId': 's0',
+    });
+    await tester.pumpAndSettle();
+    expect(boxes(tester), [false, false, false]);
+    await tester.tap(find.byType(Checkbox).at(2));
+    await tester.pumpAndSettle();
+    expect(
+      (await _doc(_lastDb!, 'p1'))['body'],
+      '- [ ] a\n- [ ] b\n\n> - [x] q',
+    );
+  });
+
+  testWidgets('a checklist with a sub-task keeps its shape and ticks its '
+      'lines', (tester) async {
+    await openNote(tester, '- [ ] Party\n  - [x] cake\n- [ ] games');
+    expect(find.textContaining('checked'), findsNothing);
+    expect(boxes(tester), [false, true, false]);
+    await tester.tap(find.byType(Checkbox).at(2));
+    await tester.pumpAndSettle();
+    expect(
+      (await _doc(_lastDb!, 'p1'))['body'],
+      '- [ ] Party\n  - [x] cake\n- [x] games',
+    );
+  });
+
   testWidgets('a remote save arriving during unsaved typing does not change '
       'the next save\'s baseSaveId', (tester) async {
     final db = await memberDb();

@@ -589,7 +589,7 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
     // is Markdown. Tasks inside blockquotes stay in the Markdown, where the
     // widget builds their checkboxes in order, all in one go each parse:
     // number them from 0 within each parse and map to their task index.
-    Widget segment(ViewSegment part) {
+    Widget segment(int position, ViewSegment part) {
       switch (part) {
         case ChecklistRun():
           return ChecklistRunView(
@@ -617,7 +617,13 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
             );
           }
 
-          return markdown(text, checkboxBuilder: checkbox);
+          // The widget re-reads its text only when the text changes, keeping
+          // its old boxes; key it by its task indexes so a remote edit that
+          // renumbers them builds fresh boxes.
+          return KeyedSubtree(
+            key: ValueKey('md-$position-${taskIndexes.join(',')}'),
+            child: markdown(text, checkboxBuilder: checkbox),
+          );
       }
     }
 
@@ -636,7 +642,8 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  for (final part in splitForView(_body.text)) segment(part),
+                  for (final (i, part) in splitForView(_body.text).indexed)
+                    segment(i, part),
                 ],
               ),
       ),

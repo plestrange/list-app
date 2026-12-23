@@ -100,16 +100,29 @@ class ChecklistRun extends ViewSegment {
   final List<String> lines;
 }
 
+// A task that can fold: an unindented bullet, not numbered, not quoted.
+final _plainTask = RegExp(r'^[-*+][ \t]+\[');
+// A line that would carry a list on: indented, or a list item of any kind.
+final _listy = RegExp(r'^(\s+\S|\s*([-*+]|\d+[.)])(\s|$))');
+// Lines that end a list rather than continue it.
+final _ender = RegExp(r'^ {0,3}(#{1,6}(\s|$)|>|`{3,}|~{3,})');
+
 /// Cuts [body] into Markdown segments and checklist runs, in order. Joining
 /// every segment's lines gives back the body.
+///
+/// A block of consecutive task lines becomes a run only when folding can't
+/// change its shape: every line is an unindented bullet task, the line before
+/// doesn't carry a list on into it, and a blank line, the end, a heading, a
+/// quote or a code fence follows. Any other task block (sub-tasks, numbered
+/// tasks, tasks inside a longer list or with continuation lines) stays in the
+/// Markdown with its task indexes, its boxes drawn in place, as quoted tasks
+/// do.
 List<ViewSegment> splitForView(String body) {
   final lines = body.split('\n');
   final byLine = {for (final t in scanTasks(body)) t.line: t};
   final parts = <ViewSegment>[];
   var text = <String>[];
   var indexes = <int>[];
-  var run = <TaskLine>[];
-  var runLines = <String>[];
 
   void flushText() {
     if (text.isEmpty) return;
@@ -118,26 +131,41 @@ List<ViewSegment> splitForView(String body) {
     indexes = [];
   }
 
-  void flushRun() {
-    if (run.isEmpty) return;
-    parts.add(ChecklistRun(run, runLines));
-    run = [];
-    runLines = [];
-  }
-
-  for (var i = 0; i < lines.length; i++) {
-    final task = byLine[i];
-    if (task != null && !task.quoted) {
-      flushText();
-      run.add(task);
-      runLines.add(lines[i]);
-    } else {
-      flushRun();
+  var i = 0;
+  while (i < lines.length) {
+    final first = byLine[i];
+    if (first == null || first.quoted) {
       text.add(lines[i]);
-      if (task != null) indexes.add(task.index);
+      if (first != null) indexes.add(first.index);
+      i++;
+      continue;
     }
+    // The block of unquoted task lines starting here.
+    var end = i;
+    while (end < lines.length && byLine[end] != null && !byLine[end]!.quoted) {
+      end++;
+    }
+    final before = i == 0 ? null : lines[i - 1];
+    final after = end == lines.length ? null : lines[end];
+    final folds =
+        [for (var k = i; k < end; k++) lines[k]].every(_plainTask.hasMatch) &&
+        (before == null || before.trim().isEmpty || !_listy.hasMatch(before)) &&
+        (after == null || after.trim().isEmpty || _ender.hasMatch(after));
+    if (folds) {
+      flushText();
+      parts.add(
+        ChecklistRun([
+          for (var k = i; k < end; k++) byLine[k]!,
+        ], lines.sublist(i, end)),
+      );
+    } else {
+      for (var k = i; k < end; k++) {
+        text.add(lines[k]);
+        indexes.add(byLine[k]!.index);
+      }
+    }
+    i = end;
   }
   flushText();
-  flushRun();
   return parts;
 }
