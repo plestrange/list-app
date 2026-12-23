@@ -63,6 +63,8 @@ void main() {
   test('the longest rule wins', () {
     expect(rules.match('onion powder'), 'pantry');
     expect(rules.match('corned beef'), 'meat-seafood');
+    // A shorter phrase further right still loses to a longer one.
+    expect(rules.match('onion powder cookies'), 'pantry');
   });
 
   test('plural endings', () {
@@ -90,6 +92,7 @@ void main() {
     expect(rules.match('half-and-half'), 'dairy-eggs');
     expect(rules.match('M&Ms'), 'snacks');
     expect(rules.match('m&m'), 'snacks');
+    expect(rules.match('Half & Half'), 'dairy-eggs');
   });
 
   test('between equal-length rules, the rightmost wins', () {

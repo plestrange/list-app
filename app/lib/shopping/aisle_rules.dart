@@ -211,7 +211,8 @@ final _apostrophe = RegExp("['\u2019]");
 final _other = RegExp(r'[^\p{L}\p{Nd}&]+', unicode: true);
 
 /// An item name as matching sees it: lowercase words with accents folded,
-/// apostrophes dropped ("M&M's" → "m&ms") and other punctuation as spaces.
+/// apostrophes dropped ("M&M's" → "m&ms"), a lone "&" read as "and", and
+/// other punctuation as spaces.
 /// For matching and suggestions only, not the remembered-item key.
 List<String> nameWords(String name) {
   final lower = name.toLowerCase().replaceAll(_combining, '');
@@ -226,5 +227,7 @@ List<String> nameWords(String name) {
       .replaceAll(_other, ' ')
       .split(' ')
       .where((w) => w.isNotEmpty)
+      // "Half & Half" reads as "half and half".
+      .map((w) => w == '&' ? 'and' : w)
       .toList();
 }

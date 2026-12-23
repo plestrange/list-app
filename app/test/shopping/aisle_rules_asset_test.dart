@@ -22,18 +22,21 @@ void main() {
   }
 
   test('keys and names are the starter set, in order', () {
-    expect([for (final a in rules.aisles) (a.key, a.name)], [
-      ('produce', 'Produce'),
-      ('meat-seafood', 'Meat & seafood'),
-      ('dairy-eggs', 'Dairy & eggs'),
-      ('bakery', 'Bakery'),
-      ('frozen', 'Frozen'),
-      ('pantry', 'Pantry'),
-      ('snacks', 'Snacks'),
-      ('beverages', 'Beverages'),
-      ('household', 'Household'),
-      ('personal-care', 'Personal care'),
-    ]);
+    expect(
+      [for (final a in rules.aisles) (a.key, a.name)],
+      [
+        ('produce', 'Produce'),
+        ('meat-seafood', 'Meat & seafood'),
+        ('dairy-eggs', 'Dairy & eggs'),
+        ('bakery', 'Bakery'),
+        ('frozen', 'Frozen'),
+        ('pantry', 'Pantry'),
+        ('snacks', 'Snacks'),
+        ('beverages', 'Beverages'),
+        ('household', 'Household'),
+        ('personal-care', 'Personal care'),
+      ],
+    );
   });
 
   test('every aisle has at least 20 phrases', () {
@@ -108,6 +111,10 @@ void main() {
       'jalapeño peppers': 'produce',
       'black pepper': 'pantry',
       'salt and pepper': 'pantry',
+      'Salt & Pepper': 'pantry',
+      'ground pepper': 'pantry',
+      'red pepper flakes': 'pantry',
+      'lemon pepper': 'pantry',
       // Frozen and canned versions of fresh foods (review round 1).
       'frozen broccoli': 'frozen',
       'frozen strawberries': 'frozen',
