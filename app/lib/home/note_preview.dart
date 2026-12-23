@@ -1,20 +1,43 @@
-/// A note's Markdown as plain text for its card: tick boxes as ☐/☑, heading,
-/// bullet and quote marks dropped, numbered lines kept, blank runs collapsed.
+import '../notes/markdown_tasks.dart';
+
+/// A note's Markdown as plain text for its card, matching the note view: each
+/// checklist that folds shows its unticked items as ☐ lines then "+ N
+/// checked"; other tasks show as ☐/☑ in place. Heading, bullet and quote marks
+/// dropped, numbered lines kept, blank runs collapsed.
 String notePreview(String body) {
-  final task = RegExp(r'^[-*+]\s+\[([ xX])\]\s?(.*)$');
+  // A list item with a box, as the view's task pattern: a marker, then a
+  // space or tab after the box.
+  final task = RegExp(r'^(?:(\d+[.)])|[-*+])\s+\[([ xX])\][ \t](.*)$');
   final mark = RegExp(r'^(#{1,6}|[-*+>])\s+');
   final out = <String>[];
-  for (final raw in body.replaceAll('\r\n', '\n').split('\n')) {
-    final line = raw.trimLeft();
-    final t = task.firstMatch(line);
-    final String text;
-    if (t != null) {
-      text = '${t.group(1) == ' ' ? '☐' : '☑'} ${t.group(2)}';
-    } else {
-      text = line.replaceFirst(mark, '').trimRight();
-    }
-    if (text.isEmpty && (out.isEmpty || out.last.isEmpty)) continue;
+  void add(String text) {
+    if (text.isEmpty && (out.isEmpty || out.last.isEmpty)) return;
     out.add(text);
+  }
+
+  for (final part in splitForView(body.replaceAll('\r\n', '\n'))) {
+    switch (part) {
+      case ChecklistRun(:final items):
+        for (final t in items) {
+          if (!t.checked) add('☐ ${t.text}');
+        }
+        final checked = items.where((t) => t.checked).length;
+        if (checked > 0) add('+ $checked checked');
+      case MarkdownSegment(:final text):
+        for (final raw in text.split('\n')) {
+          var line = raw.trimLeft();
+          while (line.startsWith('>')) {
+            line = line.substring(1).trimLeft();
+          }
+          final t = task.firstMatch(line);
+          if (t != null) {
+            final number = t.group(1) == null ? '' : '${t.group(1)} ';
+            add('$number${t.group(2) == ' ' ? '☐' : '☑'} ${t.group(3)}');
+          } else {
+            add(line.replaceFirst(mark, '').trimRight());
+          }
+        }
+    }
   }
   while (out.isNotEmpty && out.last.isEmpty) {
     out.removeLast();
