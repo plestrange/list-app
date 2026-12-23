@@ -269,6 +269,24 @@ void main() {
     expect(find.textContaining('- milk'), findsOneWidget);
   });
 
+  testWidgets('a single line break shows as a new line', (tester) async {
+    final db = await memberDb();
+    await seedFolder(db, 'f', 'Ideas', 1024);
+    await seedNote(
+      db,
+      'p1',
+      title: 'Shed',
+      folderId: 'f',
+      body: 'eggs\nmilk\n\n- [ ] bread\n- [ ] jam',
+    );
+    await pumpHome(tester, db);
+    await _open(tester, 'Ideas', 'Shed');
+
+    expect(find.text('eggs\nmilk'), findsOneWidget);
+    expect(find.text('eggs milk'), findsNothing);
+    expect(find.byType(Checkbox), findsNWidgets(2));
+  });
+
   testWidgets('tapping the second checkbox saves the body with only that line '
       'ticked', (tester) async {
     final db = await memberDb();
