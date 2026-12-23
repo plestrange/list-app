@@ -41,8 +41,8 @@ Success for the stage: a full grocery run in this app (adding during the week, f
 This replaces the main design's collapsed "Checked (n)" group and Clear checked.
 
 - **Checking an item takes it off the list straight away.** Nothing shows checked items.
-- **Two ways back:** a checked item returns only through **Undo** (below), or by adding it again from the suggestions, which restore its aisle and store tags.
-- **How it's stored** (builder's call): checking sets `checked`, `checkedAt` and `checkedBy` as before. The list hides checked entries at once, and the app deletes entries checked more than a day ago when the list opens. Why:
+- **Two ways back:** a checked item returns only through **Undo** (below), or by adding it again from the suggestions, which restore its aisle and store tags. **Re-adding always makes a new entry**; it never unchecks the old one. So the day-old cleanup only ever deletes entries nobody will touch again, and Undo is the only write that sets `checked` back to false.
+- **How it's stored** (builder's call): checking sets `checked`, `checkedAt` (`serverTimestamp()`) and `checkedBy` as before. The list hides checked entries at once. When the list opens, the app deletes entries whose confirmed `checkedAt` is more than a day before the device's clock, never one whose server time is still pending. (A device clock a day or more fast would delete early; accepted.) Why:
   - Undo is a field update, which merges safely while the partner edits the same list.
   - In Stage 5, a partner's offline edit to an item just checked isn't lost.
   - Nothing piles up.
@@ -54,7 +54,7 @@ This replaces the main design's collapsed "Checked (n)" group and Clear checked.
 - **One at a time, newest first:** each Undo puts back the most recent check. The bar then offers the one before ("Checked eggs · Undo"), so repeated taps keep going back.
 - **How far back:** the history holds about the last 10 checks made on this list since it was opened, and lives on the phone only. Nothing new is stored. The bar fades after a few seconds without a tap; the next check brings it back, still reaching the older checks.
 - **Own checks only:** Undo reverses only your own checks, never the partner's (Stage 5).
-- **What Undo writes:** unchecking the entry (`checked` false). If the entry has been deleted meanwhile, or someone else has checked it since, that step is skipped quietly.
+- **What Undo writes:** one `update()` setting `checked` false and clearing `checkedAt` and `checkedBy`. If the entry has been deleted meanwhile, or someone else has checked it since, that step is skipped quietly.
 - **Later slips:** a slip noticed after the undo history is gone is fixed by adding the item again from the suggestions.
 
 Owner's choice over the alternatives offered: an item that stays in place greyed for a few seconds, or both. A single "Undo all" for a burst was also turned down.
@@ -62,6 +62,7 @@ Owner's choice over the alternatives offered: an item that stays in place greyed
 ### Stores and the filter (owner and builder, 2026-12-23)
 
 - **Adding while filtered tags the item** with that store (owner). A suggestion picked while filtered keeps its remembered tags and gains the store. The remembered item learns the tag, as with any tag change.
+- **The chips** show All plus the stores used on this list. A last **+ Store** chip lists the household's other stores; picking one filters to it, so you can start tagging a new store's items by adding while filtered (builder's call, from the PR #22 review).
 - **The filter is remembered on the device, per list** (builder's call), so it's still set when the list is reopened mid-trip. Nothing synced, so `users` doesn't change.
 - **A `members` document without `householdId`** (builder's call): lists work without stores, and store management shows a short "Stores need a household, set up in the Firebase console" note instead of an error.
 
@@ -79,7 +80,11 @@ A page's `kind` never changes, so converting does not change the note. Instead:
 - **Ticked lines** (`- [x] eggs`) become **remembered items only**. They come back as suggestions but aren't on the list (in Keep they were usually already bought).
 - **Headings and plain text** aren't copied. The convert dialog says how many lines stay behind.
 - **Aisles:** the dialog asks for the grocery starter aisles or none, as for a new list.
-- **The note** then goes to Trash, restorable for 30 days.
+- **Duplicates:** lines with the same remembered-item key become one entry. A ticked line whose key matches an unticked line adds nothing.
+- **How it writes:**
+  - The page, its aisles and its entries are created in batches no bigger than the size PR 11a's tests settle on.
+  - Remembered items are separate `set(merge)` writes, as always.
+- **The note** goes to Trash only after the list's batches are queued, so the note is never gone before the list exists. It stays restorable for 30 days.
 
 Alternatives turned down: changing `kind` in place (it needs a rules exception, and a partner's offline save would become a conflicted copy), and leaving the note in place.
 
@@ -119,7 +124,7 @@ Stores come before tabs, so a real store trip works as early as possible. Data a
 - **PR 11a rules tests**, from the main design's Testing section:
   - two phones writing the same new remembered item, in either order, without the second erasing the first's aisle;
   - a list created in one batch with its starter aisles;
-  - batches at real size (a new list with its aisles, deleting 50 day-old checked items, a purge batch), with the app's batch size set to what passes.
+  - batches at real size (a new list with its aisles, deleting 50 day-old checked items, a converted 100-line note's list, a purge batch), with the app's batch size set to what passes.
 - **PR 12a rules tests:** household create, join and repeat join, and that no member can remove the other.
 
 ## Approaches considered (order of work)
