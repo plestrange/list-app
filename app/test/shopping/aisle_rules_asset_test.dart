@@ -103,6 +103,18 @@ void main() {
       'dish soap': 'household',
       'toothpaste': 'personal-care',
       'shampoo': 'personal-care',
+      // Fresh peppers are produce; the spice is pantry (review round 1).
+      'red peppers': 'produce',
+      'jalapeño peppers': 'produce',
+      'black pepper': 'pantry',
+      'salt and pepper': 'pantry',
+      // Frozen and canned versions of fresh foods (review round 1).
+      'frozen broccoli': 'frozen',
+      'frozen strawberries': 'frozen',
+      'frozen chicken nuggets': 'frozen',
+      'cheese pizza': 'frozen',
+      'canned corn': 'pantry',
+      'canned tuna': 'pantry',
     };
     expected.forEach((name, key) {
       expect(rules.match(name), key, reason: name);

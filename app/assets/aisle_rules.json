@@ -29,7 +29,7 @@
         "lettuce",
         "kale",
         "cucumbers",
-        "bell peppers",
+        "peppers",
         "jalapeños",
         "zucchini",
         "mushrooms",
@@ -143,7 +143,7 @@
         "frozen vegetables",
         "frozen fruit",
         "frozen berries",
-        "frozen pizza",
+        "pizza",
         "ice cream",
         "frozen waffles",
         "frozen burritos",
@@ -157,7 +157,10 @@
         "frozen shrimp",
         "sorbet",
         "frozen meals",
-        "pie crust"
+        "pie crust",
+        "frozen broccoli",
+        "frozen strawberries",
+        "chicken nuggets"
       ]
     },
     {
@@ -171,7 +174,9 @@
         "sugar",
         "brown sugar",
         "salt",
-        "pepper",
+        "black pepper",
+        "peppercorns",
+        "salt and pepper",
         "olive oil",
         "vegetable oil",
         "oil",
@@ -204,7 +209,9 @@
         "vanilla",
         "salsa",
         "lentils",
-        "quinoa"
+        "quinoa",
+        "canned corn",
+        "canned tuna"
       ]
     },
     {
