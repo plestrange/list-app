@@ -1,8 +1,8 @@
 rules_version = '2';
 
 // Security rules: the app's only server-side code. Stage 2 opens members, users,
-// folders and notes to their owner; stage 5 opens pages to the people they're shared
-// with. Every change needs tests in rules-tests/.
+// folders and notes to their owner, and stage 4 shopping lists; stage 5 opens pages to
+// the people they're shared with. Every change needs tests in rules-tests/.
 //
 // Signing in is open to any Google account (Firebase can't stop that for Google
 // sign-in without pre-made accounts), and the app's API key is readable from the APK,
@@ -76,39 +76,66 @@ service cloud.firestore {
       allow delete: if isMember() && resource.data.ownerUid == request.auth.uid;
     }
 
-    // Pages. Stage 2: notes, owner only. Stage 5 adds sharing.
+    // Pages: notes and shopping lists, owner only. Stage 5 adds sharing. A kind not
+    // listed in kindShape() can't be created or changed.
     match /pages/{id} {
-      function pageKeys() {
-        return ['kind', 'title', 'ownerUid', 'sharedWith', 'folderPos', 'deletedAt', 'newFor',
-          'body', 'saveId', 'baseSaveId', 'lastSaveBy', 'createdAt', 'updatedAt'];
+      // On every page, besides deletedAt while it is in Trash.
+      function commonKeys() {
+        return ['kind', 'title', 'ownerUid', 'sharedWith', 'folderPos', 'newFor',
+          'createdAt', 'updatedAt'];
+      }
+      function noteKeys() {
+        return ['body', 'saveId', 'baseSaveId', 'lastSaveBy'];
+      }
+      function shoppingKeys() {
+        return ['defaultAisleOrder'];
       }
       function isOwner() {
         return resource.data.ownerUid == request.auth.uid;
       }
-      // The new document's own fields: types and the keys allowed.
+      // The new document has every common field and every one of [kindKeys], no others.
+      function hasKeys(kindKeys) {
+        let keys = request.resource.data.keys();
+        let required = commonKeys().concat(kindKeys);
+        return keys.hasAll(required) && keys.hasOnly(required.concat(['deletedAt']));
+      }
+      function kindShape() {
+        let d = request.resource.data;
+        return (d.kind == 'note'
+            && hasKeys(noteKeys())
+            && d.body is string
+            && d.saveId is string
+            && d.baseSaveId is string
+            && d.lastSaveBy is map)
+          || (d.kind == 'shopping'
+            && hasKeys(shoppingKeys())
+            && d.defaultAisleOrder is list);
+      }
+      // The new document's own fields: the keys allowed for its kind, and types.
       function pageShape() {
         let d = request.resource.data;
-        return d.keys().hasOnly(pageKeys())
+        return kindShape()
           && d.title is string
-          && d.body is string
-          && d.saveId is string
-          && d.baseSaveId is string
-          && d.lastSaveBy is map
           && d.folderPos is map
           && d.newFor is list
           && d.sharedWith is list
           && d.updatedAt is timestamp
           && (!('deletedAt' in d) || d.deletedAt is timestamp);
       }
-      // A change to body, saveId or baseSaveId is a save: from the stored saveId to a
-      // new one, recorded in the saver's lastSaveBy entry and nowhere else.
+      // A note starts from its own saveId, recorded as its creator's latest save.
+      function newNoteSave() {
+        let d = request.resource.data;
+        return d.baseSaveId == d.saveId
+          && d.lastSaveBy == {request.auth.uid: d.saveId};
+      }
+      // Notes only. A change to body, saveId or baseSaveId is a save: from the stored
+      // saveId to a new one, recorded in the saver's lastSaveBy entry and nowhere else.
       function saveRules() {
         let d = request.resource.data;
         let old = resource.data;
         return !request.resource.data.diff(old).affectedKeys().hasAny(['body', 'saveId', 'baseSaveId'])
           ? d.lastSaveBy == old.lastSaveBy
-          : old.kind == 'note'
-            && d.baseSaveId == old.saveId
+          : d.baseSaveId == old.saveId
             && d.saveId != old.saveId
             && d.lastSaveBy[request.auth.uid] == d.saveId
             && d.lastSaveBy.diff(old.lastSaveBy).affectedKeys().hasOnly([request.auth.uid]);
@@ -117,13 +144,9 @@ service cloud.firestore {
       allow get, list: if isMember() && resource.data.ownerUid == request.auth.uid;
       allow create: if isMember()
         && pageShape()
-        && request.resource.data.keys().hasAll(['kind', 'title', 'ownerUid', 'sharedWith', 'folderPos',
-          'newFor', 'body', 'saveId', 'baseSaveId', 'lastSaveBy', 'createdAt', 'updatedAt'])
         && !('deletedAt' in request.resource.data)
-        && request.resource.data.kind == 'note'
         && request.resource.data.ownerUid == request.auth.uid
-        && request.resource.data.baseSaveId == request.resource.data.saveId
-        && request.resource.data.lastSaveBy == {request.auth.uid: request.resource.data.saveId}
+        && (request.resource.data.kind != 'note' || newNoteSave())
         && request.resource.data.newFor == []
         && request.resource.data.sharedWith == []
         && request.resource.data.createdAt is timestamp;
@@ -132,12 +155,10 @@ service cloud.firestore {
       allow update: if isMember()
         && isOwner()
         && pageShape()
-        && request.resource.data.keys().hasAll(['kind', 'title', 'ownerUid', 'sharedWith', 'folderPos',
-          'newFor', 'body', 'saveId', 'baseSaveId', 'lastSaveBy', 'createdAt', 'updatedAt'])
         && request.resource.data.kind == resource.data.kind
         && request.resource.data.ownerUid == resource.data.ownerUid
         && request.resource.data.createdAt == resource.data.createdAt
-        && saveRules();
+        && (resource.data.kind != 'note' || saveRules());
       allow delete: if isMember() && isOwner() && 'deletedAt' in resource.data;
     }
 

@@ -35,6 +35,24 @@ const note = (uid: string, over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
+/** A valid new shopping list, as the app's createList writes its page. */
+const shopping = (uid: string, over: Record<string, unknown> = {}) => ({
+  kind: 'shopping',
+  title: 'Grocery',
+  ownerUid: uid,
+  defaultAisleOrder: [],
+  folderPos: { [uid]: { folderId: null, position: 1024 } },
+  newFor: [],
+  sharedWith: [],
+  createdAt: serverTimestamp(),
+  updatedAt: serverTimestamp(),
+  ...over,
+});
+
+/** The same list as it sits in the database. */
+const storedShopping = (uid: string, over: Record<string, unknown> = {}) =>
+  shopping(uid, { createdAt: new Date(), updatedAt: new Date(), ...over });
+
 /** The same note as it sits in the database, for tests that change it. */
 const stored = (uid: string, over: Record<string, unknown> = {}) =>
   note(uid, { createdAt: new Date(), updatedAt: new Date(), ...over });
@@ -179,7 +197,49 @@ test('only the owner sets or clears deletedAt', async () => {
 });
 
 test('a body is saved only into a note', async () => {
-  await seed(env, 'pages/p1', stored('alice', { kind: 'pantry' }));
+  await seed(env, 'pages/p1', storedShopping('alice'));
   await assertFails(updateDoc(doc(alice(), 'pages/p1'), save('alice', 'x', 's0', 's1')));
-  await assertSucceeds(updateDoc(doc(alice(), 'pages/p1'), { title: 'still editable' }));
+  await assertSucceeds(updateDoc(doc(alice(), 'pages/p1'), { title: 'still editable', updatedAt: serverTimestamp() }));
+});
+
+test('a member can create, title, file, trash and restore a shopping list', async () => {
+  const ref = doc(alice(), 'pages/p1');
+  await assertSucceeds(setDoc(ref, shopping('alice')));
+  await assertSucceeds(getDoc(ref));
+  await assertSucceeds(updateDoc(ref, { title: 'Hardware', updatedAt: serverTimestamp() }));
+  await assertSucceeds(updateDoc(ref, { 'folderPos.alice': { folderId: 'f1', position: 2048 } }));
+  await assertSucceeds(updateDoc(ref, { defaultAisleOrder: ['a1'], updatedAt: serverTimestamp() }));
+  await assertSucceeds(updateDoc(ref, { deletedAt: serverTimestamp() }));
+  await assertSucceeds(updateDoc(ref, { deletedAt: deleteField() }));
+});
+
+test('a shopping list has no note fields, and a note no shopping fields', async () => {
+  const db = alice();
+  await assertFails(setDoc(doc(db, 'pages/a'), shopping('alice', { body: '' })));
+  const noOrder: Record<string, unknown> = shopping('alice');
+  delete noOrder.defaultAisleOrder;
+  await assertFails(setDoc(doc(db, 'pages/b'), noOrder));
+  await assertFails(setDoc(doc(db, 'pages/c'), shopping('alice', { defaultAisleOrder: 'x' })));
+  await assertFails(setDoc(doc(db, 'pages/d'), note('alice', { defaultAisleOrder: [] })));
+});
+
+test('a shopping list starts private and not in Trash', async () => {
+  const db = alice();
+  await assertFails(setDoc(doc(db, 'pages/a'), shopping('alice', { sharedWith: ['bob'] })));
+  await assertFails(setDoc(doc(db, 'pages/b'), shopping('alice', { newFor: ['bob'] })));
+  await assertFails(setDoc(doc(db, 'pages/c'), shopping('bob')));
+  await assertFails(setDoc(doc(db, 'pages/d'), shopping('alice', { deletedAt: serverTimestamp() })));
+});
+
+test('only the owner reads or changes a shopping list', async () => {
+  await seed(env, 'pages/p1', storedShopping('alice'));
+  await assertFails(getDoc(doc(bob(), 'pages/p1')));
+  await assertFails(updateDoc(doc(bob(), 'pages/p1'), { title: 'x', updatedAt: serverTimestamp() }));
+});
+
+test('kinds this version does not know are refused', async () => {
+  for (const kind of ['recipe', 'pantry']) {
+    await assertFails(setDoc(doc(alice(), `pages/n-${kind}`), note('alice', { kind })));
+    await assertFails(setDoc(doc(alice(), `pages/s-${kind}`), shopping('alice', { kind })));
+  }
 });
