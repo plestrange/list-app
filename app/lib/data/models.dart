@@ -55,7 +55,7 @@ class Placement {
 }
 
 // A timestamp is null while a write that sets it is still waiting for the server.
-DateTime? _time(Object? raw) => raw is Timestamp ? raw.toDate() : null;
+DateTime? readTime(Object? raw) => raw is Timestamp ? raw.toDate() : null;
 
 List<String> _strings(Object? raw) => [
   if (raw is List) ...raw.whereType<String>(),
@@ -81,8 +81,8 @@ class Folder {
       name: d['name'] as String? ?? '',
       position: position is num ? position.toDouble() : positionGap,
       sortMode: SortMode.parse(d['sortMode'] as String?),
-      createdAt: _time(d['createdAt']),
-      updatedAt: _time(d['updatedAt']),
+      createdAt: readTime(d['createdAt']),
+      updatedAt: readTime(d['updatedAt']),
     );
   }
 
@@ -111,6 +111,7 @@ class Page {
     required this.updatedAt,
     required this.deletedAt,
     required this.inTrash,
+    this.defaultAisleOrder = const [],
   });
 
   factory Page.fromSnapshot(DocumentSnapshot<Map<String, Object?>> snap) {
@@ -137,10 +138,11 @@ class Page {
             if (e.key is String && e.value is String)
               e.key as String: e.value as String,
       },
-      createdAt: _time(d['createdAt']),
-      updatedAt: _time(d['updatedAt']),
-      deletedAt: _time(d['deletedAt']),
+      createdAt: readTime(d['createdAt']),
+      updatedAt: readTime(d['updatedAt']),
+      deletedAt: readTime(d['deletedAt']),
       inTrash: d.containsKey('deletedAt'),
+      defaultAisleOrder: _strings(d['defaultAisleOrder']),
     );
   }
 
@@ -167,6 +169,10 @@ class Page {
   /// server timestamp is still pending (which reads back as null). The app
   /// separates Trash on the device; no query filters on it.
   final bool inTrash;
+
+  /// A shopping list's aisle IDs in walking order. Aisles missing from it go at
+  /// the end; IDs of deleted aisles are ignored. Empty on other kinds.
+  final List<String> defaultAisleOrder;
 
   /// Where this page sits for [uid], or null (Unfiled, after the positioned pages).
   Placement? placementFor(String uid) => folderPos[uid];

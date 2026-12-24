@@ -1,0 +1,265 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../shopping/aisle_rules.dart';
+import '../shopping/item_key.dart';
+import 'firestore.dart';
+import 'models.dart';
+import 'pending_deletes.dart';
+import 'positions.dart';
+import 'retry_refused.dart';
+import 'shopping_models.dart';
+
+/// The most writes in one batch, and a batch never spans two lists: the rules look
+/// each list's page up, and Firestore limits lookups per batch. Tested at this size
+/// in rules-tests/shopping.test.ts.
+const maxBatchWrites = 200;
+
+/// Shopping lists: a page of kind shopping, with its aisles, remembered items and
+/// entries under it.
+///
+/// Every write is sent at once and never waited for: offline, a write's Future
+/// completes only when the server confirms it. [PendingDeletes.track] follows each,
+/// for the "not synced yet" mark, and logs a refusal (an entry deleted meanwhile,
+/// or already checked by the other person, which the screen then shows).
+class ShoppingRepository {
+  ShoppingRepository(this._db, {PendingDeletes? pending})
+    : _pending = pending ?? PendingDeletes();
+
+  final FirebaseFirestore _db;
+  final PendingDeletes _pending;
+
+  DocumentReference<Map<String, Object?>> _page(String listId) =>
+      _db.collection('pages').doc(listId);
+  CollectionReference<Map<String, Object?>> _aisles(String listId) =>
+      _page(listId).collection('aisles');
+  CollectionReference<Map<String, Object?>> _remembered(String listId) =>
+      _page(listId).collection('rememberedItems');
+  CollectionReference<Map<String, Object?>> _entries(String listId) =>
+      _page(listId).collection('shoppingEntries');
+
+  /// Makes a shopping list with [starterAisles] (or none) and returns its ID.
+  String createList(
+    String uid, {
+    required Placement placement,
+    String title = '',
+    List<RuleAisle> starterAisles = const [],
+  }) {
+    final page = _db.collection('pages').doc();
+    final aisles = [
+      for (final rule in starterAisles) (_aisles(page.id).doc(), rule),
+    ];
+    final batch = _db.batch()
+      ..set(page, {
+        'kind': PageKind.shopping.name,
+        'title': title,
+        'ownerUid': uid,
+        'sharedWith': <String>[],
+        'newFor': <String>[],
+        'folderPos': {uid: placement.toMap()},
+        'defaultAisleOrder': [for (final (ref, _) in aisles) ref.id],
+        'createdAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    for (final (ref, rule) in aisles) {
+      batch.set(ref, {
+        'name': rule.name,
+        'ruleAisle': rule.key,
+        'createdAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    }
+    _pending.track(batch.commit());
+    return page.id;
+  }
+
+  Stream<List<T>> _watch<T>(
+    CollectionReference<Map<String, Object?>> collection,
+    T Function(DocumentSnapshot<Map<String, Object?>>) read, [
+    int Function(T, T)? compare,
+  ]) => retryRefused(
+    () => collection.snapshots().map(
+      (snap) => [for (final d in snap.docs) read(d)]..sort(compare),
+    ),
+    _db.waitForPendingWrites,
+  );
+
+  /// The list's aisles, in no useful order: the page's `defaultAisleOrder` has it.
+  Stream<List<Aisle>> watchAisles(String listId) => _watch(
+    _aisles(listId),
+    Aisle.fromSnapshot,
+    (a, b) => a.id.compareTo(b.id),
+  );
+
+  /// Newest first; one still waiting for its server time counts as just used.
+  Stream<List<RememberedItem>> watchRememberedItems(String listId) =>
+      _watch(_remembered(listId), RememberedItem.fromSnapshot, (a, b) {
+        final (at, bt) = (a.lastUsed, b.lastUsed);
+        final c = at == null || bt == null
+            ? (at == null ? 0 : 1) - (bt == null ? 0 : 1)
+            : bt.compareTo(at);
+        return c != 0 ? c : a.key.compareTo(b.key);
+      });
+
+  /// Every entry by position, checked ones included: the screen hides those.
+  Stream<List<ShoppingEntry>> watchEntries(String listId) => _watch(
+    _entries(listId),
+    ShoppingEntry.fromSnapshot,
+    (a, b) => comparePositioned(a.position, a.id, b.position, b.id),
+  );
+
+  /// Adds something to buy and returns its ID. Always a new entry, even when the
+  /// same thing was just checked off. [aisleId] isn't remembered here, as it may
+  /// come from the aisle rules; [setEntryAisle] is the person's own choice.
+  String addEntry(
+    String listId,
+    String uid, {
+    required String name,
+    required double position,
+    String aisleId = '',
+    String note = '',
+  }) {
+    final clean = _cleanName(name);
+    final ref = _entries(listId).doc();
+    _pending.track(
+      ref.set({
+        'name': clean,
+        'aisleId': aisleId,
+        'note': note,
+        'checked': false,
+        'position': position,
+        'addedBy': uid,
+        'checkedBy': '',
+        'createdAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      }),
+    );
+    _remember(listId, clean);
+    return ref.id;
+  }
+
+  /// Moves [entry] to [position] in the aisle [aisleId] (empty = Other), and
+  /// remembers that aisle for next time.
+  void setEntryAisle(
+    String listId,
+    ShoppingEntry entry,
+    String aisleId, {
+    required double position,
+  }) {
+    _update(listId, entry.id, {'aisleId': aisleId, 'position': position});
+    _remember(listId, entry.name, aisleId: aisleId);
+  }
+
+  void setEntryNote(String listId, String entryId, String note) =>
+      _update(listId, entryId, {'note': note});
+
+  /// Renames the entry and remembers the new name; the old one stays remembered.
+  void renameEntry(String listId, String entryId, String name) {
+    final clean = _cleanName(name);
+    _update(listId, entryId, {'name': clean});
+    _remember(listId, clean);
+  }
+
+  void setEntryPosition(String listId, String entryId, double position) =>
+      _update(listId, entryId, {'position': position});
+
+  /// Checks the entry off for [uid]. Refused when it is already checked.
+  void checkEntry(String listId, String entryId, String uid) =>
+      _update(listId, entryId, {
+        'checked': true,
+        'checkedAt': FieldValue.serverTimestamp(),
+        'checkedBy': uid,
+      });
+
+  /// Puts back an entry this person checked. Nothing happens when it has been
+  /// deleted meanwhile, or when the check that counts is someone else's.
+  void undoCheck(String listId, String entryId) => _update(listId, entryId, {
+    'checked': false,
+    'checkedAt': FieldValue.delete(),
+    'checkedBy': '',
+  });
+
+  void deleteEntry(String listId, String entryId) =>
+      _pending.track(_entries(listId).doc(entryId).delete());
+
+  /// Undoes [deleteEntry] on an unchecked [entry]: the same entry under its old ID.
+  void restoreEntry(String listId, ShoppingEntry entry) => _pending.track(
+    _entries(listId).doc(entry.id).set({
+      'name': entry.name,
+      'aisleId': entry.aisleId,
+      'note': entry.note,
+      'checked': false,
+      'position': entry.position,
+      'addedBy': entry.addedBy,
+      'checkedBy': '',
+      'createdAt': entry.createdAt == null
+          ? FieldValue.serverTimestamp()
+          : Timestamp.fromDate(entry.createdAt!),
+      'updatedAt': FieldValue.serverTimestamp(),
+    }),
+  );
+
+  /// Deletes entries checked more than a day before [now], and returns how many.
+  /// Asks the server, not the cache: an old cached copy could show as checked an
+  /// entry that Undo has since put back. Offline it does nothing; the next time
+  /// the list opens will do.
+  Future<int> deleteOldChecked(String listId, {DateTime? now}) async {
+    final cutoff = (now ?? DateTime.now()).subtract(const Duration(days: 1));
+    final QuerySnapshot<Map<String, Object?>> checked;
+    try {
+      checked = await _entries(listId)
+          .where('checked', isEqualTo: true)
+          .get(const GetOptions(source: Source.server));
+    } on FirebaseException catch (e) {
+      debugPrint('Could not clear old checked items: $e');
+      return 0;
+    }
+    final old = [
+      for (final d in checked.docs)
+        if (ShoppingEntry.fromSnapshot(d).checkedAt case final at?
+            when at.isBefore(cutoff))
+          d.reference,
+    ];
+    for (var i = 0; i < old.length; i += maxBatchWrites) {
+      final batch = _db.batch();
+      old.skip(i).take(maxBatchWrites).forEach(batch.delete);
+      _pending.track(batch.commit());
+    }
+    return old.length;
+  }
+
+  void _update(String listId, String entryId, Map<String, Object?> fields) =>
+      _pending.track(
+        _entries(listId)
+            .doc(entryId)
+            .update({...fields, 'updatedAt': FieldValue.serverTimestamp()}),
+      );
+
+  /// set(merge) naming only what changed: both phones may make the same item
+  /// offline, and the second mustn't erase the first's aisle. Always a write of its
+  /// own, so a refused entry write can't take it down too.
+  void _remember(String listId, String name, {String? aisleId}) =>
+      _pending.track(
+        _remembered(listId).doc(itemKey(name)).set({
+          'name': name,
+          'lastUsed': FieldValue.serverTimestamp(),
+          'aisleId': ?aisleId,
+        }, SetOptions(merge: true)),
+      );
+
+  static String _cleanName(String name) {
+    final clean = name.trim();
+    if (clean.isEmpty) {
+      throw ArgumentError.value(name, 'name', 'must not be blank');
+    }
+    return clean;
+  }
+}
+
+final shoppingRepositoryProvider = Provider<ShoppingRepository>(
+  (ref) => ShoppingRepository(
+    ref.watch(firestoreProvider),
+    pending: ref.watch(pendingDeletesProvider),
+  ),
+);
