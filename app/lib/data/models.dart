@@ -194,6 +194,9 @@ class Page {
     return id != null && existingFolderIds.contains(id) ? id : null;
   }
 
+  /// The route of the screen that shows it.
+  String get path => kind == PageKind.shopping ? '/list/$id' : '/note/$id';
+
   String get displayTitle => title.isEmpty ? 'Untitled' : title;
 }
 

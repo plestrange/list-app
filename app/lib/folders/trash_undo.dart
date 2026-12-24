@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
 import '../data/page_repository.dart';
 
@@ -28,4 +29,23 @@ Future<void> trashWithUndo(
     );
   // Don't wait on the server.
   written.ignore();
+}
+
+/// Moves the page this screen shows to Trash and goes back, with Undo on the
+/// screen behind.
+Future<void> trashAndLeave(
+  BuildContext context,
+  PageRepository repo,
+  String pageId,
+) {
+  // The app's messenger and router: this screen's context goes with it.
+  final messenger = ScaffoldMessenger.of(context);
+  final router = GoRouter.of(context);
+  final undo = trashWithUndo(repo, messenger, pageId);
+  if (router.canPop()) {
+    router.pop();
+  } else {
+    router.go('/');
+  }
+  return undo;
 }

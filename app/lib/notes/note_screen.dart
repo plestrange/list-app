@@ -4,13 +4,10 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart' hide Page;
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../data/folder_repository.dart';
 import '../data/models.dart';
 import '../data/page_repository.dart';
-import '../folders/folder_list.dart' show currentUid, unfiledId;
 import '../folders/trash_undo.dart';
 import 'draft_store.dart';
 import 'checklist_run_view.dart';
@@ -420,41 +417,16 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
 
   Future<void> _move() async {
     final page = _page;
-    if (page == null) return;
-    final uid = currentUid(ref);
-    final folders = ref.read(foldersProvider).value ?? const <Folder>[];
-    final ids = {for (final f in folders) f.id};
-    final picked = await showMoveToFolderDialog(
-      context,
-      folders,
-      page.folderIdFor(uid, ids),
-    );
-    if (picked == null) return;
-    await moveToFolder(
-      _pages,
-      uid,
-      page,
-      picked == unfiledId ? null : picked,
-      ref.read(allMyPagesProvider).value ?? const [],
-    );
+    if (page != null) await pickFolderAndMove(context, ref, page);
   }
 
   Future<void> _delete() async {
     final page = _page;
     if (page == null) return;
-    // The folder screen's messenger: this screen's goes with it.
-    final messenger = ScaffoldMessenger.of(context);
-    final router = GoRouter.of(context);
     // Save what was typed first; the page is gone from the lists after this.
     _saveBody();
     _saveTitle();
-    final undo = trashWithUndo(_pages, messenger, page.id);
-    if (router.canPop()) {
-      router.pop();
-    } else {
-      router.go('/');
-    }
-    await undo;
+    await trashAndLeave(context, _pages, page.id);
   }
 
   @override

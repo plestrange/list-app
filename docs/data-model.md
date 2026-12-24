@@ -219,7 +219,7 @@ Each list has its own aisles, so Hardware's Lumber never shows on Grocery. A new
 
 Everything ever added to this list, kept after its entries are cleared. Used for suggestions and to remember your aisle and store choices. Access as its page.
 
-The document ID is the **cleaned-up name**: Unicode-normalized to NFC (so composed and decomposed accents match), lowercase, curly apostrophes made straight, trimmed, spaces collapsed, and plurals made singular by a few cautious rules plus an exception list (so "hummus" and "glasses" survive), then escaped into a valid ID (`%` and `/` percent-encoded, an `i-` prefix so `.`, `..` and `__…__` can't occur, then cut to at most 400 bytes on a character boundary, after encoding). **The key function is frozen once shipped:** both phones may run different builds, so changing the rules would give the same thing two keys. Better plural handling goes into how suggestions match, never into the key; a key change would need a migration. A name-based ID means the app can look an item up directly while you type, and two phones adding the same thing offline write to the same document instead of making duplicates.
+The document ID is the **cleaned-up name**: Unicode-normalized to NFC (so composed and decomposed accents match), lowercase, apostrophes and punctuation at the end dropped, trimmed, spaces collapsed, and the last word trimmed so that singular and plural meet in one stem ("axe" and "axes" both give `ax`; the key is never shown), with a short exception list. "Pepper" and "peppers", "glass" and "glasses", and "mint" and "mints", are different things and stay apart. The result is escaped into a valid ID (`%` and `/` percent-encoded, an `i-` prefix so `.`, `..` and `__…__` can't occur, then cut to at most 400 bytes on a character boundary, after encoding). **The key function is frozen from PR 11 on:** both phones may run different builds, so changing the rules would give the same thing two keys. Better plural handling goes into how suggestions match, never into the key; a key change would need a migration. A name-based ID means the app can look an item up directly while you type, and two phones adding the same thing offline write to the same document instead of making duplicates.
 
 | Field | Type | Notes |
 |---|---|---|
@@ -244,7 +244,7 @@ One thing to buy, shown under its aisle. Access as its page.
 | `note` | string | Instead of a quantity, e.g. 2 lb, or a brand |
 | `checked` | bool | A checked entry leaves the list at once (no Checked group, stage 4). Only Undo sets it back to false; re-adding an item always makes a new entry |
 | `checkedAt` | timestamp | `serverTimestamp()` when checked; cleared by Undo. When a list opens, the app deletes entries whose confirmed `checkedAt` is more than a day before the device's clock (never one whose time is still pending) |
-| `position` | number | Within its aisle |
+| `position` | number | Required, but unused since 2026-12-24: items show alphabetically within their aisle |
 | `addedBy` | string | → `users`. Set once |
 | `checkedBy` | string | → `users`. Who checked it. If both people check it offline, the first to reach the server counts, and only that person's Undo works. Empty when unchecked: Undo clears `checked`, `checkedAt` and `checkedBy` in one `update()` |
 

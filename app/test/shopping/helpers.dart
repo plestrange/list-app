@@ -1,0 +1,82 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:flutter/material.dart';
+
+import '../folders/helpers.dart';
+
+/// The aisles [seedList] makes: ID, name and rule, in walking order.
+const listAisles = [
+  ('produce', 'Produce', 'produce'),
+  ('dairy', 'Dairy & eggs', 'dairy-eggs'),
+  ('pantry', 'Pantry', 'pantry'),
+];
+
+Future<void> seedList(
+  FakeFirebaseFirestore db, {
+  String id = 'groceries',
+  String title = 'Groceries',
+  List<(String, String, String)> aisles = listAisles,
+}) async {
+  final page = db.collection('pages').doc(id);
+  final at = Timestamp.fromDate(DateTime(2026, 1, 1));
+  await page.set({
+    'kind': 'shopping',
+    'title': title,
+    'ownerUid': uid,
+    'sharedWith': <String>[],
+    'newFor': <String>[],
+    'folderPos': {
+      uid: {'folderId': null, 'position': 1024},
+    },
+    'defaultAisleOrder': [for (final (id, _, _) in aisles) id],
+    'createdAt': at,
+    'updatedAt': at,
+  });
+  for (final (id, name, rule) in aisles) {
+    await page.collection('aisles').doc(id).set({
+      'name': name,
+      'ruleAisle': rule,
+      'createdAt': at,
+      'updatedAt': at,
+    });
+  }
+}
+
+/// Seeds an entry whose ID is its name.
+Future<void> seedEntry(
+  FakeFirebaseFirestore db,
+  String name, {
+  String listId = 'groceries',
+  String aisleId = '',
+  String note = '',
+  DateTime? checkedAt,
+  String checkedBy = uid,
+}) => entriesOf(db, listId).doc(name).set({
+  'name': name,
+  'aisleId': aisleId,
+  'note': note,
+  'checked': checkedAt != null,
+  if (checkedAt != null) 'checkedAt': Timestamp.fromDate(checkedAt),
+  'position': 1024,
+  'addedBy': uid,
+  'checkedBy': checkedAt == null ? '' : checkedBy,
+  'createdAt': Timestamp.fromDate(DateTime(2026, 1, 1)),
+  'updatedAt': Timestamp.fromDate(DateTime(2026, 1, 1)),
+});
+
+CollectionReference<Map<String, Object?>> entriesOf(
+  FakeFirebaseFirestore db, [
+  String listId = 'groceries',
+]) => db.collection('pages').doc(listId).collection('shoppingEntries');
+
+/// Opens [path] from home.
+Future<void> open(WidgetTester t, String path) async {
+  final router = GoRouter.of(t.element(find.byType(Scaffold).first));
+  router.push(path).ignore();
+  await t.pumpAndSettle();
+}
+
+/// Where [text] is shown, from the top.
+double topOf(WidgetTester t, String text) => t.getTopLeft(find.text(text)).dy;

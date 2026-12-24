@@ -26,9 +26,10 @@ const _keys = {
   'loaves': 'i-loaf',
   'knives': 'i-knife',
   'halves': 'i-half',
-  'quiches': 'i-quiche',
-  'brioches': 'i-brioche',
-  'canoes': 'i-canoe',
+  'quiches': 'i-quich',
+  'brioches': 'i-brioch',
+  // Trimmed to one stem, so the singular meets the plural.
+  'canoes': 'i-cano',
   'olives': 'i-olive',
   'chives': 'i-chive',
   // Not plurals, or would clash with another thing.
@@ -42,10 +43,19 @@ const _keys = {
   // Only the last word changes.
   'green beans': 'i-green bean',
   'greens beans': 'i-greens bean',
-  // No letter before the s.
-  "Lay's": "i-lay's",
-  // Some keyboards type a curly apostrophe.
-  'Lay\u2019s': "i-lay's",
+  // Apostrophes are dropped, straight or curly.
+  "Lay's": 'i-lay',
+  'Lay\u2019s': 'i-lay',
+  "'": "i-'",
+  // So is punctuation at the end, unless there is nothing else.
+  'eggs.': 'i-egg',
+  'eggs!': 'i-egg',
+  'eggs\u2026': 'i-egg',
+  // Pasted text: other apostrophes, and characters that don't show.
+  'Lay\u2018s': 'i-lay',
+  'Lay`s': 'i-lay',
+  'Lay\u00b4s': 'i-lay',
+  'eggs\u200b': 'i-egg',
   // Composed and decomposed accents.
   'cafe\u0301': 'i-caf\u00e9',
   'caf\u00e9': 'i-caf\u00e9',
@@ -63,7 +73,96 @@ const _keys = {
   '__x__': 'i-__x__',
 };
 
+/// Singular and plural: one item.
+const _pairs = [
+  ('chili', 'chilies'),
+  ('chili', 'chilis'),
+  ('chilli', 'chillies'),
+  ('shelf', 'shelves'),
+  ('bookshelf', 'bookshelves'),
+  ('scarf', 'scarves'),
+  ('lens', 'lenses'),
+  ('brie', 'bries'),
+  ('ceviche', 'ceviches'),
+  ('quiche', 'quiches'),
+  ('mousse', 'mousses'),
+  ('axe', 'axes'),
+  ('bus', 'buses'),
+  ('gas', 'gases'),
+  ('citrus', 'citruses'),
+  ('canvas', 'canvases'),
+  ('thermos', 'thermoses'),
+  ('trellis', 'trellises'),
+  ('horseshoe', 'horseshoes'),
+  ('canoe', 'canoes'),
+  ('shoe', 'shoes'),
+  ('headache', 'headaches'),
+  ('cheese', 'cheeses'),
+  ('hose', 'hoses'),
+  ('fuse', 'fuses'),
+  ('pie', 'pies'),
+  ('bell pepper', 'bell peppers'),
+  ('wine glass', 'wine glasses'),
+  ('2x4', '2x4s'),
+  ("M&M's", 'M&Ms'),
+  ("Lay's", 'Lays'),
+  ("Reese's", 'Reeses'),
+  ('TV', 'TVs'),
+  ('CD', 'CDs'),
+  ('menu', 'menus'),
+  ('yuzu', 'yuzus'),
+  ('quiz', 'quizzes'),
+  ('meatloaf', 'meatloaves'),
+  ('pocketknife', 'pocketknives'),
+  ('penknife', 'penknives'),
+  ('jackknife', 'jackknives'),
+  ('tofu', 'tofus'),
+  ('tiramisu', 'tiramisus'),
+  ('tutu', 'tutus'),
+  ('clematis', 'clematises'),
+  ('amaryllis', 'amaryllises'),
+  ('mouse', 'mice'),
+  ('AA', 'AAs'),
+  ('PJ', 'PJs'),
+];
+
+/// Different things: two items.
+const _apart = [
+  ('pepper', 'peppers'),
+  ('glass', 'glasses'),
+  ('mint', 'mints'),
+  ('valve', 'half'),
+  ('mousse', 'mouse'),
+  ('base', 'bass'),
+  ('cloth', 'clothes'),
+];
+
 void main() {
+  for (final (a, b) in _pairs) {
+    test('"$a" and "$b" are one item', () => expect(itemKey(a), itemKey(b)));
+  }
+  for (final (a, b) in _apart) {
+    test('"$a" and "$b" are two items', () {
+      expect(itemKey(a), isNot(itemKey(b)));
+    });
+  }
+
+  test('names that never merge with their singular or plural', () {
+    for (final name in [
+      'pepper',
+      ' Peppers ',
+      'glass',
+      'Glasses',
+      'mint',
+      'mints',
+    ]) {
+      expect(isOwnItem(name), isTrue, reason: name);
+    }
+    expect(isOwnItem('bell peppers'), isFalse);
+    expect(isOwnItem('wine glasses'), isFalse);
+    expect(isOwnItem('onions'), isFalse);
+  });
+
   for (final MapEntry(key: name, value: key) in _keys.entries) {
     test('the key of "$name"', () => expect(itemKey(name), key));
   }

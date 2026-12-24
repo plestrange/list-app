@@ -95,6 +95,24 @@ class ShoppingEntry {
     );
   }
 
+  /// The same entry with what a person can edit replaced.
+  ShoppingEntry edited({
+    required String name,
+    required String note,
+    required String aisleId,
+  }) => ShoppingEntry(
+    id: id,
+    name: name,
+    aisleId: aisleId,
+    note: note,
+    checked: checked,
+    checkedAt: checkedAt,
+    position: position,
+    addedBy: addedBy,
+    checkedBy: checkedBy,
+    createdAt: createdAt,
+  );
+
   final String id;
   final String name;
 

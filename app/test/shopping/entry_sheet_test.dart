@@ -1,0 +1,228 @@
+import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:lists/shopping/add_box.dart';
+import 'package:lists/shopping/entry_sheet.dart';
+import 'package:lists/shopping/item_key.dart';
+
+import '../folders/helpers.dart';
+import 'helpers.dart';
+
+void main() {
+  late FakeFirebaseFirestore db;
+  setUp(() async {
+    db = await memberDb();
+    await seedList(db);
+    await seedEntry(db, 'milk', aisleId: 'dairy', note: '2 gallons');
+  });
+
+  Future<void> openSheet(WidgetTester t, [String name = 'milk']) async {
+    await pumpHome(t, db);
+    await open(t, '/list/groceries');
+    await t.tap(find.text(name));
+    await t.pumpAndSettle();
+  }
+
+  Future<void> done(WidgetTester t) async {
+    await t.tap(find.text('Done'));
+    await t.pumpAndSettle();
+  }
+
+  Future<void> pickAisle(WidgetTester t, String aisle) async {
+    await t.tap(find.byKey(EntrySheet.aisleFieldKey));
+    await t.pumpAndSettle();
+    await t.tap(find.text(aisle).last);
+    await t.pumpAndSettle();
+  }
+
+  Future<Map<String, Object?>> milk() async =>
+      (await entriesOf(db).doc('milk').get()).data()!;
+
+  Future<Map<String, Object?>?> remembered(String name) async =>
+      (await db.doc('pages/groceries/rememberedItems/${itemKey(name)}').get())
+          .data();
+
+  testWidgets('edits the name and the note', (t) async {
+    await openSheet(t);
+    await t.enterText(find.byKey(EntrySheet.nameFieldKey), 'oat milk');
+    await t.enterText(find.byKey(EntrySheet.noteFieldKey), 'unsweetened');
+    await done(t);
+    expect(find.text('oat milk'), findsOneWidget);
+    expect(find.text('unsweetened'), findsOneWidget);
+    expect((await remembered('oat milk'))!.containsKey('aisleId'), isFalse);
+  });
+
+  testWidgets('swiping the sheet away keeps the edit', (t) async {
+    await openSheet(t);
+    await t.enterText(find.byKey(EntrySheet.noteFieldKey), 'organic');
+    await t.tapAt(const Offset(10, 10));
+    await t.pumpAndSettle();
+    expect(find.byType(EntrySheet), findsNothing);
+    expect(find.text('organic'), findsOneWidget);
+  });
+
+  testWidgets('an edit is saved when the app goes to the background', (
+    t,
+  ) async {
+    void to(AppLifecycleState state) =>
+        t.binding.handleAppLifecycleStateChanged(state);
+    addTearDown(() => to(AppLifecycleState.resumed));
+    await openSheet(t);
+    await t.enterText(find.byKey(EntrySheet.noteFieldKey), 'the blue one');
+    to(AppLifecycleState.inactive);
+    to(AppLifecycleState.hidden);
+    to(AppLifecycleState.paused);
+    await t.pump();
+    expect((await milk())['note'], 'the blue one');
+
+    // Back again: changing it to what it was at first is still an edit.
+    to(AppLifecycleState.hidden);
+    to(AppLifecycleState.inactive);
+    to(AppLifecycleState.resumed);
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(EntrySheet.noteFieldKey), '2 gallons');
+    await done(t);
+    expect((await milk())['note'], '2 gallons');
+  });
+
+  testWidgets('a half-typed name is saved in the background, not remembered', (
+    t,
+  ) async {
+    void to(AppLifecycleState state) =>
+        t.binding.handleAppLifecycleStateChanged(state);
+    addTearDown(() => to(AppLifecycleState.resumed));
+    await openSheet(t);
+    await pickAisle(t, 'Pantry');
+    await t.enterText(find.byKey(EntrySheet.nameFieldKey), 'oat m');
+    for (final s in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      to(s);
+    }
+    await t.pumpAndSettle();
+    expect((await milk())['name'], 'oat m');
+    expect((await milk())['aisleId'], 'pantry');
+    expect(await remembered('oat m'), isNull);
+
+    await t.enterText(find.byKey(EntrySheet.nameFieldKey), 'oat milk');
+    await done(t);
+    expect(await remembered('oat m'), isNull);
+    expect((await remembered('oat milk'))!['aisleId'], 'pantry');
+  });
+
+  testWidgets('Delete then Undo keeps what was typed in the sheet', (t) async {
+    await openSheet(t);
+    await t.enterText(find.byKey(EntrySheet.nameFieldKey), 'oat milk');
+    await t.enterText(find.byKey(EntrySheet.noteFieldKey), 'one');
+    await pickAisle(t, 'Pantry');
+    await t.tap(find.text('Delete'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Undo'));
+    await t.pumpAndSettle();
+    expect(topOf(t, 'Pantry'), lessThan(topOf(t, 'oat milk')));
+    expect(find.text('one'), findsOneWidget);
+  });
+
+  testWidgets('nothing changed, nothing written', (t) async {
+    final before = await milk();
+    await openSheet(t);
+    await done(t);
+    expect(await milk(), before);
+    expect(await remembered('milk'), isNull);
+  });
+
+  testWidgets('a blank name is not saved', (t) async {
+    await openSheet(t);
+    await t.enterText(find.byKey(EntrySheet.nameFieldKey), '  ');
+    await done(t);
+    expect((await milk())['name'], 'milk');
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('choosing an aisle moves the item, and is remembered', (t) async {
+    await openSheet(t);
+    await pickAisle(t, 'Pantry');
+    await done(t);
+    expect(topOf(t, 'Pantry'), lessThan(topOf(t, 'milk')));
+    expect(find.text('Dairy & eggs'), findsNothing);
+    expect((await remembered('milk'))!['aisleId'], 'pantry');
+
+    // Deleted and added again, it goes back there.
+    await t.tap(find.text('milk'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Delete'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(AddBox.fieldKey), 'milk');
+    await t.testTextInput.receiveAction(TextInputAction.done);
+    await t.pumpAndSettle();
+    expect(find.text('Pantry'), findsOneWidget);
+  });
+
+  testWidgets('choosing Other is remembered although a rule matches', (
+    t,
+  ) async {
+    await openSheet(t);
+    await pickAisle(t, 'Other');
+    await done(t);
+    expect((await milk())['aisleId'], '');
+    expect((await remembered('milk'))!['aisleId'], '');
+  });
+
+  testWidgets('renamed and moved at once: the new name learns the aisle', (
+    t,
+  ) async {
+    await openSheet(t);
+    await t.enterText(find.byKey(EntrySheet.nameFieldKey), 'oat milk');
+    await pickAisle(t, 'Pantry');
+    await done(t);
+    expect((await remembered('oat milk'))!['aisleId'], 'pantry');
+    expect(await remembered('milk'), isNull);
+  });
+
+  testWidgets('an item in an aisle that is gone shows as Other', (t) async {
+    await seedEntry(db, 'rags', aisleId: 'gone');
+    await openSheet(t, 'rags');
+    expect(t.takeException(), isNull);
+    await done(t);
+    expect(
+      (await entriesOf(db).doc('rags').get())['aisleId'],
+      'gone',
+      reason: 'not touched',
+    );
+  });
+
+  testWidgets('moving pepper leaves peppers alone', (t) async {
+    await seedEntry(db, 'peppers', aisleId: 'produce');
+    await seedEntry(db, 'pepper', aisleId: 'pantry');
+    await openSheet(t, 'pepper');
+    await pickAisle(t, 'Dairy & eggs');
+    await done(t);
+    expect((await remembered('pepper'))!['aisleId'], 'dairy');
+    expect(await remembered('peppers'), isNull);
+  });
+
+  testWidgets('Delete removes the item, and Undo brings it back', (t) async {
+    await openSheet(t);
+    await t.tap(find.text('Delete'));
+    await t.pumpAndSettle();
+    expect(find.text('milk'), findsNothing);
+    expect(find.text('Deleted milk'), findsOneWidget);
+    await t.tap(find.text('Undo'));
+    await t.pumpAndSettle();
+    expect(find.text('milk'), findsOneWidget);
+    expect(find.text('2 gallons'), findsOneWidget);
+    expect((await milk())['aisleId'], 'dairy');
+  });
+
+  testWidgets('the Deleted bar goes by itself', (t) async {
+    await openSheet(t);
+    await t.tap(find.text('Delete'));
+    await t.pumpAndSettle();
+    await t.pump(const Duration(seconds: 6));
+    await t.pumpAndSettle();
+    expect(find.text('Deleted milk'), findsNothing);
+  });
+}

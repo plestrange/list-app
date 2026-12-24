@@ -12,15 +12,6 @@ void main() {
   late AisleRules rules;
   setUpAll(() async => rules = await AisleRules.load());
 
-  bool clash(String a, String b) {
-    final x = nameWords(a), y = nameWords(b);
-    if (x.length != y.length) return false;
-    for (var i = 0; i < x.length; i++) {
-      if (!sameWord(x[i], y[i])) return false;
-    }
-    return true;
-  }
-
   test('keys and names are the starter set, in order', () {
     expect(
       [for (final a in rules.aisles) (a.key, a.name)],
@@ -55,7 +46,7 @@ void main() {
       for (var j = i + 1; j < all.length; j++) {
         final (ka, pa) = all[i];
         final (kb, pb) = all[j];
-        if (ka != kb && clash(pa, pb)) {
+        if (ka != kb && sameName(pa, pb)) {
           clashes.add('"$pa" ($ka) and "$pb" ($kb)');
         }
       }
@@ -70,7 +61,7 @@ void main() {
         final p = a.phrases[i];
         if (p != p.trim()) problems.add('"$p" (${a.key}) has spaces');
         for (var j = i + 1; j < a.phrases.length; j++) {
-          if (clash(p, a.phrases[j])) {
+          if (sameName(p, a.phrases[j])) {
             problems.add('"$p" and "${a.phrases[j]}" (${a.key})');
           }
         }
@@ -122,6 +113,31 @@ void main() {
       'cheese pizza': 'frozen',
       'canned corn': 'pantry',
       'canned tuna': 'pantry',
+      // A bare "pepper" is the spice; "frozen" and "canned" decide (owner).
+      'pepper': 'pantry',
+      'Pepper': 'pantry',
+      'peppers': 'produce',
+      'bell pepper': 'produce',
+      'red pepper': 'produce',
+      'frozen mango chunks': 'frozen',
+      'frozen orange juice': 'frozen',
+      'Peas, frozen': 'frozen',
+      'canned peaches': 'pantry',
+      'canned chicken': 'pantry',
+      // Flavour words need no rule: the rightmost match wins.
+      'strawberry yogurt': 'dairy-eggs',
+      'tomato soup': 'pantry',
+      'tomato paste': 'pantry',
+      'Dr Pepper': 'beverages',
+      'ginger ale': 'beverages',
+      'hash browns': 'frozen',
+      'egg rolls': 'frozen',
+      'whipping cream': 'dairy-eggs',
+      'hand cream': 'personal-care',
+      'shaving cream': 'personal-care',
+      'half&half': 'dairy-eggs',
+      "M & M's": 'snacks',
+      'lemon juice': 'pantry',
     };
     expected.forEach((name, key) {
       expect(rules.match(name), key, reason: name);
