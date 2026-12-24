@@ -50,6 +50,12 @@ const _keys = {
   // So is punctuation at the end, unless there is nothing else.
   'eggs.': 'i-egg',
   'eggs!': 'i-egg',
+  'eggs\u2026': 'i-egg',
+  // Pasted text: other apostrophes, and characters that don't show.
+  'Lay\u2018s': 'i-lay',
+  'Lay`s': 'i-lay',
+  'Lay\u00b4s': 'i-lay',
+  'eggs\u200b': 'i-egg',
   // Composed and decomposed accents.
   'cafe\u0301': 'i-caf\u00e9',
   'caf\u00e9': 'i-caf\u00e9',
@@ -108,6 +114,16 @@ const _pairs = [
   ('quiz', 'quizzes'),
   ('meatloaf', 'meatloaves'),
   ('pocketknife', 'pocketknives'),
+  ('penknife', 'penknives'),
+  ('jackknife', 'jackknives'),
+  ('tofu', 'tofus'),
+  ('tiramisu', 'tiramisus'),
+  ('tutu', 'tutus'),
+  ('clematis', 'clematises'),
+  ('amaryllis', 'amaryllises'),
+  ('mouse', 'mice'),
+  ('AA', 'AAs'),
+  ('PJ', 'PJs'),
 ];
 
 /// Different things: two items.

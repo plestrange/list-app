@@ -135,30 +135,37 @@ class ShoppingRepository {
         'updatedAt': FieldValue.serverTimestamp(),
       }),
     );
-    _remember(listId, clean);
+    rememberItem(listId, clean);
     return ref.id;
   }
 
   /// Moves [entry] to [position] in the aisle [aisleId] (empty = Other), and
-  /// remembers that aisle for next time.
+  /// remembers that aisle for next time, unless [remember] is false.
   void setEntryAisle(
     String listId,
     ShoppingEntry entry,
     String aisleId, {
     required double position,
+    bool remember = true,
   }) {
     _update(listId, entry.id, {'aisleId': aisleId, 'position': position});
-    _remember(listId, entry.name, aisleId: aisleId);
+    if (remember) rememberItem(listId, entry.name, aisleId: aisleId);
   }
 
   void setEntryNote(String listId, String entryId, String note) =>
       _update(listId, entryId, {'note': note});
 
-  /// Renames the entry and remembers the new name; the old one stays remembered.
-  void renameEntry(String listId, String entryId, String name) {
+  /// Renames the entry and, unless [remember] is false, remembers the new name;
+  /// the old one stays remembered.
+  void renameEntry(
+    String listId,
+    String entryId,
+    String name, {
+    bool remember = true,
+  }) {
     final clean = _cleanName(name);
     _update(listId, entryId, {'name': clean});
-    _remember(listId, clean);
+    if (remember) rememberItem(listId, clean);
   }
 
   void setEntryPosition(String listId, String entryId, double position) =>
@@ -237,10 +244,12 @@ class ShoppingRepository {
             .update({...fields, 'updatedAt': FieldValue.serverTimestamp()}),
       );
 
+  /// Remembers [name] as just used, and [aisleId] as its aisle when given.
+  ///
   /// set(merge) naming only what changed: both phones may make the same item
   /// offline, and the second mustn't erase the first's aisle. Always a write of its
   /// own, so a refused entry write can't take it down too.
-  void _remember(String listId, String name, {String? aisleId}) =>
+  void rememberItem(String listId, String name, {String? aisleId}) =>
       _pending.track(
         _remembered(listId).doc(itemKey(name)).set({
           'name': name,

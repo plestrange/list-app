@@ -95,8 +95,12 @@ class ShoppingEntry {
     );
   }
 
-  /// The same entry called [name].
-  ShoppingEntry renamed(String name) => ShoppingEntry(
+  /// The same entry with what a person can edit replaced.
+  ShoppingEntry edited({
+    required String name,
+    required String note,
+    required String aisleId,
+  }) => ShoppingEntry(
     id: id,
     name: name,
     aisleId: aisleId,

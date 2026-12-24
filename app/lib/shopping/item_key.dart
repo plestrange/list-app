@@ -47,7 +47,8 @@ List<String> _cleanWords(String name) {
       .replaceAll('\u0130', 'i')
       .toLowerCase()
       .replaceAll('\u03c2', '\u03c3')
-      .replaceAll('\u2019', "'");
+      .replaceAll(_unseen, '')
+      .replaceAll(_apostrophes, "'");
   final whole = unorm.nfc(lower).trim();
   // "Lay's" is "Lays", and "eggs." is "eggs".
   final bare = whole.replaceAll("'", '').replaceFirst(_endMarks, '').trim();
@@ -56,7 +57,9 @@ List<String> _cleanWords(String name) {
 
 const _maxBytes = 400;
 final _spaces = RegExp(r'\s+');
-final _endMarks = RegExp(r'[.,;:!?]+$');
+final _apostrophes = RegExp('[\u2018\u2019\u02bc\u0060\u00b4]');
+final _unseen = RegExp('[\u200b\u2060\ufeff\u00ad]'); // zero-width, soft hyphen
+final _endMarks = RegExp('[.,;:!?\u2026]+\$');
 // A digit too: 2x4s.
 final _pluralS = RegExp(r'[\p{L}\p{Nd}]s$', unicode: true);
 final _es = RegExp(r'(ch|sh|x|ss|zz)es$');
@@ -74,6 +77,8 @@ const _irregular = {
   'atlas': 'atlas',
   'clevis': 'clevis',
   'christmas': 'christmas',
+  'clematis': 'clematis',
+  'amaryllis': 'amaryllis',
   'leaves': 'leaf',
   'loaves': 'loaf',
   'halves': 'half',
@@ -85,11 +90,19 @@ const _irregular = {
   'wolves': 'wolf',
   'knives': 'knife',
   'pocketknives': 'pocketknife',
+  'penknives': 'penknife',
+  'jackknives': 'jackknife',
   'meatloaves': 'meatloaf',
   // Plurals the rules below would miss.
   'quizzes': 'quiz',
   'menus': 'menu',
   'yuzus': 'yuzu',
+  'tofus': 'tofu',
+  'tiramisus': 'tiramisu',
+  'tutus': 'tutu',
+  'mice': 'mous', // what "mouse" is trimmed to
+  'aas': 'aa',
+  'pjs': 'pj',
   'tvs': 'tv',
   'cds': 'cd',
 };

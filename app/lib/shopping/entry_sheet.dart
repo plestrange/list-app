@@ -84,38 +84,62 @@ class _EntrySheetState extends ConsumerState<EntrySheet> {
   void dispose() {
     _lifecycle.dispose();
     _save();
+    _remember();
     _name.dispose();
     _note.dispose();
     super.dispose();
   }
 
-  /// Writes what changed since the last save.
+  String get _typedName {
+    final name = _name.text.trim();
+    return name.isEmpty ? _savedName : name;
+  }
+
+  /// Writes what changed since the last save, to the entry only: a name may be
+  /// half typed, and every remembered name is suggested from then on.
   void _save() {
     if (_deleted) return;
     final (listId, entry) = (widget.listId, widget.entry);
-    var name = _name.text.trim();
-    if (name.isEmpty) name = _savedName;
-    final renamed = name != _savedName;
-    if (renamed) _repo.renameEntry(listId, entry.id, _savedName = name);
-    final note = _note.text.trim();
+    final (name, note) = (_typedName, _note.text.trim());
+    final aisle = _aisleId ?? _savedAisle;
+    if (name != _savedName) {
+      _repo.renameEntry(listId, entry.id, _savedName = name, remember: false);
+    }
     if (note != _savedNote) {
       _repo.setEntryNote(listId, entry.id, _savedNote = note);
     }
-    // A name given after the aisle was picked and saved learns the aisle too.
-    if (_aisleId case final aisle?
-        when aisle != _savedAisle || renamed && aisle != entry.aisleId) {
+    if (aisle != _savedAisle) {
       _repo.setEntryAisle(
         listId,
-        entry.renamed(name),
+        entry,
         _savedAisle = aisle,
         position: entry.position,
+        remember: false,
       );
     }
   }
 
+  /// Remembers the finished name and aisle, if they changed.
+  void _remember() {
+    if (_deleted) return;
+    final moved = _savedAisle != widget.entry.aisleId;
+    if (!moved && _savedName == widget.entry.name) return;
+    _repo.rememberItem(
+      widget.listId,
+      _savedName,
+      aisleId: moved ? _savedAisle : null,
+    );
+  }
+
   void _delete() {
     _deleted = true;
-    final (repo, listId, entry) = (_repo, widget.listId, widget.entry);
+    final (repo, listId) = (_repo, widget.listId);
+    // Undo brings back what the sheet shows, saved or not.
+    final entry = widget.entry.edited(
+      name: _typedName,
+      note: _note.text.trim(),
+      aisleId: _aisleId ?? _savedAisle,
+    );
     repo.deleteEntry(listId, entry.id);
     Navigator.pop(context);
     showListBar(

@@ -85,6 +85,47 @@ void main() {
     expect((await milk())['note'], '2 gallons');
   });
 
+  testWidgets('a half-typed name is saved in the background, not remembered', (
+    t,
+  ) async {
+    void to(AppLifecycleState state) =>
+        t.binding.handleAppLifecycleStateChanged(state);
+    addTearDown(() => to(AppLifecycleState.resumed));
+    await openSheet(t);
+    await pickAisle(t, 'Pantry');
+    await t.enterText(find.byKey(EntrySheet.nameFieldKey), 'oat m');
+    for (final s in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      to(s);
+    }
+    await t.pumpAndSettle();
+    expect((await milk())['name'], 'oat m');
+    expect((await milk())['aisleId'], 'pantry');
+    expect(await remembered('oat m'), isNull);
+
+    await t.enterText(find.byKey(EntrySheet.nameFieldKey), 'oat milk');
+    await done(t);
+    expect(await remembered('oat m'), isNull);
+    expect((await remembered('oat milk'))!['aisleId'], 'pantry');
+  });
+
+  testWidgets('Delete then Undo keeps what was typed in the sheet', (t) async {
+    await openSheet(t);
+    await t.enterText(find.byKey(EntrySheet.nameFieldKey), 'oat milk');
+    await t.enterText(find.byKey(EntrySheet.noteFieldKey), 'one');
+    await pickAisle(t, 'Pantry');
+    await t.tap(find.text('Delete'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Undo'));
+    await t.pumpAndSettle();
+    expect(topOf(t, 'Pantry'), lessThan(topOf(t, 'oat milk')));
+    expect(find.text('one'), findsOneWidget);
+  });
+
   testWidgets('nothing changed, nothing written', (t) async {
     final before = await milk();
     await openSheet(t);
