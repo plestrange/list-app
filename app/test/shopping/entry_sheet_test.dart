@@ -1,4 +1,5 @@
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lists/shopping/add_box.dart';
 import 'package:lists/shopping/entry_sheet.dart';
@@ -58,6 +59,30 @@ void main() {
     await t.pumpAndSettle();
     expect(find.byType(EntrySheet), findsNothing);
     expect(find.text('organic'), findsOneWidget);
+  });
+
+  testWidgets('an edit is saved when the app goes to the background', (
+    t,
+  ) async {
+    void to(AppLifecycleState state) =>
+        t.binding.handleAppLifecycleStateChanged(state);
+    addTearDown(() => to(AppLifecycleState.resumed));
+    await openSheet(t);
+    await t.enterText(find.byKey(EntrySheet.noteFieldKey), 'the blue one');
+    to(AppLifecycleState.inactive);
+    to(AppLifecycleState.hidden);
+    to(AppLifecycleState.paused);
+    await t.pump();
+    expect((await milk())['note'], 'the blue one');
+
+    // Back again: changing it to what it was at first is still an edit.
+    to(AppLifecycleState.hidden);
+    to(AppLifecycleState.inactive);
+    to(AppLifecycleState.resumed);
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(EntrySheet.noteFieldKey), '2 gallons');
+    await done(t);
+    expect((await milk())['note'], '2 gallons');
   });
 
   testWidgets('nothing changed, nothing written', (t) async {

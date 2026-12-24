@@ -43,10 +43,13 @@ const _keys = {
   // Only the last word changes.
   'green beans': 'i-green bean',
   'greens beans': 'i-greens bean',
-  // No letter before the s.
-  "Lay's": "i-lay's",
-  // Some keyboards type a curly apostrophe.
-  'Lay\u2019s': "i-lay's",
+  // Apostrophes are dropped, straight or curly.
+  "Lay's": 'i-lay',
+  'Lay\u2019s': 'i-lay',
+  "'": "i-'",
+  // So is punctuation at the end, unless there is nothing else.
+  'eggs.': 'i-egg',
+  'eggs!': 'i-egg',
   // Composed and decomposed accents.
   'cafe\u0301': 'i-caf\u00e9',
   'caf\u00e9': 'i-caf\u00e9',
@@ -93,12 +96,25 @@ const _pairs = [
   ('fuse', 'fuses'),
   ('pie', 'pies'),
   ('bell pepper', 'bell peppers'),
+  ('wine glass', 'wine glasses'),
+  ('2x4', '2x4s'),
+  ("M&M's", 'M&Ms'),
+  ("Lay's", 'Lays'),
+  ("Reese's", 'Reeses'),
+  ('TV', 'TVs'),
+  ('CD', 'CDs'),
+  ('menu', 'menus'),
+  ('yuzu', 'yuzus'),
+  ('quiz', 'quizzes'),
+  ('meatloaf', 'meatloaves'),
+  ('pocketknife', 'pocketknives'),
 ];
 
 /// Different things: two items.
 const _apart = [
   ('pepper', 'peppers'),
   ('glass', 'glasses'),
+  ('mint', 'mints'),
   ('valve', 'half'),
   ('mousse', 'mouse'),
   ('base', 'bass'),
@@ -116,10 +132,18 @@ void main() {
   }
 
   test('names that never merge with their singular or plural', () {
-    for (final name in ['pepper', ' Peppers ', 'glass', 'Glasses']) {
+    for (final name in [
+      'pepper',
+      ' Peppers ',
+      'glass',
+      'Glasses',
+      'mint',
+      'mints',
+    ]) {
       expect(isOwnItem(name), isTrue, reason: name);
     }
     expect(isOwnItem('bell peppers'), isFalse);
+    expect(isOwnItem('wine glasses'), isFalse);
     expect(isOwnItem('onions'), isFalse);
   });
 

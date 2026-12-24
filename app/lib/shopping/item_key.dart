@@ -12,8 +12,7 @@ import 'package:unorm_dart/unorm_dart.dart' as unorm;
 /// one stem ("cookie" and "cookies" both become "cooky", "axe" and "axes" "ax").
 String itemKey(String name) {
   final words = _cleanWords(name);
-  // The spice and the vegetable: see [isOwnItem].
-  if (words.length > 1 || words.last != 'peppers') {
+  if (!_ownItems.contains(words.join(' '))) {
     words.last = _stem(words.last);
   }
 
@@ -33,14 +32,12 @@ String itemKey(String name) {
 }
 
 /// True for a name that never merges with its singular or plural, because the two
-/// are different things: pepper (the spice) and peppers, a glass and glasses.
+/// are different things: pepper (the spice) and peppers, a glass and glasses, mint
+/// (the herb) and mints. Only the whole name: wine glasses are wine glass.
 /// Looser matching must leave these alone too.
-bool isOwnItem(String name) => const {
-  'pepper',
-  'peppers',
-  'glass',
-  'glasses',
-}.contains(_cleanWords(name).join(' '));
+bool isOwnItem(String name) => _ownItems.contains(_cleanWords(name).join(' '));
+
+const _ownItems = {'pepper', 'peppers', 'glass', 'glasses', 'mint', 'mints'};
 
 List<String> _cleanWords(String name) {
   // The phone and the web lowercase İ and a final Σ differently. (They also differ
@@ -51,18 +48,22 @@ List<String> _cleanWords(String name) {
       .toLowerCase()
       .replaceAll('\u03c2', '\u03c3')
       .replaceAll('\u2019', "'");
-  return unorm.nfc(lower).trim().split(_spaces);
+  final whole = unorm.nfc(lower).trim();
+  // "Lay's" is "Lays", and "eggs." is "eggs".
+  final bare = whole.replaceAll("'", '').replaceFirst(_endMarks, '').trim();
+  return (bare.isEmpty ? whole : bare).split(_spaces);
 }
 
 const _maxBytes = 400;
 final _spaces = RegExp(r'\s+');
-final _pluralS = RegExp(r'\p{L}s$', unicode: true);
+final _endMarks = RegExp(r'[.,;:!?]+$');
+// A digit too: 2x4s.
+final _pluralS = RegExp(r'[\p{L}\p{Nd}]s$', unicode: true);
 final _es = RegExp(r'(ch|sh|x|ss|zz)es$');
 final _silentE = RegExp(r'(ch|sh|s|z)e$');
 
 const _irregular = {
   // Not plurals, or not of another thing on a list.
-  'glasses': 'glasses',
   'molasses': 'molasses',
   'clothes': 'clothes',
   'lens': 'lens',
@@ -83,6 +84,14 @@ const _irregular = {
   'hooves': 'hoof',
   'wolves': 'wolf',
   'knives': 'knife',
+  'pocketknives': 'pocketknife',
+  'meatloaves': 'meatloaf',
+  // Plurals the rules below would miss.
+  'quizzes': 'quiz',
+  'menus': 'menu',
+  'yuzus': 'yuzu',
+  'tvs': 'tv',
+  'cds': 'cd',
 };
 
 String _stem(String w) => _irregular[w] ?? _trimEnding(_dropPlural(w));

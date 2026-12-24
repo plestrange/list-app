@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart' hide Page;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -58,32 +59,55 @@ class _EntrySheetState extends ConsumerState<EntrySheet> {
   String? _aisleId;
   bool _deleted = false;
 
+  /// What is stored, as far as this sheet knows.
+  late var _savedName = widget.entry.name;
+  late var _savedNote = widget.entry.note;
+  late var _savedAisle = widget.entry.aisleId;
+
+  /// Saves when the app goes to the background or the tab closes, as the note
+  /// screen does: the process may be killed before the sheet is closed.
+  late final AppLifecycleListener _lifecycle;
+
   @override
   void initState() {
     super.initState();
     _repo; // read now: ref can't be used in dispose
+    _lifecycle = AppLifecycleListener(
+      onHide: _save,
+      onPause: _save,
+      onDetach: _save,
+      onInactive: kIsWeb ? _save : null,
+    );
   }
 
   @override
   void dispose() {
-    if (!_deleted) _save();
+    _lifecycle.dispose();
+    _save();
     _name.dispose();
     _note.dispose();
     super.dispose();
   }
 
+  /// Writes what changed since the last save.
   void _save() {
-    final entry = widget.entry;
+    if (_deleted) return;
+    final (listId, entry) = (widget.listId, widget.entry);
     var name = _name.text.trim();
-    if (name.isEmpty) name = entry.name;
-    if (name != entry.name) _repo.renameEntry(widget.listId, entry.id, name);
+    if (name.isEmpty) name = _savedName;
+    final renamed = name != _savedName;
+    if (renamed) _repo.renameEntry(listId, entry.id, _savedName = name);
     final note = _note.text.trim();
-    if (note != entry.note) _repo.setEntryNote(widget.listId, entry.id, note);
-    if (_aisleId case final aisle? when aisle != entry.aisleId) {
+    if (note != _savedNote) {
+      _repo.setEntryNote(listId, entry.id, _savedNote = note);
+    }
+    // A name given after the aisle was picked and saved learns the aisle too.
+    if (_aisleId case final aisle?
+        when aisle != _savedAisle || renamed && aisle != entry.aisleId) {
       _repo.setEntryAisle(
-        widget.listId,
+        listId,
         entry.renamed(name),
-        aisle,
+        _savedAisle = aisle,
         position: entry.position,
       );
     }
