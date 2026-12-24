@@ -10,10 +10,13 @@ import '../data/folder_repository.dart';
 import '../data/models.dart';
 import '../data/page_repository.dart';
 import '../data/positions.dart';
+import '../data/shopping_repository.dart';
 import '../data/user_repository.dart';
 import '../folders/folder_dialogs.dart';
 import '../folders/folder_list.dart';
 import '../folders/sort_menu.dart';
+import '../shopping/list_providers.dart';
+import '../shopping/new_list_dialog.dart';
 import 'collapsed_sections.dart';
 import 'page_card.dart';
 import 'reorder_folders_dialog.dart';
@@ -39,18 +42,43 @@ Future<void> newNoteIn(
   List<Page> inFolder,
 ) async {
   final uid = currentUid(ref);
+  final id = await ref
+      .read(pageRepositoryProvider)
+      .createNote(uid, placement: _placementAfter(inFolder, uid, folderId));
+  if (context.mounted) await context.push('/note/$id?edit=1');
+}
+
+/// Asks for a new shopping list's name and aisles, makes it at the end of
+/// [folderId] (null = Unfiled) and opens it.
+Future<void> newListIn(
+  WidgetRef ref,
+  BuildContext context,
+  String? folderId,
+  List<Page> inFolder,
+) async {
+  final uid = currentUid(ref);
+  final lists = ref.read(shoppingRepositoryProvider);
+  final rules = await ref.read(aisleRulesProvider.future);
+  if (!context.mounted) return;
+  final made = await showNewListDialog(context, hasRules: rules != null);
+  if (made == null) return;
+  final id = lists.createList(
+    uid,
+    placement: _placementAfter(inFolder, uid, folderId),
+    title: made.name,
+    starterAisles: made.groceryAisles ? rules?.aisles ?? const [] : const [],
+  );
+  if (context.mounted) await context.push('/list/$id');
+}
+
+/// The end of [folderId], which holds [inFolder].
+Placement _placementAfter(List<Page> inFolder, String uid, String? folderId) {
   double? last;
   for (final p in inFolder) {
     final at = p.placementFor(uid)?.position;
     if (at != null && (last == null || at > last)) last = at;
   }
-  final id = await ref
-      .read(pageRepositoryProvider)
-      .createNote(
-        uid,
-        placement: Placement(folderId: folderId, position: positionAfter(last)),
-      );
-  if (context.mounted) await context.push('/note/$id?edit=1');
+  return Placement(folderId: folderId, position: positionAfter(last));
 }
 
 /// The home body: each folder as a collapsible section of preview cards, in
@@ -416,6 +444,7 @@ class _SectionHeader extends ConsumerWidget {
               tooltip: 'Section menu',
               onSelected: (v) => unawaited(switch (v) {
                 'new' => newNoteIn(ref, context, f?.id, inFolder),
+                'list' => newListIn(ref, context, f?.id, inFolder),
                 'rename' => rename(),
                 'sort' => pickSort(),
                 'reorder' => showReorderFoldersDialog(context),
@@ -423,6 +452,10 @@ class _SectionHeader extends ConsumerWidget {
               }),
               itemBuilder: (context) => [
                 const PopupMenuItem(value: 'new', child: Text('New note')),
+                const PopupMenuItem(
+                  value: 'list',
+                  child: Text('New shopping list'),
+                ),
                 if (f != null)
                   const PopupMenuItem(value: 'rename', child: Text('Rename')),
                 const PopupMenuItem(value: 'sort', child: Text('Sort')),
