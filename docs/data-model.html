@@ -209,7 +209,7 @@ const ZONES = [
       ["ruleAisle", "string", "The starter aisle it was made from, e.g. produce, so the aisle rules still find it after a rename. Set only at creation; absent on aisles you add"] ] },
     { name: "…/rememberedItems/{key}", status: "decided", who: ["As its page", "As its page"], why: "Everything ever added to this list, for suggestions and to remember your aisle and store choices. The key is the cleaned-up name, so \"Red onions\" and \"red onion\" are one entry. The key function is frozen once shipped, since both phones may run different builds.", fields: [
       ["name", "string", "As last typed, e.g. Red onions"],
-      ["aisleId", "string", "→ this list's aisles. Your choice; beats the aisle rules"],
+      ["aisleId", "string", "→ this list's aisles. Your choice; beats the aisle rules. Empty = you chose Other; absent = never chosen"],
       ["storeIds", "array<string>", "→ stores. Learned from your last change to an entry's tags, copied onto it when it's added again (Q9)"],
       ["lastUsed", "timestamp", "Suggestions sort by this, most recent first (Q10). Notes aren't remembered"] ] },
     { name: "…/shoppingEntries/{entryId}", status: "decided", who: ["As its page", "As its page"], why: "One thing to buy, shown under its aisle.", fields: [
