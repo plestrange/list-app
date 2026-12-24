@@ -29,7 +29,7 @@ class HomeScreen extends ConsumerWidget {
         onPressed: () {
           final uid = currentUid(ref);
           final folders = ref.read(foldersProvider).value ?? const <Folder>[];
-          final pages = ref.read(myPagesProvider).value ?? const <Page>[];
+          final pages = ref.read(allMyPagesProvider).value ?? const <Page>[];
           final ids = {for (final f in folders) f.id};
           unawaited(
             newNoteIn(ref, context, null, pagesIn(pages, uid, ids, null)),

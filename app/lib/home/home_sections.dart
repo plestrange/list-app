@@ -63,6 +63,7 @@ class HomeSections extends ConsumerWidget {
     final uid = currentUid(ref);
     final folders = ref.watch(foldersProvider);
     final pages = ref.watch(myPagesProvider);
+    final everyPage = ref.watch(allMyPagesProvider).value ?? const <Page>[];
     final collapsed = ref.watch(collapsedSectionsProvider);
     // Not waiting on the collapsed sections: they're a device-only nicety, so
     // until (or unless) that read answers, every section shows expanded.
@@ -89,8 +90,8 @@ class HomeSections extends ConsumerWidget {
             count: inIt.length,
             open: open,
             mode: mode,
-            pages: all,
-            inFolder: inIt,
+            pages: everyPage,
+            inFolder: pagesIn(everyPage, uid, ids, folder?.id),
           ),
         ),
       );
@@ -334,8 +335,9 @@ class _SectionHeader extends ConsumerWidget {
   final bool open;
   final SortMode mode;
 
-  /// All of this person's pages (a folder delete moves its pages, and Undo
-  /// needs them back); [inFolder] is this section's.
+  /// All of this person's pages, whatever their kind (a folder delete moves its
+  /// pages, and Undo needs them back); [inFolder] is this section's. [count] is
+  /// of the pages shown, which may be fewer.
   final List<Page> pages;
   final List<Page> inFolder;
 

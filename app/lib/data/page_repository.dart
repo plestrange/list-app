@@ -36,18 +36,15 @@ class PageRepository {
   /// keep it on the device before the save is sent.
   String newSaveId() => _pages.doc().id;
 
-  /// My pages, trashed ones included (the app separates Trash on the device),
-  /// of the kinds this build supports ([PageKind.isSupported]). Stage 5 merges in a second query, `sharedWith array-contains uid`.
+  /// My pages of every kind, trashed ones included (the app separates Trash on
+  /// the device). Kinds this build has no screen for are in it too, because
+  /// positions and folder deletes have to count them; what is shown comes from
+  /// [myPagesProvider]. Stage 5 merges in a second query, `sharedWith
+  /// array-contains uid`.
   Stream<List<Page>> watchMyPages(String uid) => _pages
       .where('ownerUid', isEqualTo: uid)
       .snapshots()
-      .map(
-        (snap) => [
-          for (final d in snap.docs)
-            if (Page.fromSnapshot(d) case final page when page.kind.isSupported)
-              page,
-        ],
-      );
+      .map((snap) => [for (final d in snap.docs) Page.fromSnapshot(d)]);
 
   /// Makes a note and returns its ID at once: the write queues when offline.
   Future<String> createNote(
@@ -253,9 +250,25 @@ final pageRepositoryProvider = Provider<PageRepository>(
   ),
 );
 
-/// The signed-in person's own pages, trashed ones included.
-final myPagesProvider = StreamProvider<List<Page>>((ref) {
+/// The signed-in person's own pages of every kind, trashed ones included: for
+/// working out positions and moving a folder's pages. To show pages, use
+/// [myPagesProvider].
+final allMyPagesProvider = StreamProvider<List<Page>>((ref) {
   final uid = ref.watch(currentUserProvider.select((u) => u.value?.uid));
   if (uid == null) return Stream.value(const []);
   return ref.watch(pageRepositoryProvider).watchMyPages(uid);
 });
+
+/// The signed-in person's own pages that this build can show
+/// ([PageKind.isSupported]), trashed ones included. It updates a frame after
+/// [allMyPagesProvider]: fine to show, not to compare with a write just confirmed.
+final myPagesProvider = Provider<AsyncValue<List<Page>>>(
+  (ref) => ref
+      .watch(allMyPagesProvider)
+      .whenData(
+        (pages) => [
+          for (final p in pages)
+            if (p.kind.isSupported) p,
+        ],
+      ),
+);

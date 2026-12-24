@@ -899,6 +899,29 @@ void main() {
     expect((await _doc(db, 'p1'))['body'], 'one');
   });
 
+  testWidgets('Move to folder goes after a page this version can\'t show', (
+    tester,
+  ) async {
+    final db = await memberDb();
+    await seedFolder(db, 'a', 'Ideas', 1024);
+    await seedFolder(db, 'b', 'Work', 2048);
+    await seedNote(db, 'p1', title: 'Plan', folderId: 'a', position: 1024);
+    await seedNote(db, 'hidden', folderId: 'b', position: 4096);
+    await db.doc('pages/hidden').update({'kind': 'recipe'});
+    await pumpHome(tester, db);
+    await _open(tester, 'Ideas', 'Plan');
+    await tester.tap(find.byTooltip('Note menu'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Move to folder'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Work'));
+    await tester.pumpAndSettle();
+    expect(((await _doc(db, 'p1'))['folderPos'] as Map)[uid], {
+      'folderId': 'b',
+      'position': 5120,
+    });
+  });
+
   testWidgets('Move to folder changes this user\'s placement', (tester) async {
     final db = await memberDb();
     await seedFolder(db, 'a', 'Ideas', 1024);

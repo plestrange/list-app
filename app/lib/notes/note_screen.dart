@@ -143,8 +143,11 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
       // the window is reported as inactive.
       onInactive: kIsWeb ? _saveNow : null,
     );
+    // The stream itself, not myPagesProvider: that one is worked out from this and
+    // arrives a frame later, after a save's confirmation. The page would then still
+    // show the old saveId, look like someone else's save, and replace the text.
     ref.listenManual(
-      myPagesProvider,
+      allMyPagesProvider,
       (_, next) => _onPages(next),
       fireImmediately: true,
     );
@@ -432,7 +435,7 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
       uid,
       page,
       picked == unfiledId ? null : picked,
-      ref.read(myPagesProvider).value ?? const [],
+      ref.read(allMyPagesProvider).value ?? const [],
     );
   }
 
