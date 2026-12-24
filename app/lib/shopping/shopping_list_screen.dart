@@ -8,12 +8,15 @@ import '../data/page_repository.dart';
 import '../data/shopping_models.dart';
 import '../data/shopping_repository.dart';
 import '../folders/folder_dialogs.dart';
+import '../folders/folder_list.dart' show currentUid;
 import '../folders/trash_undo.dart';
 import '../notes/move_to_folder.dart';
 import 'add_box.dart';
 import 'entry_sheet.dart';
+import 'list_bar.dart';
 import 'list_providers.dart';
 import 'list_sections.dart';
+import 'check_history.dart';
 
 /// One shopping list: what's still to buy, under its aisles.
 class ShoppingListScreen extends ConsumerStatefulWidget {
@@ -26,12 +29,67 @@ class ShoppingListScreen extends ConsumerStatefulWidget {
 }
 
 class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
+  final _history = CheckHistory();
+  late final ShoppingRepository _repo;
+  late ScaffoldMessengerState _messenger;
+
+  /// The Checked bar, while it shows.
+  ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? _bar;
+
   @override
   void initState() {
     super.initState();
-    unawaited(
-      ref.read(shoppingRepositoryProvider).deleteOldChecked(widget.pageId),
+    _repo = ref.read(shoppingRepositoryProvider);
+    unawaited(_repo.deleteOldChecked(widget.pageId));
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _messenger = ScaffoldMessenger.of(context);
+  }
+
+  @override
+  void dispose() {
+    // Its history goes with this screen. Not at once: the tree is locked here.
+    scheduleMicrotask(() {
+      if (_messenger.mounted) _bar?.close();
+    });
+    super.dispose();
+  }
+
+  void _check(ShoppingEntry entry) {
+    _repo.checkEntry(widget.pageId, entry.id, currentUid(ref));
+    _history.add(entry.id);
+    _showChecked(entry);
+  }
+
+  void _showChecked(ShoppingEntry entry) {
+    final bar = showListBar(
+      _messenger,
+      'Checked ${entry.name}',
+      onUndo: () => _undo(entry.id),
     );
+    _bar = bar;
+    unawaited(
+      bar.closed.then((_) {
+        if (_bar == bar) _bar = null;
+      }),
+    );
+  }
+
+  /// Puts back [entryId], if that can still be done, and offers the check before.
+  void _undo(String entryId) {
+    if (!mounted) return;
+    final entries =
+        ref.read(entriesProvider(widget.pageId)).value ??
+        const <ShoppingEntry>[];
+    final uid = currentUid(ref);
+    if (_history.latest(entries, uid)?.id == entryId) {
+      _repo.undoCheck(widget.pageId, entryId);
+      _history.remove(entryId);
+    }
+    if (_history.latest(entries, uid) case final before?) _showChecked(before);
   }
 
   Future<void> _rename(Page page) async {
@@ -159,6 +217,11 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
 
   Widget _row(Page page, ShoppingEntry entry) => ListTile(
     key: ValueKey(entry.id),
+    leading: Checkbox(
+      value: false,
+      semanticLabel: 'Check off ${entry.name}',
+      onChanged: (_) => _check(entry),
+    ),
     title: Text(entry.name),
     subtitle: entry.note.isEmpty ? null : Text(entry.note),
     onTap: () => unawaited(showEntrySheet(context, page: page, entry: entry)),
