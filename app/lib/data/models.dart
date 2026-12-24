@@ -95,6 +95,9 @@ class Folder {
   final DateTime? updatedAt;
 }
 
+/// How long a page stays in Trash before it is deleted for good.
+const trashKeep = Duration(days: 30);
+
 class Page {
   const Page({
     required this.id,
@@ -173,6 +176,13 @@ class Page {
   /// A shopping list's aisle IDs in walking order. Aisles missing from it go at
   /// the end; IDs of deleted aisles are ignored. Empty on other kinds.
   final List<String> defaultAisleOrder;
+
+  /// Whether its time in Trash is up at [now]. It may be partly deleted already,
+  /// so it is no longer offered for restoring. False while [deletedAt] is pending.
+  bool trashExpired(DateTime now) {
+    final at = deletedAt;
+    return at != null && !at.isAfter(now.subtract(trashKeep));
+  }
 
   /// Where this page sits for [uid], or null (Unfiled, after the positioned pages).
   Placement? placementFor(String uid) => folderPos[uid];

@@ -11,12 +11,14 @@ import 'package:unorm_dart/unorm_dart.dart' as unorm;
 /// is never shown, so it needn't be a real word: "cookie" and "cookies" both
 /// become "cooky".
 String itemKey(String name) {
-  // The phone and the web lowercase these two letters differently.
+  // The phone and the web lowercase İ and a final Σ differently. (They also differ
+  // on some capitals of rare scripts, such as Cherokee; left alone.)
   final lower = unorm
       .nfc(name)
       .replaceAll('\u0130', 'i')
       .toLowerCase()
-      .replaceAll('\u03c2', '\u03c3');
+      .replaceAll('\u03c2', '\u03c3')
+      .replaceAll('\u2019', "'");
   final words = unorm.nfc(lower).trim().split(_spaces);
   words.last = _singular(words.last);
 

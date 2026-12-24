@@ -7,6 +7,7 @@ import {
   getDoc,
   getDocs,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -278,10 +279,15 @@ test('a full purge batch under a trashed list is accepted', async () => {
   await Promise.all(
     Array.from({ length: maxBatchWrites }, (_, i) => seed(env, `pages/p/rememberedItems/i-${i}`, remembered())),
   );
+  // As the app does it: a transaction that first checks the list is still in Trash.
   const db = alice();
-  const batch = writeBatch(db);
-  for (let i = 0; i < maxBatchWrites; i++) batch.delete(doc(db, `pages/p/rememberedItems/i-${i}`));
-  await assertSucceeds(batch.commit());
+  await assertSucceeds(
+    runTransaction(db, async (tx) => {
+      expect((await tx.get(doc(db, 'pages/p'))).data()?.deletedAt).toBeDefined();
+      for (let i = 0; i < maxBatchWrites; i++) tx.delete(doc(db, `pages/p/rememberedItems/i-${i}`));
+    }),
+  );
+  expect((await getDocs(collection(db, 'pages/p/rememberedItems'))).size).toBe(0);
 });
 
 test('a list and its children are not deleted in one batch, but children first then the page', async () => {

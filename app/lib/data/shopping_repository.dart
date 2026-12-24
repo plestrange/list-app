@@ -184,6 +184,7 @@ class ShoppingRepository {
       _pending.track(_entries(listId).doc(entryId).delete());
 
   /// Undoes [deleteEntry] on an unchecked [entry]: the same entry under its old ID.
+  /// TODO(stage 5): the rules refuse this for an entry the other person added.
   void restoreEntry(String listId, ShoppingEntry entry) => _pending.track(
     _entries(listId).doc(entry.id).set({
       'name': entry.name,

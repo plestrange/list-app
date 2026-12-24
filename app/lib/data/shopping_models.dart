@@ -40,10 +40,11 @@ class RememberedItem {
     DocumentSnapshot<Map<String, Object?>> snap,
   ) {
     final d = snap.data() ?? const <String, Object?>{};
+    final aisle = d['aisleId'];
     return RememberedItem(
       key: snap.id,
       name: _text(d['name']),
-      aisleId: _text(d['aisleId']),
+      aisleId: aisle is String ? aisle : null,
       lastUsed: readTime(d['lastUsed']),
     );
   }
@@ -52,8 +53,9 @@ class RememberedItem {
   final String key;
   final String name;
 
-  /// The aisle the person chose; empty when they never have (the rules decide).
-  final String aisleId;
+  /// The aisle the person chose, empty for Other; null when they never have, and
+  /// the aisle rules decide.
+  final String? aisleId;
 
   /// Null while the server's time is on its way (treat that as now).
   final DateTime? lastUsed;

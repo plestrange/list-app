@@ -163,7 +163,7 @@ class PageRepository {
   /// knows their subcollections. A shopping list goes through [purgeList]; one
   /// that fails (offline, say) is left for the next start.
   Future<int> purgeExpired(String uid, {DateTime? now}) async {
-    final cutoff = (now ?? DateTime.now()).subtract(const Duration(days: 30));
+    final cutoff = (now ?? DateTime.now()).subtract(trashKeep);
     final snap = await _pages.where('ownerUid', isEqualTo: uid).get();
     var count = 0;
     final lists = <String>[];
@@ -198,12 +198,17 @@ class PageRepository {
   /// it goes first and the page last, in a write of its own, so when this stops
   /// partway the page is still in Trash and the next start finishes.
   ///
-  /// Reads only from the server: this device's copy may not know yet that the
-  /// list was restored on another, and deleting its items couldn't be undone.
+  /// The list may be restored on another device at any time, and deleting its
+  /// items couldn't be undone. So this reads only from the server, and each batch
+  /// is a transaction that first checks the list is still in Trash.
   @visibleForTesting
   Future<bool> purgeList(String id, DateTime cutoff) async {
-    final deletedAt = (await fetchFromServer(id))?.deletedAt;
-    if (deletedAt == null || deletedAt.isAfter(cutoff)) return false;
+    bool expired(Page? page) {
+      final at = page?.deletedAt;
+      return at != null && !at.isAfter(cutoff);
+    }
+
+    if (!expired(await fetchFromServer(id))) return false;
     final page = _pages.doc(id);
     // Goes round again until a whole pass finds nothing, as something may be
     // added under the list meanwhile.
@@ -220,11 +225,14 @@ class PageRepository {
                   .docs;
           if (docs.isEmpty) break;
           found = true;
-          final batch = _db.batch();
-          for (final d in docs) {
-            batch.delete(d.reference);
-          }
-          await batch.commit();
+          final deleted = await _db.runTransaction((tx) async {
+            if (!expired(Page.fromSnapshot(await tx.get(page)))) return false;
+            for (final d in docs) {
+              tx.delete(d.reference);
+            }
+            return true;
+          });
+          if (!deleted) return false;
         }
       }
     }

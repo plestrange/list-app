@@ -182,6 +182,30 @@ void main() {
       expect(await repo.purgeList('gone', cutoff), isFalse);
     });
 
+    test('stops when the list is restored while it is being emptied', () async {
+      final db = FakeFirebaseFirestore();
+      await seedList(db, 'l', entries: 450, trashedDaysAgo: 45);
+      // Restored from another device as soon as the first entries go.
+      var restored = false;
+      final sub = db.collection('pages/l/shoppingEntries').snapshots().listen((
+        snap,
+      ) {
+        if (snap.docs.length == 450 || restored) return;
+        restored = true;
+        db.doc('pages/l').update({'deletedAt': FieldValue.delete()});
+      });
+      await pumpEventQueue();
+      expect(await PageRepository(db).purgeList('l', cutoff), isFalse);
+      await pumpEventQueue();
+      await sub.cancel();
+      expect(restored, isTrue);
+      expect(
+        (await db.collection('pages/l/shoppingEntries').get()).docs,
+        isNotEmpty,
+      );
+      expect((await db.doc('pages/l').get()).exists, isTrue);
+    });
+
     test('a list that fails does not stop the others or the notes', () async {
       final db = FakeFirebaseFirestore();
       await seedList(db, 'bad', trashedDaysAgo: 45);
@@ -193,6 +217,23 @@ void main() {
       final left = (await db.collection('pages').get()).docs.map((d) => d.id);
       expect(left, ['bad']);
     });
+  });
+
+  testWidgets('Trash leaves out a page past its 30 days, which may be partly '
+      'emptied already', (tester) async {
+    final db = await memberDb();
+    await seedNote(db, 'kept', title: 'Kept');
+    await pumpHome(tester, db);
+    await tester.tap(find.byTooltip('Trash'));
+    await tester.pumpAndSettle();
+    final now = DateTime.now();
+    await _trashedAt(db, 'kept', now.subtract(const Duration(days: 29)));
+    // Expired after the start's purge, so still in the database.
+    await seedNote(db, 'expired', title: 'Expired');
+    await _trashedAt(db, 'expired', now.subtract(const Duration(days: 31)));
+    await tester.pumpAndSettle();
+    expect(find.text('Kept'), findsOneWidget);
+    expect(find.text('Expired'), findsNothing);
   });
 
   testWidgets('Trash lists trashed pages newest first, says "Pages in Trash '

@@ -44,6 +44,8 @@ const _keys = {
   'greens beans': 'i-greens bean',
   // No letter before the s.
   "Lay's": "i-lay's",
+  // Some keyboards type a curly apostrophe.
+  'Lay\u2019s': "i-lay's",
   // Composed and decomposed accents.
   'cafe\u0301': 'i-caf\u00e9',
   'caf\u00e9': 'i-caf\u00e9',

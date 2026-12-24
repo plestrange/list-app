@@ -170,6 +170,18 @@ void main() {
     expect(r['aisleId'], 'a2');
   });
 
+  test('choosing Other is remembered as a choice, unlike never '
+      'choosing', () async {
+    final id = repo.addEntry(list, uid, name: 'Batteries', position: 1024);
+    await pumpEventQueue();
+    Future<String?> remembered() async =>
+        (await repo.watchRememberedItems(list).first).single.aisleId;
+    expect(await remembered(), isNull);
+    repo.setEntryAisle(list, await entry(id), '', position: 1024);
+    await pumpEventQueue();
+    expect(await remembered(), '');
+  });
+
   test('renameEntry remembers the new name and leaves the old item', () async {
     final id = repo.addEntry(list, uid, name: 'Milk', position: 1024);
     await pumpEventQueue();
@@ -258,7 +270,7 @@ void main() {
     final e = await entry('e');
     expect((e.name, e.aisleId, e.checked, e.checkedAt), ('', '', false, null));
     final r = (await repo.watchRememberedItems(list).first).single;
-    expect((r.name, r.aisleId, r.lastUsed), ('', '', null));
+    expect((r.name, r.aisleId, r.lastUsed), ('', null, null));
     final a = (await repo.watchAisles(list).first).single;
     expect((a.name, a.ruleAisle), ('', null));
   });
