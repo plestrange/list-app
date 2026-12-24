@@ -128,14 +128,14 @@ void main() {
     expect(find.text('Gone'), findsNothing);
   });
 
-  testWidgets('shopping and recipe pages are not shown, counted or found '
+  testWidgets('pages this version can\'t show are not shown, counted or found '
       'by search', (tester) async {
     final db = await memberDb();
     await seedFolder(db, 'a', 'Recipes', 1024);
     await seedPage(db, 'p1', 'Live soup', folderId: 'a', position: 1024);
     await seedPage(db, 'p2', 'Groceries soup', folderId: 'a', position: 2048);
     await seedPage(db, 'p3', 'Stew soup', folderId: null, position: 1024);
-    await db.collection('pages').doc('p2').update({'kind': 'shopping'});
+    await db.collection('pages').doc('p2').update({'kind': 'pantry'});
     await db.collection('pages').doc('p3').update({'kind': 'recipe'});
     await pumpHome(tester, db);
     expect(find.text('1 page'), findsOneWidget); // Recipes
@@ -338,6 +338,49 @@ void main() {
     });
     expect(find.byTooltip('Done'), findsOneWidget);
   });
+
+  testWidgets('section menu Delete also moves a page this version can\'t show, '
+      'and Undo puts it back', (tester) async {
+    final db = await memberDb();
+    await seedFolder(db, 'a', 'Recipes', 1024);
+    await seedPage(db, 'hidden', 'Stew', folderId: 'a', position: 1024);
+    await db.doc('pages/hidden').update({'kind': 'recipe'});
+    await pumpHome(tester, db);
+    await _menu(tester, 'a', 'Delete');
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.pumpAndSettle();
+    Future<Object?> folderOfHidden() async =>
+        (await db.doc('pages/hidden').get())['folderPos'][uid]['folderId'];
+    expect(await folderOfHidden(), isNull);
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    expect(await folderOfHidden(), 'a');
+  });
+
+  for (final (where, folderId) in [('menu', 'a'), ('button', null)]) {
+    testWidgets('a new note ($where) goes after a page this version can\'t '
+        'show', (tester) async {
+      final db = await memberDb();
+      await seedFolder(db, 'a', 'Recipes', 1024);
+      await seedPage(db, 'p1', 'Soup', folderId: folderId, position: 1024);
+      await seedPage(db, 'hidden', 'Stew', folderId: folderId, position: 4096);
+      await db.doc('pages/hidden').update({'kind': 'recipe'});
+      await pumpHome(tester, db);
+      if (where == 'menu') {
+        await _menu(tester, 'a', 'New note');
+      } else {
+        await tester.tap(find.byTooltip('New note').first);
+        await tester.pumpAndSettle();
+      }
+      final created = (await db.collection('pages').get()).docs.singleWhere(
+        (d) => d.id != 'p1' && d.id != 'hidden',
+      );
+      expect((created['folderPos'] as Map)[uid], {
+        'folderId': folderId,
+        'position': 5120,
+      });
+    });
+  }
 
   testWidgets('home New note creates it in Unfiled', (tester) async {
     final db = await memberDb();

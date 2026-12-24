@@ -6,7 +6,7 @@ This file is the durable, versionable record. The [data model page](https://clau
 
 The diagram is a [Mermaid](https://mermaid.js.org/) `erDiagram`, which GitHub renders. Mermaid can't group collections by zone, so the page has a hand-laid, colour-coded version.
 
-_Last updated: 2026-12-19_
+_Last updated: 2026-12-24_
 
 ## Conventions
 
@@ -14,7 +14,7 @@ _Last updated: 2026-12-19_
 - **IDs are made on the device** (Firestore's random 20-character IDs), so something created offline keeps its identity when it syncs. The exception is `rememberedItems`, whose ID is the item's cleaned-up name (see below).
 - **Every document has `createdAt` and `updatedAt`.** Keep's own times carry over on import. These fields are left out of the tables below.
 - **A page's `updatedAt` marks a change to the page itself;** filing or reordering it in your own folders (`folderPos`) does not change it.
-- **Only pages go to Trash.** Deleting a page sets `deletedAt` on the page alone, and restoring clears it, so both are one atomic write however many documents sit under the page. Only the page's owner can trash, restore or permanently delete it. Writes under a trashed page are still allowed, so the other person's offline edits survive a mistaken delete and come back on restore; the rules refuse writes under a page only once it no longer exists. Emptying needs no server: when the owner's app starts, it permanently deletes each of their pages that has been in Trash for 30 days or more, deleting the subcollections in batches, checking again that none are left, and deleting the page last, in a write of its own. Rules on a subcollection check its page with `getAfter()`, which sees the result of the whole batch, so creating a list with its starter aisles (or a recipe with its ingredients) in one batch works. Firestore caps the documents a request's rules may look up (members and page for each child write); stage 4 tests batches at their real size (a list with its starter aisles, deleting 50 day-old checked items, a converted note's list, a purge batch) and sets the app's batch size to what passes. If the app stops partway, the page is still in Trash and the next start finishes the job. For the other person, a shared page in Trash stays in their app, read-only, with a banner "In <owner>'s Trash, deleted on <date>" (decided 2026-12-19); the app stops editing it, while the rules still accept edits they queued offline before they saw it. Everything else (a shopping item, an aisle, a remembered item, a folder) is deleted for real, with an undo snackbar. Checked shopping items have no snackbar: they leave the list at once, Undo brings them back, and the app deletes them a day later (stage 4, below). *(Changed 2026-12-19 from a Firestore TTL policy after the PR #10 review: TTL doesn't cascade, and stamping and clearing hundreds of child documents isn't atomic.)*
+- **Only pages go to Trash.** Deleting a page sets `deletedAt` on the page alone, and restoring clears it, so both are one atomic write however many documents sit under the page. Only the page's owner can trash, restore or permanently delete it. Writes under a trashed page are still allowed, so the other person's offline edits survive a mistaken delete and come back on restore; the rules refuse writes under a page only once it no longer exists. Emptying needs no server: when the owner's app starts, it permanently deletes each of their pages that has been in Trash for 30 days or more, deleting the subcollections in batches (each a transaction that first checks the page is still in Trash, so restoring it on another device stops the rest), checking again that none are left, and deleting the page last, in a write of its own. Rules on a subcollection check its page with `getAfter()`, which sees the result of the whole batch, so creating a list with its starter aisles (or a recipe with its ingredients) in one batch works. Firestore caps the documents a request's rules may look up (members and page for each child write); every write to one list looks up the same two, which count once, so a batch never spans two lists, and the app keeps each to 200 writes at most (measured on the emulator on 2026-12-24: one list's batch passed at every size up to 500, one touching 10 lists was refused). If the app stops partway, the page is still in Trash and the next start finishes the job; a page past its 30 days is no longer offered for restoring, since some of it may be gone. For the other person, a shared page in Trash stays in their app, read-only, with a banner "In <owner>'s Trash, deleted on <date>" (decided 2026-12-19); the app stops editing it, while the rules still accept edits they queued offline before they saw it. Everything else (a shopping item, an aisle, a remembered item, a folder) is deleted for real, with an undo snackbar. Checked shopping items have no snackbar: they leave the list at once, Undo brings them back, and the app deletes them a day later (stage 4, below). *(Changed 2026-12-19 from a Firestore TTL policy after the PR #10 review: TTL doesn't cascade, and stamping and clearing hundreds of child documents isn't atomic.)*
 - **Every page is created with `folderPos`, `newFor` and `sharedWith` present** (usually `{}`, `[]`, `[]`; a conflicted copy of a shared note starts already shared, which stage 5's rules allow and test), **and every note also with `body` (possibly empty), `saveId`, `baseSaveId` (equal to that `saveId`) and `lastSaveBy: {<your uid>: <that saveId>}`**, so the rules that compare old and new values of those fields always have something to compare.
 - **Writes to an existing document change named fields only:** `update()` with dotted paths (`folderPos.<uid>`, `storeAisleOrders.<storeId>`, `title`, `checked`), never `set()` and never a whole map. This holds for pages, shopping entries, stores, aisles and folders alike. Firestore merges concurrent writes to different fields of a document only this way, so one person's change doesn't undo the other's. An `update()` on a document deleted meanwhile fails instead of bringing it back half-empty. Because one failed write refuses its whole batch, a write that might target a document removed or unshared meanwhile goes on its own, never in a batch with others: an entry's change and its remembered item's are separate writes, and deleting a folder is one write for the folder plus one per page placement (a placement that fails is harmless, since a missing folder counts as Unfiled). Batches are kept for documents created together (a list and its starter aisles) and for deletes. Remembered items and households are the exceptions, below.
 - **Each shopping item is its own document**, so checking off milk in the store while your partner adds eggs at home never overwrite each other. Firestore merges at the document level.
@@ -79,6 +79,7 @@ erDiagram
     }
     AISLES {
         string name
+        string ruleAisle
     }
     REMEMBERED_ITEMS {
         string name
@@ -212,17 +213,18 @@ Each list has its own aisles, so Hardware's Lumber never shows on Grocery. A new
 | Field | Type | Notes |
 |---|---|---|
 | `name` | string | e.g. Produce, Lumber |
+| `ruleAisle` | string | The starter aisle it was made from, e.g. `produce`, so the aisle rules still find it after a rename. Set only at creation, never changed; absent on aisles you add |
 
 ### `pages/{pageId}/rememberedItems/{key}`
 
 Everything ever added to this list, kept after its entries are cleared. Used for suggestions and to remember your aisle and store choices. Access as its page.
 
-The document ID is the **cleaned-up name**: Unicode-normalized to NFC (so composed and decomposed accents match), lowercase, trimmed, spaces collapsed, and plurals made singular by a few cautious rules plus an exception list (so "hummus" and "glasses" survive), then escaped into a valid ID (`%` and `/` percent-encoded, an `i-` prefix so `.`, `..` and `__…__` can't occur, then cut to at most 400 bytes on a character boundary, after encoding). **The key function is frozen once shipped:** both phones may run different builds, so changing the rules would give the same thing two keys. Better plural handling goes into how suggestions match, never into the key; a key change would need a migration. A name-based ID means the app can look an item up directly while you type, and two phones adding the same thing offline write to the same document instead of making duplicates.
+The document ID is the **cleaned-up name**: Unicode-normalized to NFC (so composed and decomposed accents match), lowercase, curly apostrophes made straight, trimmed, spaces collapsed, and plurals made singular by a few cautious rules plus an exception list (so "hummus" and "glasses" survive), then escaped into a valid ID (`%` and `/` percent-encoded, an `i-` prefix so `.`, `..` and `__…__` can't occur, then cut to at most 400 bytes on a character boundary, after encoding). **The key function is frozen once shipped:** both phones may run different builds, so changing the rules would give the same thing two keys. Better plural handling goes into how suggestions match, never into the key; a key change would need a migration. A name-based ID means the app can look an item up directly while you type, and two phones adding the same thing offline write to the same document instead of making duplicates.
 
 | Field | Type | Notes |
 |---|---|---|
 | `name` | string | As last typed, e.g. Red onions |
-| `aisleId` | string | → this list's `aisles`. Your choice, which beats the aisle rules. Updated whenever you change an entry's aisle |
+| `aisleId` | string | → this list's `aisles`. Your choice, which beats the aisle rules; empty = you chose Other, absent = never chosen. Updated whenever you change an entry's aisle |
 | `storeIds` | array of string | → `stores`. Updated whenever you change an entry's store tags; copied onto the entry when it's added again |
 | `lastUsed` | timestamp | Suggestions sort by this, newest first |
 
@@ -244,7 +246,7 @@ One thing to buy, shown under its aisle. Access as its page.
 | `checkedAt` | timestamp | `serverTimestamp()` when checked; cleared by Undo. When a list opens, the app deletes entries whose confirmed `checkedAt` is more than a day before the device's clock (never one whose time is still pending) |
 | `position` | number | Within its aisle |
 | `addedBy` | string | → `users`. Set once |
-| `checkedBy` | string | → `users`. Who last checked it. Empty when unchecked: Undo clears `checked`, `checkedAt` and `checkedBy` in one `update()` |
+| `checkedBy` | string | → `users`. Who checked it. If both people check it offline, the first to reach the server counts, and only that person's Undo works. Empty when unchecked: Undo clears `checked`, `checkedAt` and `checkedBy` in one `update()` |
 
 ### Recipes (round 2): fields on the page when `kind` is `recipe`
 

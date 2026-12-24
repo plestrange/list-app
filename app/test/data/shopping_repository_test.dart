@@ -1,0 +1,309 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:lists/data/models.dart';
+import 'package:lists/data/pending_deletes.dart';
+import 'package:lists/data/shopping_models.dart';
+import 'package:lists/data/shopping_repository.dart';
+import 'package:lists/shopping/aisle_rules.dart';
+
+const uid = 'u1';
+const list = 'l1';
+const _entries = 'pages/$list/shoppingEntries';
+const _remembered = 'pages/$list/rememberedItems';
+
+/// Exactly what the rules accept on an unchecked entry.
+const _entryKeys = {
+  'name',
+  'aisleId',
+  'note',
+  'checked',
+  'position',
+  'addedBy',
+  'checkedBy',
+  'createdAt',
+  'updatedAt',
+};
+
+void main() {
+  late FakeFirebaseFirestore db;
+  late PendingDeletes pending;
+  late ShoppingRepository repo;
+
+  setUp(() {
+    db = FakeFirebaseFirestore();
+    pending = PendingDeletes();
+    repo = ShoppingRepository(db, pending: pending);
+  });
+
+  Future<Map<String, Object?>?> data(String path) async {
+    await pumpEventQueue();
+    return (await db.doc(path).get()).data();
+  }
+
+  Future<ShoppingEntry> entry(String id) async =>
+      (await repo.watchEntries(list).first).singleWhere((e) => e.id == id);
+
+  group('createList', () {
+    const placement = Placement(folderId: 'f1', position: 2048);
+
+    test('writes the page and its starter aisles, in order', () async {
+      final id = repo.createList(
+        uid,
+        placement: placement,
+        title: 'Grocery',
+        starterAisles: const [
+          RuleAisle(key: 'produce', name: 'Produce', phrases: []),
+          RuleAisle(key: 'dairy-eggs', name: 'Dairy & eggs', phrases: []),
+        ],
+      );
+      final page = (await data('pages/$id'))!;
+      // Exactly the fields the rules accept.
+      expect(page.keys.toSet(), {
+        'kind',
+        'title',
+        'ownerUid',
+        'sharedWith',
+        'folderPos',
+        'newFor',
+        'defaultAisleOrder',
+        'createdAt',
+        'updatedAt',
+      });
+      expect(page['kind'], 'shopping');
+      expect(page['title'], 'Grocery');
+      expect(page['ownerUid'], uid);
+      expect(page['folderPos'], {
+        uid: {'folderId': 'f1', 'position': 2048},
+      });
+      final order = Page.fromSnapshot(await db.doc('pages/$id').get())
+          .defaultAisleOrder;
+      final aisles = {
+        for (final a in await repo.watchAisles(id).first) a.id: a,
+      };
+      expect(aisles, hasLength(2));
+      expect(
+        [for (final a in order) (aisles[a]!.name, aisles[a]!.ruleAisle)],
+        [('Produce', 'produce'), ('Dairy & eggs', 'dairy-eggs')],
+      );
+      expect((await data('pages/$id/aisles/${order.first}'))!.keys.toSet(), {
+        'name',
+        'ruleAisle',
+        'createdAt',
+        'updatedAt',
+      });
+    });
+
+    test('with no starter aisles has none', () async {
+      final id = repo.createList(uid, placement: placement);
+      expect((await data('pages/$id'))!['defaultAisleOrder'], isEmpty);
+      expect(await repo.watchAisles(id).first, isEmpty);
+    });
+  });
+
+  group('addEntry', () {
+    test('writes the entry and remembers the name, not the aisle', () async {
+      final id = repo.addEntry(
+        list,
+        uid,
+        name: '  Red onions ',
+        position: 1024,
+        aisleId: 'a1',
+        note: '2 lb',
+      );
+      final d = (await data('$_entries/$id'))!;
+      expect(d.keys.toSet(), _entryKeys);
+      expect(d['name'], 'Red onions');
+      expect(d['aisleId'], 'a1');
+      expect(d['note'], '2 lb');
+      expect(d['checked'], false);
+      expect(d['position'], 1024);
+      expect(d['addedBy'], uid);
+      expect(d['checkedBy'], '');
+      final r = (await data('$_remembered/i-red onion'))!;
+      expect(r.keys.toSet(), {'name', 'lastUsed'});
+      expect(r['name'], 'Red onions');
+    });
+
+    test('again keeps the remembered aisle and makes a second entry', () async {
+      final first = repo.addEntry(list, uid, name: 'Milk', position: 1024);
+      await pumpEventQueue();
+      repo.setEntryAisle(list, await entry(first), 'a1', position: 1024);
+      await pumpEventQueue();
+      final second = repo.addEntry(list, uid, name: 'milk', position: 2048);
+      expect(second, isNot(first));
+      expect((await data('$_remembered/i-milk'))!['aisleId'], 'a1');
+      expect(await repo.watchEntries(list).first, hasLength(2));
+      expect(await repo.watchRememberedItems(list).first, hasLength(1));
+    });
+
+    test("doesn't wait for the server, and counts as pending until its writes "
+        'land', () async {
+      final id = repo.addEntry(list, uid, name: 'Milk', position: 1024);
+      expect(id, isNotEmpty);
+      expect(pending.any, isTrue);
+      await pumpEventQueue();
+      expect(pending.any, isFalse);
+    });
+
+    test('with a blank name throws and writes nothing', () async {
+      expect(
+        () => repo.addEntry(list, uid, name: '  ', position: 1),
+        throwsArgumentError,
+      );
+      expect(() => repo.renameEntry(list, 'e', ' '), throwsArgumentError);
+      await pumpEventQueue();
+      expect((await db.collection(_entries).get()).docs, isEmpty);
+      expect((await db.collection(_remembered).get()).docs, isEmpty);
+    });
+  });
+
+  test('setEntryAisle moves the entry and remembers the aisle', () async {
+    final id = repo.addEntry(list, uid, name: 'Milk', position: 1024);
+    await pumpEventQueue();
+    repo.setEntryAisle(list, await entry(id), 'a2', position: 4096);
+    final d = (await data('$_entries/$id'))!;
+    expect(d['aisleId'], 'a2');
+    expect(d['position'], 4096);
+    final r = (await data('$_remembered/i-milk'))!;
+    expect(r.keys.toSet(), {'name', 'lastUsed', 'aisleId'});
+    expect(r['aisleId'], 'a2');
+  });
+
+  test('choosing Other is remembered as a choice, unlike never '
+      'choosing', () async {
+    final id = repo.addEntry(list, uid, name: 'Batteries', position: 1024);
+    await pumpEventQueue();
+    Future<String?> remembered() async =>
+        (await repo.watchRememberedItems(list).first).single.aisleId;
+    expect(await remembered(), isNull);
+    repo.setEntryAisle(list, await entry(id), '', position: 1024);
+    await pumpEventQueue();
+    expect(await remembered(), '');
+  });
+
+  test('renameEntry remembers the new name and leaves the old item', () async {
+    final id = repo.addEntry(list, uid, name: 'Milk', position: 1024);
+    await pumpEventQueue();
+    repo.renameEntry(list, id, ' Oat milk ');
+    expect((await data('$_entries/$id'))!['name'], 'Oat milk');
+    expect((await data('$_remembered/i-oat milk'))!['name'], 'Oat milk');
+    expect((await data('$_remembered/i-milk'))!['name'], 'Milk');
+  });
+
+  test('setEntryNote and setEntryPosition change their field only', () async {
+    final id = repo.addEntry(list, uid, name: 'Milk', position: 1024);
+    await pumpEventQueue();
+    repo
+      ..setEntryNote(list, id, '2 cans')
+      ..setEntryPosition(list, id, 512);
+    final d = (await data('$_entries/$id'))!;
+    expect(d.keys.toSet(), _entryKeys);
+    expect((d['note'], d['position'], d['name']), ('2 cans', 512, 'Milk'));
+  });
+
+  test('checkEntry records who and when; undoCheck clears all three', () async {
+    final id = repo.addEntry(list, uid, name: 'Milk', position: 1024);
+    await pumpEventQueue();
+    repo.checkEntry(list, id, 'u2');
+    var d = (await data('$_entries/$id'))!;
+    expect(d['checked'], true);
+    expect(d['checkedAt'], isA<Timestamp>());
+    expect(d['checkedBy'], 'u2');
+    repo.undoCheck(list, id);
+    d = (await data('$_entries/$id'))!;
+    expect(d.keys.toSet(), _entryKeys);
+    expect((d['checked'], d['checkedBy']), (false, ''));
+  });
+
+  test('undoCheck on a deleted entry does nothing', () async {
+    repo.undoCheck(list, 'gone');
+    expect(await data('$_entries/gone'), isNull);
+    expect(pending.any, isFalse);
+  });
+
+  test('restoreEntry gives a deleted entry back as it was', () async {
+    final id = repo.addEntry(
+      list,
+      uid,
+      name: 'Milk',
+      position: 1024,
+      aisleId: 'a1',
+      note: 'oat',
+    );
+    final before = (await data('$_entries/$id'))!;
+    final e = await entry(id);
+    repo.deleteEntry(list, id);
+    expect(await data('$_entries/$id'), isNull);
+    repo.restoreEntry(list, e);
+    final after = (await data('$_entries/$id'))!;
+    expect(after..remove('updatedAt'), before..remove('updatedAt'));
+  });
+
+  test('entries come in position order, ties by ID, and remembered items '
+      'newest first', () async {
+    for (final (id, at) in [('c', 2.0), ('b', 1.0), ('a', 2.0)]) {
+      await db.doc('$_entries/$id').set({'name': id, 'position': at});
+    }
+    expect(
+      [for (final e in await repo.watchEntries(list).first) e.id],
+      ['b', 'a', 'c'],
+    );
+    for (final (key, day) in [('i-old', 1), ('i-new', 9), ('i-mid', 5)]) {
+      await db.doc('$_remembered/$key').set({
+        'name': key,
+        'lastUsed': Timestamp.fromDate(DateTime(2026, 1, day)),
+      });
+    }
+    // Still waiting for its server time: just used.
+    await db.doc('$_remembered/i-now').set({'name': 'x', 'lastUsed': null});
+    expect(
+      [for (final r in await repo.watchRememberedItems(list).first) r.key],
+      ['i-now', 'i-new', 'i-mid', 'i-old'],
+    );
+  });
+
+  test('documents with missing or mistyped fields still read', () async {
+    await db.doc('$_entries/e').set({'name': 7, 'position': 'x', 'checked': 1});
+    await db.doc('$_remembered/i-x').set({'name': 7, 'aisleId': 7});
+    await db.doc('pages/$list/aisles/a').set({'name': 7, 'ruleAisle': 7});
+    final e = await entry('e');
+    expect((e.name, e.aisleId, e.checked, e.checkedAt), ('', '', false, null));
+    final r = (await repo.watchRememberedItems(list).first).single;
+    expect((r.name, r.aisleId, r.lastUsed), ('', null, null));
+    final a = (await repo.watchAisles(list).first).single;
+    expect((a.name, a.ruleAisle), ('', null));
+  });
+
+  group('deleteOldChecked', () {
+    final now = DateTime(2026, 6, 2, 12);
+    Future<void> seed(String id, {bool checked = true, Duration? ago}) =>
+        db.doc('$_entries/$id').set({
+          'name': id,
+          'checked': checked,
+          'checkedAt': ago == null
+              ? null
+              : Timestamp.fromDate(now.subtract(ago)),
+        });
+
+    test('deletes only entries confirmed checked over a day ago', () async {
+      await seed('old', ago: const Duration(hours: 25));
+      await seed('recent', ago: const Duration(hours: 23));
+      await seed('pending');
+      await seed('unchecked', checked: false);
+      expect(await repo.deleteOldChecked(list, now: now), 1);
+      await pumpEventQueue();
+      final left = (await db.collection(_entries).get()).docs;
+      expect(left.map((d) => d.id).toSet(), {'recent', 'pending', 'unchecked'});
+    });
+
+    test('takes more than one batch in its stride', () async {
+      for (var i = 0; i < 250; i++) {
+        await seed('e$i', ago: const Duration(days: 2));
+      }
+      expect(await repo.deleteOldChecked(list, now: now), 250);
+      await pumpEventQueue();
+      expect((await db.collection(_entries).get()).docs, isEmpty);
+    });
+  });
+}

@@ -127,6 +127,7 @@ td:nth-child(2){color:var(--muted);font-size:13px;white-space:nowrap}
   <section>
     <h2>Change log</h2>
     <div class="log">
+      <div><time>2026-12-24</time><span>Stage 4 PR 11a. Aisles gain <code>ruleAisle</code>, set only at creation. An entry that is already checked can't be checked again, and only the person who checked it can undo it. Batches: at most 200 writes, never spanning two lists. <code>storeIds</code> and <code>storeAisleOrders</code> arrive with PR 12a.</span></div>
       <div><time>2026-12-23</time><span>Stage 4 starts. Undo for check-offs decided: one at a time, newest first, kept on the phone; nothing new stored. Convert decided: a new list in the same folder, the note to Trash; unticked lines become items, ticked lines remembered items only, other text stays in the trashed note.</span></div>
       <div><time>2026-12-23</time><span>Checked shopping items leave the list at once: hidden when checked, deleted by the app a day later; no Checked group or Clear checked. Adding while filtered to a store tags the item with it. Aisles made from the starter set gain <code>ruleAisle</code> (stage 4 PR 11a) so rules survive a rename. No AnyList import.</span></div>
       <div><time>2026-12-19</time><span>Q19 decided: a shared page in the owner's Trash is read-only for the partner, with a banner. Also from the fourth review: a save's <code>baseSaveId</code> is the version the editor loaded, never the newest snapshot during unsaved typing.</span></div>
@@ -204,10 +205,11 @@ const ZONES = [
       ["defaultAisleOrder", "array<string>", "→ this list's aisles, the walking order stores fall back to"],
       ["storeAisleOrders", "map", "{storeId: [aisleIds]}: a store's own walking order on this list, e.g. Safeway on Grocery. No entry = the default order"] ] },
     { name: "…/aisles/{aisleId}", status: "decided", who: ["As its page", "As its page"], why: "Each list has its own, so Hardware's Lumber never shows on Grocery. A new list starts with the aisle rules' grocery set, or with none.", fields: [
-      ["name", "string", "e.g. Produce, Lumber"] ] },
+      ["name", "string", "e.g. Produce, Lumber"],
+      ["ruleAisle", "string", "The starter aisle it was made from, e.g. produce, so the aisle rules still find it after a rename. Set only at creation; absent on aisles you add"] ] },
     { name: "…/rememberedItems/{key}", status: "decided", who: ["As its page", "As its page"], why: "Everything ever added to this list, for suggestions and to remember your aisle and store choices. The key is the cleaned-up name, so \"Red onions\" and \"red onion\" are one entry. The key function is frozen once shipped, since both phones may run different builds.", fields: [
       ["name", "string", "As last typed, e.g. Red onions"],
-      ["aisleId", "string", "→ this list's aisles. Your choice; beats the aisle rules"],
+      ["aisleId", "string", "→ this list's aisles. Your choice; beats the aisle rules. Empty = you chose Other; absent = never chosen"],
       ["storeIds", "array<string>", "→ stores. Learned from your last change to an entry's tags, copied onto it when it's added again (Q9)"],
       ["lastUsed", "timestamp", "Suggestions sort by this, most recent first (Q10). Notes aren't remembered"] ] },
     { name: "…/shoppingEntries/{entryId}", status: "decided", who: ["As its page", "As its page"], why: "One thing to buy, shown under its aisle.", fields: [
@@ -219,7 +221,7 @@ const ZONES = [
       ["checkedAt", "timestamp", "serverTimestamp() when checked, cleared by Undo. The app deletes entries confirmed checked more than a day ago when the list opens"],
       ["position", "number", "Within its aisle"],
       ["addedBy", "string", "→ users. Who added it, e.g. your partner during the week (Q5)"],
-      ["checkedBy", "string", "→ users. Who last checked it off. Empty when unchecked"] ] },
+      ["checkedBy", "string", "→ users. Who checked it off. If both people check it offline, the first to reach the server counts, and only that person's Undo works. Empty when unchecked"] ] },
   ]},
   { key: "recipes", color: "pages", title: "Recipes (kind = recipe, round 2)", blurb: "Mostly imported from recipe websites (Q6). Scaled ½×, 1× or 2×, and their ingredients can be added to a shopping list.", cols: [
     { name: "pages/{pageId}: recipe fields", status: "decided", who: ["As the page", "As the page"], why: "On the page itself, only when it's a recipe.", fields: [
@@ -255,7 +257,7 @@ const QUESTIONS = [
   ["Importing recipes on the website needs a small server", "Browsers can't fetch another site's page, so the web version can't import by itself; the Android app can (share a recipe page from Chrome to Lists). Web import would need one small cloud function, against the no-backend decision. Decide in round 2.", "later"],
   ["How do personal folders work on a shared page?", "One map on the page, folderPos, with an entry per person: the shared grocery list can sit in your Groceries folder and your partner's Weekly folder. Folders themselves stay private; your partner can see a folder's ID on a shared page, never its name. A page someone shares with you lands in your Unfiled with a \"new\" badge (newFor) until you open it.", "decided"],
   ["Should remembered items learn store tags, like aisles?", "Yes. Changing an entry's store tags updates its remembered item, so tagging bread Costco once means it's tagged Costco next time. A one-off tag sticks until you change it back.", "decided"],
-  ["How do suggestions work while typing?", "Like AnyList: this list's remembered items first (with aisle, store chips, and \"on list\" or \"checked\" marks), sorted by last used; then common items from the app's built-in catalog, which is the aisle rules' data. The app filters its in-memory copy, so matching works anywhere in the name and with no signal. Picking a remembered item starts with an empty note: notes are for this trip only, so there's no lastNote field.", "decided"],
+  ["How do suggestions work while typing?", "Like AnyList: this list's remembered items first (with aisle, store chips, and an \"on list\" mark if still to buy), sorted by last used; then common items from the app's built-in catalog, which is the aisle rules' data. The app filters its in-memory copy, so matching works anywhere in the name and with no signal. Picking a remembered item starts with an empty note: notes are for this trip only, so there's no lastNote field.", "decided"],
   ["Recipe tags: only on recipes, or on every page?", "Your partner's idea: a recipe can have any number of tags (baby, breakfast) and you filter by several at once. Tags are plain words on the page, suggested from ones already used so \"Breakfast\" and \"breakfast\" don't split; picking two tags shows recipes that have both. Recipes only: folders already sort notes and lists.", "decided"],
   ["Do recipes go in folders too?", "No. Recipes are their own area, apart from notes and lists: a Recipes view lists every recipe with the tag filter on top, and tags do the sorting that folders do elsewhere. Recipes don't use folderPos, and folders hold only notes and shopping lists.", "decided"],
   ["How do you sort recipes without folders?", "The Recipes view filters by tags (all picked tags must match), sorts by title, recently added or recently edited, and can group under a heading per tag: a recipe tagged baby and breakfast shows under both, untagged ones under No tag. Your choice is kept on your user record (views.recipes) so phone and web match; your partner's is separate.", "decided"],
@@ -314,7 +316,7 @@ box("pages", "pages", 292, 64, 808, "pages/{pageId}", ["kind (note | shopping | 
 // Three kinds, one column each: shopping lists (next to the household's stores), notes, recipes.
 const GROUPS = [["Shopping lists", 292], ["Notes", 568], ["Recipes (round 2)", 844]];
 box("shopfields", "pages", 308, 216, 224, "on pages/{pageId}", ["defaultAisleOrder[]", "storeAisleOrders{storeId}"], true);
-box("aisles", "pages", 308, 308, 224, "aisles/{aisleId}", ["name"]);
+box("aisles", "pages", 308, 308, 224, "aisles/{aisleId}", ["name · ruleAisle"]);
 box("remembered", "pages", 308, 382, 224, "rememberedItems/{key}", ["name", "aisleId", "storeIds[]", "lastUsed"]);
 box("shopping", "pages", 308, 510, 224, "shoppingEntries/{entryId}", ["storeIds[]", "name · note", "aisleId", "checked · checkedAt", "position", "addedBy · checkedBy"]);
 box("notefields", "pages", 584, 216, 224, "on pages/{pageId}", ["body (Markdown)", "saveId · baseSaveId", "lastSaveBy{uid}"], true);

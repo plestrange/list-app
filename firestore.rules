@@ -1,8 +1,8 @@
 rules_version = '2';
 
 // Security rules: the app's only server-side code. Stage 2 opens members, users,
-// folders and notes to their owner; stage 5 opens pages to the people they're shared
-// with. Every change needs tests in rules-tests/.
+// folders and notes to their owner, and stage 4 shopping lists; stage 5 opens pages to
+// the people they're shared with. Every change needs tests in rules-tests/.
 //
 // Signing in is open to any Google account (Firebase can't stop that for Google
 // sign-in without pre-made accounts), and the app's API key is readable from the APK,
@@ -76,39 +76,66 @@ service cloud.firestore {
       allow delete: if isMember() && resource.data.ownerUid == request.auth.uid;
     }
 
-    // Pages. Stage 2: notes, owner only. Stage 5 adds sharing.
+    // Pages: notes and shopping lists, owner only. Stage 5 adds sharing. A kind not
+    // listed in kindShape() can't be created or changed.
     match /pages/{id} {
-      function pageKeys() {
-        return ['kind', 'title', 'ownerUid', 'sharedWith', 'folderPos', 'deletedAt', 'newFor',
-          'body', 'saveId', 'baseSaveId', 'lastSaveBy', 'createdAt', 'updatedAt'];
+      // On every page, besides deletedAt while it is in Trash.
+      function commonKeys() {
+        return ['kind', 'title', 'ownerUid', 'sharedWith', 'folderPos', 'newFor',
+          'createdAt', 'updatedAt'];
+      }
+      function noteKeys() {
+        return ['body', 'saveId', 'baseSaveId', 'lastSaveBy'];
+      }
+      function shoppingKeys() {
+        return ['defaultAisleOrder'];
       }
       function isOwner() {
         return resource.data.ownerUid == request.auth.uid;
       }
-      // The new document's own fields: types and the keys allowed.
+      // The new document has every common field and every one of [kindKeys], no others.
+      function hasKeys(kindKeys) {
+        let keys = request.resource.data.keys();
+        let required = commonKeys().concat(kindKeys);
+        return keys.hasAll(required) && keys.hasOnly(required.concat(['deletedAt']));
+      }
+      function kindShape() {
+        let d = request.resource.data;
+        return (d.kind == 'note'
+            && hasKeys(noteKeys())
+            && d.body is string
+            && d.saveId is string
+            && d.baseSaveId is string
+            && d.lastSaveBy is map)
+          || (d.kind == 'shopping'
+            && hasKeys(shoppingKeys())
+            && d.defaultAisleOrder is list);
+      }
+      // The new document's own fields: the keys allowed for its kind, and types.
       function pageShape() {
         let d = request.resource.data;
-        return d.keys().hasOnly(pageKeys())
+        return kindShape()
           && d.title is string
-          && d.body is string
-          && d.saveId is string
-          && d.baseSaveId is string
-          && d.lastSaveBy is map
           && d.folderPos is map
           && d.newFor is list
           && d.sharedWith is list
           && d.updatedAt is timestamp
           && (!('deletedAt' in d) || d.deletedAt is timestamp);
       }
-      // A change to body, saveId or baseSaveId is a save: from the stored saveId to a
-      // new one, recorded in the saver's lastSaveBy entry and nowhere else.
+      // A note starts from its own saveId, recorded as its creator's latest save.
+      function newNoteSave() {
+        let d = request.resource.data;
+        return d.baseSaveId == d.saveId
+          && d.lastSaveBy == {request.auth.uid: d.saveId};
+      }
+      // Notes only. A change to body, saveId or baseSaveId is a save: from the stored
+      // saveId to a new one, recorded in the saver's lastSaveBy entry and nowhere else.
       function saveRules() {
         let d = request.resource.data;
         let old = resource.data;
         return !request.resource.data.diff(old).affectedKeys().hasAny(['body', 'saveId', 'baseSaveId'])
           ? d.lastSaveBy == old.lastSaveBy
-          : old.kind == 'note'
-            && d.baseSaveId == old.saveId
+          : d.baseSaveId == old.saveId
             && d.saveId != old.saveId
             && d.lastSaveBy[request.auth.uid] == d.saveId
             && d.lastSaveBy.diff(old.lastSaveBy).affectedKeys().hasOnly([request.auth.uid]);
@@ -117,13 +144,9 @@ service cloud.firestore {
       allow get, list: if isMember() && resource.data.ownerUid == request.auth.uid;
       allow create: if isMember()
         && pageShape()
-        && request.resource.data.keys().hasAll(['kind', 'title', 'ownerUid', 'sharedWith', 'folderPos',
-          'newFor', 'body', 'saveId', 'baseSaveId', 'lastSaveBy', 'createdAt', 'updatedAt'])
         && !('deletedAt' in request.resource.data)
-        && request.resource.data.kind == 'note'
         && request.resource.data.ownerUid == request.auth.uid
-        && request.resource.data.baseSaveId == request.resource.data.saveId
-        && request.resource.data.lastSaveBy == {request.auth.uid: request.resource.data.saveId}
+        && (request.resource.data.kind != 'note' || newNoteSave())
         && request.resource.data.newFor == []
         && request.resource.data.sharedWith == []
         && request.resource.data.createdAt is timestamp;
@@ -132,13 +155,111 @@ service cloud.firestore {
       allow update: if isMember()
         && isOwner()
         && pageShape()
-        && request.resource.data.keys().hasAll(['kind', 'title', 'ownerUid', 'sharedWith', 'folderPos',
-          'newFor', 'body', 'saveId', 'baseSaveId', 'lastSaveBy', 'createdAt', 'updatedAt'])
         && request.resource.data.kind == resource.data.kind
         && request.resource.data.ownerUid == resource.data.ownerUid
         && request.resource.data.createdAt == resource.data.createdAt
-        && saveRules();
+        && (resource.data.kind != 'note' || saveRules());
       allow delete: if isMember() && isOwner() && 'deletedAt' in resource.data;
+
+      // Everything under a shopping list has the access of its page.
+      // TODO(stage 5): let in the people in sharedWith too.
+      function isMyList(page) {
+        return page.kind == 'shopping' && page.ownerUid == request.auth.uid;
+      }
+      function canReadList() {
+        return isMember()
+          && isMyList(get(/databases/$(database)/documents/pages/$(id)).data);
+      }
+      // getAfter sees the whole batch's result, so a list and its aisles can be made
+      // together, and nothing can be written under a page that doesn't exist. Every
+      // write in one list's batch looks up the same two documents (the page and the
+      // member), which count once; a batch over several lists would run into Firestore's
+      // limit on lookups.
+      function canWriteList() {
+        return isMember()
+          && isMyList(getAfter(/databases/$(database)/documents/pages/$(id)).data);
+      }
+
+      match /aisles/{aisleId} {
+        function aisleShape() {
+          let d = request.resource.data;
+          return d.keys().hasAll(['name', 'createdAt', 'updatedAt'])
+            && d.keys().hasOnly(['name', 'ruleAisle', 'createdAt', 'updatedAt'])
+            && d.name is string
+            && d.updatedAt is timestamp;
+        }
+        allow get, list: if canReadList();
+        allow create: if canWriteList()
+          && aisleShape()
+          && (!('ruleAisle' in request.resource.data) || request.resource.data.ruleAisle is string)
+          && request.resource.data.createdAt is timestamp;
+        // ruleAisle names the starter aisle this one was made from: set once, or never.
+        allow update: if canWriteList()
+          && aisleShape()
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['ruleAisle', 'createdAt']);
+        allow delete: if canWriteList();
+      }
+
+      // Written with set(merge) by any phone, so the same rule holds whether the write
+      // creates the item or changes it.
+      match /rememberedItems/{key} {
+        function rememberedShape() {
+          let d = request.resource.data;
+          return d.keys().hasAll(['name', 'lastUsed'])
+            && d.keys().hasOnly(['name', 'aisleId', 'lastUsed'])
+            && d.name is string
+            && d.lastUsed is timestamp
+            && (!('aisleId' in d) || d.aisleId is string);
+        }
+        allow get, list: if canReadList();
+        allow create, update: if canWriteList() && rememberedShape();
+        allow delete: if canWriteList();
+      }
+
+      match /shoppingEntries/{entryId} {
+        function entryKeys() {
+          return ['name', 'aisleId', 'note', 'checked', 'position', 'addedBy', 'checkedBy',
+            'createdAt', 'updatedAt'];
+        }
+        function entryShape() {
+          let d = request.resource.data;
+          return d.keys().hasAll(entryKeys())
+            && d.keys().hasOnly(entryKeys().concat(['checkedAt']))
+            && d.name is string
+            && d.aisleId is string
+            && d.note is string
+            && d.checked is bool
+            && d.position is number
+            && d.updatedAt is timestamp;
+        }
+        function unchecked() {
+          let d = request.resource.data;
+          return d.checked == false && !('checkedAt' in d) && d.checkedBy == '';
+        }
+        // checked, checkedAt and checkedBy change only together: by checking an unchecked
+        // entry, or by undoing your own check. So when two people check the same thing
+        // offline the first to land counts, and the other's Undo can't reverse it.
+        function checkRules() {
+          let d = request.resource.data;
+          let old = resource.data;
+          return !d.diff(old).affectedKeys().hasAny(['checked', 'checkedAt', 'checkedBy'])
+            || (old.checked == false && d.checked == true
+              && d.checkedAt == request.time && d.checkedBy == request.auth.uid)
+            || (old.checked == true && old.checkedBy == request.auth.uid && unchecked());
+        }
+        allow get, list: if canReadList();
+        allow create: if canWriteList()
+          && entryShape()
+          && unchecked()
+          && request.resource.data.addedBy == request.auth.uid
+          && request.resource.data.createdAt is timestamp;
+        allow update: if canWriteList()
+          && entryShape()
+          && checkRules()
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['addedBy', 'createdAt']);
+        // Never reads resource.data: a batch may delete an entry that is already gone.
+        allow delete: if canWriteList();
+      }
     }
 
     match /{document=**} {

@@ -16,7 +16,8 @@ String timeAgo(DateTime then, DateTime now) {
   return 'just now';
 }
 
-/// Pages in Trash, newest first, each with Restore.
+/// Pages in Trash, newest first, each with Restore. One whose 30 days are up is
+/// left out, as emptying may have started on it.
 class TrashScreen extends ConsumerWidget {
   const TrashScreen({super.key});
 
@@ -30,7 +31,7 @@ class TrashScreen extends ConsumerWidget {
     // A page still waiting for its server timestamp counts as just deleted.
     final trashed = [
       for (final p in ref.watch(myPagesProvider).value ?? const <Page>[])
-        if (p.inTrash) p,
+        if (p.inTrash && !p.trashExpired(now)) p,
     ];
     trashed.sort((a, b) {
       final c = (b.deletedAt ?? now).compareTo(a.deletedAt ?? now);

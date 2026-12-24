@@ -16,10 +16,10 @@ enum PageKind {
     orElse: () => PageKind.unknown,
   );
 
-  /// Whether this build has a screen for pages of this kind. Pages of other
-  /// kinds (made by a later build) are left alone: never listed, counted,
-  /// searched, opened or purged from Trash. Stage 4 widens this set.
-  bool get isSupported => this == PageKind.note;
+  /// Whether this build knows pages of this kind. Pages of other kinds (made by
+  /// a later build) are left alone: never listed, counted, searched, opened or
+  /// purged from Trash. They do count towards positions and folder deletes.
+  bool get isSupported => this == note || this == shopping;
 }
 
 /// How a folder's pages are ordered. Unknown or missing values mean [manual].
@@ -55,7 +55,7 @@ class Placement {
 }
 
 // A timestamp is null while a write that sets it is still waiting for the server.
-DateTime? _time(Object? raw) => raw is Timestamp ? raw.toDate() : null;
+DateTime? readTime(Object? raw) => raw is Timestamp ? raw.toDate() : null;
 
 List<String> _strings(Object? raw) => [
   if (raw is List) ...raw.whereType<String>(),
@@ -81,8 +81,8 @@ class Folder {
       name: d['name'] as String? ?? '',
       position: position is num ? position.toDouble() : positionGap,
       sortMode: SortMode.parse(d['sortMode'] as String?),
-      createdAt: _time(d['createdAt']),
-      updatedAt: _time(d['updatedAt']),
+      createdAt: readTime(d['createdAt']),
+      updatedAt: readTime(d['updatedAt']),
     );
   }
 
@@ -94,6 +94,9 @@ class Folder {
   final DateTime? createdAt;
   final DateTime? updatedAt;
 }
+
+/// How long a page stays in Trash before it is deleted for good.
+const trashKeep = Duration(days: 30);
 
 class Page {
   const Page({
@@ -111,6 +114,7 @@ class Page {
     required this.updatedAt,
     required this.deletedAt,
     required this.inTrash,
+    this.defaultAisleOrder = const [],
   });
 
   factory Page.fromSnapshot(DocumentSnapshot<Map<String, Object?>> snap) {
@@ -137,10 +141,11 @@ class Page {
             if (e.key is String && e.value is String)
               e.key as String: e.value as String,
       },
-      createdAt: _time(d['createdAt']),
-      updatedAt: _time(d['updatedAt']),
-      deletedAt: _time(d['deletedAt']),
+      createdAt: readTime(d['createdAt']),
+      updatedAt: readTime(d['updatedAt']),
+      deletedAt: readTime(d['deletedAt']),
       inTrash: d.containsKey('deletedAt'),
+      defaultAisleOrder: _strings(d['defaultAisleOrder']),
     );
   }
 
@@ -167,6 +172,17 @@ class Page {
   /// server timestamp is still pending (which reads back as null). The app
   /// separates Trash on the device; no query filters on it.
   final bool inTrash;
+
+  /// A shopping list's aisle IDs in walking order. Aisles missing from it go at
+  /// the end; IDs of deleted aisles are ignored. Empty on other kinds.
+  final List<String> defaultAisleOrder;
+
+  /// Whether its time in Trash is up at [now]. It may be partly deleted already,
+  /// so it is no longer offered for restoring. False while [deletedAt] is pending.
+  bool trashExpired(DateTime now) {
+    final at = deletedAt;
+    return at != null && !at.isAfter(now.subtract(trashKeep));
+  }
 
   /// Where this page sits for [uid], or null (Unfiled, after the positioned pages).
   Placement? placementFor(String uid) => folderPos[uid];

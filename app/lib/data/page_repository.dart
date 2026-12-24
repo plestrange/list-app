@@ -8,6 +8,7 @@ import '../auth/auth_service.dart';
 import 'firestore.dart';
 import 'models.dart';
 import 'pending_deletes.dart';
+import 'shopping_repository.dart' show maxBatchWrites;
 
 /// A note save the rules refused: someone else saved first, or the save was based
 /// on a version that is no longer current.
@@ -36,18 +37,15 @@ class PageRepository {
   /// keep it on the device before the save is sent.
   String newSaveId() => _pages.doc().id;
 
-  /// My pages, trashed ones included (the app separates Trash on the device),
-  /// of the kinds this build supports ([PageKind.isSupported]). Stage 5 merges in a second query, `sharedWith array-contains uid`.
+  /// My pages of every kind, trashed ones included (the app separates Trash on
+  /// the device). Kinds this build has no screen for are in it too, because
+  /// positions and folder deletes have to count them; what is shown comes from
+  /// [myPagesProvider]. Stage 5 merges in a second query, `sharedWith
+  /// array-contains uid`.
   Stream<List<Page>> watchMyPages(String uid) => _pages
       .where('ownerUid', isEqualTo: uid)
       .snapshots()
-      .map(
-        (snap) => [
-          for (final d in snap.docs)
-            if (Page.fromSnapshot(d) case final page when page.kind.isSupported)
-              page,
-        ],
-      );
+      .map((snap) => [for (final d in snap.docs) Page.fromSnapshot(d)]);
 
   /// Makes a note and returns its ID at once: the write queues when offline.
   Future<String> createNote(
@@ -162,15 +160,13 @@ class PageRepository {
   /// more before [now], and returns how many. A pending (null) `deletedAt` is
   /// never purged. If the app stops partway, the next start finishes the job.
   /// Pages of a kind this build doesn't support are left for a build that
-  /// knows their subcollections.
-  ///
-  /// Stage 4 (pages with subcollections) must delete each page's subcollections
-  /// first, in batches of 500, check again that none are left, and delete the
-  /// page last in a write of its own.
+  /// knows their subcollections. A shopping list goes through [purgeList]; one
+  /// that fails (offline, say) is left for the next start.
   Future<int> purgeExpired(String uid, {DateTime? now}) async {
-    final cutoff = (now ?? DateTime.now()).subtract(const Duration(days: 30));
+    final cutoff = (now ?? DateTime.now()).subtract(trashKeep);
     final snap = await _pages.where('ownerUid', isEqualTo: uid).get();
     var count = 0;
+    final lists = <String>[];
     for (final d in snap.docs) {
       final page = Page.fromSnapshot(d);
       final at = page.deletedAt;
@@ -180,10 +176,68 @@ class PageRepository {
           at.isAfter(cutoff)) {
         continue;
       }
+      if (page.kind == PageKind.shopping) {
+        lists.add(page.id);
+        continue;
+      }
       deletes.track(d.reference.delete());
       count++;
     }
+    for (final id in lists) {
+      try {
+        if (await purgeList(id, cutoff)) count++;
+      } on Object catch (e) {
+        debugPrint('Could not empty list $id from Trash: $e');
+      }
+    }
     return count;
+  }
+
+  /// Permanently deletes the shopping list [id] if the server still has it in
+  /// Trash since [cutoff] or before, and says whether it did. Everything under
+  /// it goes first and the page last, in a write of its own, so when this stops
+  /// partway the page is still in Trash and the next start finishes.
+  ///
+  /// The list may be restored on another device at any time, and deleting its
+  /// items couldn't be undone. So this reads only from the server, and each batch
+  /// is a transaction that first checks the list is still in Trash.
+  @visibleForTesting
+  Future<bool> purgeList(String id, DateTime cutoff) async {
+    bool expired(Page? page) {
+      final at = page?.deletedAt;
+      return at != null && !at.isAfter(cutoff);
+    }
+
+    if (!expired(await fetchFromServer(id))) return false;
+    final page = _pages.doc(id);
+    // Goes round again until a whole pass finds nothing, as something may be
+    // added under the list meanwhile.
+    var found = true;
+    while (found) {
+      found = false;
+      for (final name in ['aisles', 'rememberedItems', 'shoppingEntries']) {
+        while (true) {
+          final docs =
+              (await page
+                      .collection(name)
+                      .limit(maxBatchWrites)
+                      .get(const GetOptions(source: Source.server)))
+                  .docs;
+          if (docs.isEmpty) break;
+          found = true;
+          final deleted = await _db.runTransaction((tx) async {
+            if (!expired(Page.fromSnapshot(await tx.get(page)))) return false;
+            for (final d in docs) {
+              tx.delete(d.reference);
+            }
+            return true;
+          });
+          if (!deleted) return false;
+        }
+      }
+    }
+    deletes.track(page.delete());
+    return true;
   }
 
   /// True while a write to my folders or pages hasn't reached the server: a
@@ -253,9 +307,25 @@ final pageRepositoryProvider = Provider<PageRepository>(
   ),
 );
 
-/// The signed-in person's own pages, trashed ones included.
-final myPagesProvider = StreamProvider<List<Page>>((ref) {
+/// The signed-in person's own pages of every kind, trashed ones included: for
+/// working out positions and moving a folder's pages. To show pages, use
+/// [myPagesProvider].
+final allMyPagesProvider = StreamProvider<List<Page>>((ref) {
   final uid = ref.watch(currentUserProvider.select((u) => u.value?.uid));
   if (uid == null) return Stream.value(const []);
   return ref.watch(pageRepositoryProvider).watchMyPages(uid);
 });
+
+/// The signed-in person's own pages that this build can show
+/// ([PageKind.isSupported]), trashed ones included. It updates a frame after
+/// [allMyPagesProvider]: fine to show, not to compare with a write just confirmed.
+final myPagesProvider = Provider<AsyncValue<List<Page>>>(
+  (ref) => ref
+      .watch(allMyPagesProvider)
+      .whenData(
+        (pages) => [
+          for (final p in pages)
+            if (p.kind.isSupported) p,
+        ],
+      ),
+);

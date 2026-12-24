@@ -107,7 +107,7 @@ Stores come before tabs, so a real store trip works as early as possible. Data a
 | 11a | Shopping data: `pageShape()` split per kind; rules for `aisles`, `rememberedItems`, `shoppingEntries`; repositories; the remembered-item key; rules tests (see below) | data + rules |
 | 11 | Shopping list screen: aisles, add box and suggestions, item notes, checking off (hidden at once, deleted after a day), Undo bar, new-list flow (grocery aisles or none) | screens |
 | 12a | Household and stores data: household created or joined on sign-in from `members.householdId` (the owner adds that field in the console first), stores, `storeIds` on entries and remembered items, `storeAisleOrders`; rules tests | data + rules |
-| 12 | Stores screens: store tags on items, the store filter chips (one tap, tagged plus untagged, deleted stores ignored, only stores used in this list; remembered on the device per list), adding while filtered tags the item with that store, per-store aisle order, aisle and store management, "items in Other" | screens |
+| 12 | Stores screens: store tags on items, the store filter chips (one tap, tagged plus untagged, deleted stores ignored; the stores used in this list, then + Store for the others; remembered on the device per list), adding while filtered tags the item with that store, per-store aisle order, aisle and store management, "items in Other" | screens |
 | 11b | Tabs and Convert to shopping list; shopping-list cards | screens |
 
 **Milestone after PR 12:** a full grocery run here. **After 11b:** your Keep store lists have moved in.

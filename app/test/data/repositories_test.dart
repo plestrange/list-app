@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lists/auth/auth_service.dart';
 import 'package:lists/data/folder_repository.dart';
@@ -197,13 +198,13 @@ void main() {
     expect(list.map((p) => p.id).toSet(), {'a', 'b'});
   });
 
-  test('watchMyPages leaves out kinds this build has no screen for '
-      '(shopping, recipe)', () async {
+  test('watchMyPages returns pages of every kind; myPagesProvider only those '
+      'this build has a screen for', () async {
     for (final (id, kind) in [
       ('n', 'note'),
       ('s', 'shopping'),
       ('r', 'recipe'),
-      ('x', 'later'),
+      ('x', 'pantry'), // a kind only a later build knows
     ]) {
       await db.collection('pages').doc(id).set({
         'kind': kind,
@@ -214,10 +215,20 @@ void main() {
         'folderPos': <String, Object?>{},
       });
     }
-    final list = await pages.watchMyPages(uid).first;
-    expect(list.map((p) => p.id), ['n']);
+    final all = await pages.watchMyPages(uid).first;
+    expect(all.map((p) => p.id).toSet(), {'n', 's', 'r', 'x'});
+
+    final container = ProviderContainer(
+      overrides: [
+        allMyPagesProvider.overrideWith((ref) => pages.watchMyPages(uid)),
+      ],
+    );
+    addTearDown(container.dispose);
+    final sub = container.listen(myPagesProvider, (_, _) {});
+    await container.read(allMyPagesProvider.future);
+    expect(sub.read().value!.map((p) => p.id).toSet(), {'n', 's'});
     expect(PageKind.note.isSupported, isTrue);
-    expect(PageKind.shopping.isSupported, isFalse);
+    expect(PageKind.shopping.isSupported, isTrue);
     expect(PageKind.recipe.isSupported, isFalse);
     expect(PageKind.unknown.isSupported, isFalse);
   });
@@ -339,25 +350,6 @@ void main() {
     expect((d['views']! as Map)['unfiled'], {'sort': 'title'});
     expect(d['name'], 'Pat');
   });
-
-  test(
-    'watchMyPages leaves out pages of a kind this build does not know',
-    () async {
-      for (final (id, kind) in [('a', 'note'), ('b', 'pantry')]) {
-        await db.collection('pages').doc(id).set({
-          'kind': kind,
-          'title': id,
-          'ownerUid': uid,
-          'sharedWith': <String>[],
-          'newFor': <String>[],
-          'folderPos': <String, Object?>{},
-          'body': '',
-          'saveId': 's',
-        });
-      }
-      expect((await pages.watchMyPages(uid).first).map((p) => p.id), ['a']);
-    },
-  );
 
   group('watchPendingWrites', () {
     test('is true from startup until waitForPendingWrites completes, and a '
