@@ -10,6 +10,8 @@ import '../data/shopping_repository.dart';
 import '../folders/folder_dialogs.dart';
 import '../folders/trash_undo.dart';
 import '../notes/move_to_folder.dart';
+import 'add_box.dart';
+import 'entry_sheet.dart';
 import 'list_providers.dart';
 import 'list_sections.dart';
 
@@ -113,10 +115,10 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
         ),
       ],
     ),
-    body: Column(children: [Expanded(child: _items(sections))]),
+    body: AddBox(page: page, child: _items(page, sections)),
   );
 
-  Widget _items(List<ListSection> sections) {
+  Widget _items(Page page, List<ListSection> sections) {
     final theme = Theme.of(context);
     if (sections.isEmpty) {
       return Center(
@@ -147,7 +149,7 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
           ),
           SliverList.builder(
             itemCount: s.entries.length,
-            itemBuilder: (_, i) => _row(s.entries[i]),
+            itemBuilder: (_, i) => _row(page, s.entries[i]),
           ),
         ],
         const SliverToBoxAdapter(child: SizedBox(height: 88)),
@@ -155,9 +157,10 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
     );
   }
 
-  Widget _row(ShoppingEntry entry) => ListTile(
+  Widget _row(Page page, ShoppingEntry entry) => ListTile(
     key: ValueKey(entry.id),
     title: Text(entry.name),
     subtitle: entry.note.isEmpty ? null : Text(entry.note),
+    onTap: () => unawaited(showEntrySheet(context, page: page, entry: entry)),
   );
 }

@@ -95,6 +95,20 @@ class ShoppingEntry {
     );
   }
 
+  /// The same entry called [name].
+  ShoppingEntry renamed(String name) => ShoppingEntry(
+    id: id,
+    name: name,
+    aisleId: aisleId,
+    note: note,
+    checked: checked,
+    checkedAt: checkedAt,
+    position: position,
+    addedBy: addedBy,
+    checkedBy: checkedBy,
+    createdAt: createdAt,
+  );
+
   final String id;
   final String name;
 
