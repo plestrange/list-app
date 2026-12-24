@@ -105,7 +105,11 @@
         "oat milk",
         "string cheese",
         "whipped cream",
-        "feta"
+        "feta",
+        "cream",
+        "creamer",
+        "whipping cream",
+        "half&half"
       ]
     },
     {
@@ -131,12 +135,16 @@
         "dinner rolls",
         "brioche",
         "rye bread",
-        "cinnamon rolls"
+        "cinnamon rolls",
+        "pizza dough"
       ]
     },
     {
       "key": "frozen",
       "name": "Frozen",
+      "always": [
+        "frozen"
+      ],
       "phrases": [
         "frozen peas",
         "frozen corn",
@@ -160,12 +168,20 @@
         "pie crust",
         "frozen broccoli",
         "frozen strawberries",
-        "chicken nuggets"
+        "chicken nuggets",
+        "hash browns",
+        "egg rolls"
       ]
     },
     {
       "key": "pantry",
       "name": "Pantry",
+      "always": [
+        "canned"
+      ],
+      "exact": [
+        "pepper"
+      ],
       "phrases": [
         "rice",
         "pasta",
@@ -214,7 +230,29 @@
         "canned tuna",
         "ground pepper",
         "red pepper flakes",
-        "lemon pepper"
+        "lemon pepper",
+        "soup",
+        "broth",
+        "stock",
+        "tomato paste",
+        "diced tomatoes",
+        "crushed tomatoes",
+        "egg noodles",
+        "evaporated milk",
+        "condensed milk",
+        "chocolate chips",
+        "pizza sauce",
+        "bread crumbs",
+        "cake mix",
+        "tuna",
+        "chili powder",
+        "pickles",
+        "olives",
+        "cayenne pepper",
+        "white pepper",
+        "lemon juice",
+        "applesauce",
+        "mac and cheese"
       ]
     },
     {
@@ -240,7 +278,8 @@
         "rice cakes",
         "goldfish",
         "peanuts",
-        "jerky"
+        "jerky",
+        "M and M's"
       ]
     },
     {
@@ -266,7 +305,9 @@
         "seltzer",
         "coffee beans",
         "hot chocolate",
-        "tonic water"
+        "tonic water",
+        "Dr Pepper",
+        "ginger ale"
       ]
     },
     {
@@ -318,7 +359,8 @@
         "vitamins",
         "lip balm",
         "contact solution",
-        "baby wipes"
+        "baby wipes",
+        "hand cream"
       ]
     }
   ]

@@ -161,6 +161,90 @@ void main() {
     expect(twice.match('corn'), 'produce');
   });
 
+  group('always and exact', () {
+    final special = AisleRules.fromJson(
+      _file([
+        {
+          'key': 'produce',
+          'name': 'Produce',
+          'phrases': ['peppers', 'sweet corn cobs'],
+        },
+        {
+          'key': 'frozen',
+          'name': 'Frozen',
+          'always': ['frozen'],
+          'phrases': ['ice'],
+        },
+        {
+          'key': 'pantry',
+          'name': 'Pantry',
+          'always': ['canned'],
+          'exact': ['pepper'],
+          'phrases': ['rice'],
+        },
+      ]),
+    );
+
+    test('an always word beats a longer phrase', () {
+      expect(special.match('Sweet corn cobs, frozen'), 'frozen');
+      expect(special.match('canned sweet corn cobs'), 'pantry');
+    });
+
+    test('of two always words the first in the name wins', () {
+      expect(special.match('canned frozen things'), 'pantry');
+      expect(special.match('frozen canned things'), 'frozen');
+    });
+
+    test('an exact name matches only itself', () {
+      expect(special.match(' Pepper '), 'pantry');
+      expect(special.match('peppers'), 'produce');
+      expect(special.match('red pepper'), 'produce');
+    });
+
+    test('the catalog offers exact names, not always words', () {
+      expect(
+        [for (final c in special.catalog) c.phrase],
+        ['peppers', 'sweet corn cobs', 'ice', 'pepper', 'rice'],
+      );
+    });
+
+    test('rejects bad always and exact lists', () {
+      for (final field in ['always', 'exact']) {
+        for (final value in [
+          'frozen',
+          [1],
+          ['...'],
+        ]) {
+          final bad = _file([
+            {'key': 'a', 'name': 'A', field: value, 'phrases': <String>[]},
+          ]);
+          expect(
+            () => AisleRules.fromJson(bad),
+            throwsFormatException,
+            reason: '$field: $value',
+          );
+        }
+      }
+    });
+  });
+
+  test('the catalog and phrases cannot be changed', () {
+    expect(() => rules.catalog.clear(), throwsUnsupportedError);
+    expect(() => rules.aisles.first.phrases.clear(), throwsUnsupportedError);
+    expect(identical(rules.catalog, rules.catalog), isTrue);
+  });
+
+  test('sameName compares word by word under the plural rule', () {
+    expect(sameName('Red onions', 'red onion'), isTrue);
+    expect(sameName('wives', 'wife'), isTrue);
+    expect(sameName('onion', 'red onion'), isFalse);
+    expect(sameName('', ''), isFalse);
+  });
+
+  test('č, š and ž fold like other accents', () {
+    expect(nameWords('Košice Čaj Žito'), ['kosice', 'caj', 'zito']);
+  });
+
   test('sameWord follows the plural rule', () {
     expect(sameWord('berries', 'berry'), isTrue);
     expect(sameWord('glass', 'glas'), isFalse);

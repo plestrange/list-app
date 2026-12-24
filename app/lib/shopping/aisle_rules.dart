@@ -27,13 +27,24 @@ class _Phrase {
 
 /// The aisle rules: which grocery aisle an item name belongs to.
 ///
+/// First, an aisle's `exact` names: the whole item name, plurals not ignored
+/// ("pepper" is the spice, "peppers" are not). Then its `always` words, which
+/// decide wherever they appear ("frozen", "canned"); the first in the name wins.
+/// Then the phrases.
+///
 /// A phrase matches when its words appear one after another in the item's
 /// words, ignoring case, accents and plurals. The phrase with the most words
 /// wins; between equal-length phrases the one matching furthest right wins,
 /// because grocery names put the deciding word last ("apple juice"); then the
 /// earliest in the file.
 class AisleRules {
-  AisleRules._(this.aisles, this._phrases);
+  AisleRules._(
+    this.aisles,
+    this.catalog,
+    this._always,
+    this._exact,
+    this._phrases,
+  );
 
   factory AisleRules.fromJson(Map<String, Object?> json) {
     final list = json['aisles'];
@@ -42,6 +53,9 @@ class AisleRules {
     }
     final aisles = <RuleAisle>[];
     final phrases = <_Phrase>[];
+    final always = <String, String>{};
+    final exact = <String, String>{};
+    final catalog = <({String phrase, String aisleKey})>[];
     final keys = <String>{};
     for (final entry in list) {
       if (entry is! Map<String, Object?>) {
@@ -49,36 +63,67 @@ class AisleRules {
       }
       final key = entry['key'];
       final name = entry['name'];
-      final words = entry['phrases'];
       if (key is! String || key.isEmpty) {
         throw const FormatException('aisle rules: an aisle needs a "key"');
       }
       if (name is! String || name.isEmpty) {
         throw FormatException('aisle rules: "$key" needs a "name"');
       }
-      if (words is! List<Object?>) {
-        throw FormatException('aisle rules: "$key" phrases must be a list');
-      }
       if (!keys.add(key)) {
         throw FormatException('aisle rules: duplicate key "$key"');
       }
-      final written = <String>[];
-      for (final phrase in words) {
-        if (phrase is! String) {
-          throw FormatException('aisle rules: "$key" has a non-text phrase');
+      for (final (_, words) in _texts(entry, key, 'always')) {
+        for (final word in words) {
+          always.putIfAbsent(word, () => key);
         }
-        final normal = nameWords(phrase);
-        if (normal.isEmpty) {
-          throw FormatException(
-            'aisle rules: "$key" phrase "$phrase" is empty',
-          );
-        }
-        written.add(phrase);
-        phrases.add(_Phrase(key, normal));
       }
-      aisles.add(RuleAisle(key: key, name: name, phrases: written));
+      for (final (written, words) in _texts(entry, key, 'exact')) {
+        exact.putIfAbsent(words.join(' '), () => key);
+        catalog.add((phrase: written, aisleKey: key));
+      }
+      final written = <String>[];
+      for (final (phrase, words) in _texts(entry, key, 'phrases')) {
+        written.add(phrase);
+        phrases.add(_Phrase(key, words));
+        catalog.add((phrase: phrase, aisleKey: key));
+      }
+      aisles.add(
+        RuleAisle(key: key, name: name, phrases: List.unmodifiable(written)),
+      );
     }
-    return AisleRules._(List.unmodifiable(aisles), phrases);
+    return AisleRules._(
+      List.unmodifiable(aisles),
+      List.unmodifiable(catalog),
+      always,
+      exact,
+      phrases,
+    );
+  }
+
+  /// The texts in [field] of the aisle [key], each as written and as words.
+  /// Only `phrases` is required.
+  static List<(String, List<String>)> _texts(
+    Map<String, Object?> entry,
+    String key,
+    String field,
+  ) {
+    final list = entry[field];
+    if (list == null && field != 'phrases') return const [];
+    if (list is! List<Object?>) {
+      throw FormatException('aisle rules: "$key" $field must be a list');
+    }
+    return [
+      for (final text in list)
+        if (text is! String)
+          throw FormatException('aisle rules: "$key" has a non-text in $field')
+        else
+          switch (nameWords(text)) {
+            [] => throw FormatException(
+              'aisle rules: "$key" $field has "$text", which is empty',
+            ),
+            final words => (text, words),
+          },
+    ];
   }
 
   /// Reads `assets/aisle_rules.json` from [bundle], or the app's bundle.
@@ -95,6 +140,11 @@ class AisleRules {
 
   /// The rule aisles, in file order.
   final List<RuleAisle> aisles;
+
+  /// Everything worth suggesting, as written, with its aisle, in file order.
+  final List<({String phrase, String aisleKey})> catalog;
+  final Map<String, String> _always;
+  final Map<String, String> _exact;
   final List<_Phrase> _phrases;
 
   RuleAisle? aisle(String key) {
@@ -104,15 +154,14 @@ class AisleRules {
     return null;
   }
 
-  /// Every phrase as written, with its aisle, in file order.
-  List<({String phrase, String aisleKey})> get catalog => [
-    for (final a in aisles)
-      for (final p in a.phrases) (phrase: p, aisleKey: a.key),
-  ];
-
   /// The key of the rule aisle [itemName] belongs to, or null.
   String? match(String itemName) {
-    final words = [for (final w in nameWords(itemName)) _forms(w)];
+    final name = nameWords(itemName);
+    if (_exact[name.join(' ')] case final key?) return key;
+    for (final word in name) {
+      if (_always[word] case final key?) return key;
+    }
+    final words = [for (final w in name) _forms(w)];
     _Phrase? best;
     var bestEnd = -1;
     // Strict comparisons keep the earliest phrase in the file on a full tie.
@@ -149,6 +198,16 @@ bool _meet(Set<String> a, Set<String> b) => a.any(b.contains);
 
 /// True when two normalised words match under the plural rule.
 bool sameWord(String a, String b) => _meet(_forms(a), _forms(b));
+
+/// True when two item names match word for word under the plural rule.
+bool sameName(String a, String b) {
+  final x = nameWords(a), y = nameWords(b);
+  if (x.isEmpty || x.length != y.length) return false;
+  for (var i = 0; i < x.length; i++) {
+    if (!sameWord(x[i], y[i])) return false;
+  }
+  return true;
+}
 
 /// A word and the singular forms it might be the plural of.
 Set<String> _forms(String w) {
@@ -205,6 +264,9 @@ const _fold = {
   'œ': 'oe',
   'æ': 'ae',
   'ß': 'ss',
+  'č': 'c',
+  'š': 's',
+  'ž': 'z',
 };
 final _combining = RegExp('[\u0300-\u036f]');
 final _apostrophe = RegExp("['\u2019]");
