@@ -160,6 +160,106 @@ service cloud.firestore {
         && request.resource.data.createdAt == resource.data.createdAt
         && (resource.data.kind != 'note' || saveRules());
       allow delete: if isMember() && isOwner() && 'deletedAt' in resource.data;
+
+      // Everything under a shopping list has the access of its page.
+      // TODO(stage 5): let in the people in sharedWith too.
+      function isMyList(page) {
+        return page.kind == 'shopping' && page.ownerUid == request.auth.uid;
+      }
+      function canReadList() {
+        return isMember()
+          && isMyList(get(/databases/$(database)/documents/pages/$(id)).data);
+      }
+      // getAfter sees the whole batch's result, so a list and its aisles can be made
+      // together, and nothing can be written under a page that doesn't exist. Every
+      // write in one list's batch looks up the same two documents (the page and the
+      // member), which count once; a batch over several lists would run into Firestore's
+      // limit on lookups.
+      function canWriteList() {
+        return isMember()
+          && isMyList(getAfter(/databases/$(database)/documents/pages/$(id)).data);
+      }
+
+      match /aisles/{aisleId} {
+        function aisleShape() {
+          let d = request.resource.data;
+          return d.keys().hasAll(['name', 'createdAt', 'updatedAt'])
+            && d.keys().hasOnly(['name', 'ruleAisle', 'createdAt', 'updatedAt'])
+            && d.name is string
+            && d.updatedAt is timestamp;
+        }
+        allow get, list: if canReadList();
+        allow create: if canWriteList()
+          && aisleShape()
+          && (!('ruleAisle' in request.resource.data) || request.resource.data.ruleAisle is string)
+          && request.resource.data.createdAt is timestamp;
+        // ruleAisle names the starter aisle this one was made from: set once, or never.
+        allow update: if canWriteList()
+          && aisleShape()
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['ruleAisle', 'createdAt']);
+        allow delete: if canWriteList();
+      }
+
+      // Written with set(merge) by any phone, so the same rule holds whether the write
+      // creates the item or changes it.
+      match /rememberedItems/{key} {
+        function rememberedShape() {
+          let d = request.resource.data;
+          return d.keys().hasAll(['name', 'lastUsed'])
+            && d.keys().hasOnly(['name', 'aisleId', 'lastUsed'])
+            && d.name is string
+            && d.lastUsed is timestamp
+            && (!('aisleId' in d) || d.aisleId is string);
+        }
+        allow get, list: if canReadList();
+        allow create, update: if canWriteList() && rememberedShape();
+        allow delete: if canWriteList();
+      }
+
+      match /shoppingEntries/{entryId} {
+        function entryKeys() {
+          return ['name', 'aisleId', 'note', 'checked', 'position', 'addedBy', 'checkedBy',
+            'createdAt', 'updatedAt'];
+        }
+        function entryShape() {
+          let d = request.resource.data;
+          return d.keys().hasAll(entryKeys())
+            && d.keys().hasOnly(entryKeys().concat(['checkedAt']))
+            && d.name is string
+            && d.aisleId is string
+            && d.note is string
+            && d.checked is bool
+            && d.position is number
+            && d.updatedAt is timestamp;
+        }
+        function unchecked() {
+          let d = request.resource.data;
+          return d.checked == false && !('checkedAt' in d) && d.checkedBy == '';
+        }
+        // checked, checkedAt and checkedBy change only together: by checking an unchecked
+        // entry, or by undoing your own check. So when two people check the same thing
+        // offline the first to land counts, and the other's Undo can't reverse it.
+        function checkRules() {
+          let d = request.resource.data;
+          let old = resource.data;
+          return !d.diff(old).affectedKeys().hasAny(['checked', 'checkedAt', 'checkedBy'])
+            || (old.checked == false && d.checked == true
+              && d.checkedAt == request.time && d.checkedBy == request.auth.uid)
+            || (old.checked == true && old.checkedBy == request.auth.uid && unchecked());
+        }
+        allow get, list: if canReadList();
+        allow create: if canWriteList()
+          && entryShape()
+          && unchecked()
+          && request.resource.data.addedBy == request.auth.uid
+          && request.resource.data.createdAt is timestamp;
+        allow update: if canWriteList()
+          && entryShape()
+          && checkRules()
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['addedBy', 'createdAt']);
+        // Never reads resource.data: a batch may delete an entry that is already gone.
+        allow delete: if canWriteList();
+      }
     }
 
     match /{document=**} {
