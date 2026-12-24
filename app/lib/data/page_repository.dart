@@ -8,6 +8,7 @@ import '../auth/auth_service.dart';
 import 'firestore.dart';
 import 'models.dart';
 import 'pending_deletes.dart';
+import 'shopping_repository.dart' show maxBatchWrites;
 
 /// A note save the rules refused: someone else saved first, or the save was based
 /// on a version that is no longer current.
@@ -159,15 +160,13 @@ class PageRepository {
   /// more before [now], and returns how many. A pending (null) `deletedAt` is
   /// never purged. If the app stops partway, the next start finishes the job.
   /// Pages of a kind this build doesn't support are left for a build that
-  /// knows their subcollections.
-  ///
-  /// Stage 4 (pages with subcollections) must delete each page's subcollections
-  /// first, in batches of 500, check again that none are left, and delete the
-  /// page last in a write of its own.
+  /// knows their subcollections. A shopping list goes through [purgeList]; one
+  /// that fails (offline, say) is left for the next start.
   Future<int> purgeExpired(String uid, {DateTime? now}) async {
     final cutoff = (now ?? DateTime.now()).subtract(const Duration(days: 30));
     final snap = await _pages.where('ownerUid', isEqualTo: uid).get();
     var count = 0;
+    final lists = <String>[];
     for (final d in snap.docs) {
       final page = Page.fromSnapshot(d);
       final at = page.deletedAt;
@@ -177,10 +176,60 @@ class PageRepository {
           at.isAfter(cutoff)) {
         continue;
       }
+      if (page.kind == PageKind.shopping) {
+        lists.add(page.id);
+        continue;
+      }
       deletes.track(d.reference.delete());
       count++;
     }
+    for (final id in lists) {
+      try {
+        if (await purgeList(id, cutoff)) count++;
+      } on Object catch (e) {
+        debugPrint('Could not empty list $id from Trash: $e');
+      }
+    }
     return count;
+  }
+
+  /// Permanently deletes the shopping list [id] if the server still has it in
+  /// Trash since [cutoff] or before, and says whether it did. Everything under
+  /// it goes first and the page last, in a write of its own, so when this stops
+  /// partway the page is still in Trash and the next start finishes.
+  ///
+  /// Reads only from the server: this device's copy may not know yet that the
+  /// list was restored on another, and deleting its items couldn't be undone.
+  @visibleForTesting
+  Future<bool> purgeList(String id, DateTime cutoff) async {
+    final deletedAt = (await fetchFromServer(id))?.deletedAt;
+    if (deletedAt == null || deletedAt.isAfter(cutoff)) return false;
+    final page = _pages.doc(id);
+    // Goes round again until a whole pass finds nothing, as something may be
+    // added under the list meanwhile.
+    var found = true;
+    while (found) {
+      found = false;
+      for (final name in ['aisles', 'rememberedItems', 'shoppingEntries']) {
+        while (true) {
+          final docs =
+              (await page
+                      .collection(name)
+                      .limit(maxBatchWrites)
+                      .get(const GetOptions(source: Source.server)))
+                  .docs;
+          if (docs.isEmpty) break;
+          found = true;
+          final batch = _db.batch();
+          for (final d in docs) {
+            batch.delete(d.reference);
+          }
+          await batch.commit();
+        }
+      }
+    }
+    deletes.track(page.delete());
+    return true;
   }
 
   /// True while a write to my folders or pages hasn't reached the server: a

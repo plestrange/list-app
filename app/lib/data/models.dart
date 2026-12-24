@@ -16,10 +16,10 @@ enum PageKind {
     orElse: () => PageKind.unknown,
   );
 
-  /// Whether this build has a screen for pages of this kind. Pages of other
-  /// kinds (made by a later build) are left alone: never listed, counted,
-  /// searched, opened or purged from Trash. Stage 4 widens this set.
-  bool get isSupported => this == PageKind.note;
+  /// Whether this build knows pages of this kind. Pages of other kinds (made by
+  /// a later build) are left alone: never listed, counted, searched, opened or
+  /// purged from Trash. They do count towards positions and folder deletes.
+  bool get isSupported => this == note || this == shopping;
 }
 
 /// How a folder's pages are ordered. Unknown or missing values mean [manual].

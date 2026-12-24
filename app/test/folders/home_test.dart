@@ -128,14 +128,14 @@ void main() {
     expect(find.text('Gone'), findsNothing);
   });
 
-  testWidgets('shopping and recipe pages are not shown, counted or found '
+  testWidgets('pages this version can\'t show are not shown, counted or found '
       'by search', (tester) async {
     final db = await memberDb();
     await seedFolder(db, 'a', 'Recipes', 1024);
     await seedPage(db, 'p1', 'Live soup', folderId: 'a', position: 1024);
     await seedPage(db, 'p2', 'Groceries soup', folderId: 'a', position: 2048);
     await seedPage(db, 'p3', 'Stew soup', folderId: null, position: 1024);
-    await db.collection('pages').doc('p2').update({'kind': 'shopping'});
+    await db.collection('pages').doc('p2').update({'kind': 'pantry'});
     await db.collection('pages').doc('p3').update({'kind': 'recipe'});
     await pumpHome(tester, db);
     expect(find.text('1 page'), findsOneWidget); // Recipes

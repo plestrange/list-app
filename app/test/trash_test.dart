@@ -97,17 +97,102 @@ void main() {
   });
 
   test('purgeExpired leaves a page of a kind this build has no screen for '
-      '(shopping, trashed 45 days ago) alone', () async {
+      '(recipe, trashed 45 days ago) alone', () async {
     final db = FakeFirebaseFirestore();
     final now = DateTime(2026, 6, 1);
-    await seedNote(db, 'list');
-    await db.collection('pages').doc('list').update({'kind': 'shopping'});
-    await _trashedAt(db, 'list', now.subtract(const Duration(days: 45)));
+    await seedNote(db, 'dish');
+    await db.collection('pages').doc('dish').update({'kind': 'recipe'});
+    await _trashedAt(db, 'dish', now.subtract(const Duration(days: 45)));
 
     final n = await PageRepository(db).purgeExpired(uid, now: now);
 
     expect(n, 0);
-    expect((await db.collection('pages').doc('list').get()).exists, isTrue);
+    expect((await db.collection('pages').doc('dish').get()).exists, isTrue);
+  });
+
+  group('emptying Trash of a shopping list', () {
+    final now = DateTime(2026, 6, 1);
+    final cutoff = now.subtract(const Duration(days: 30));
+
+    /// A list with 2 aisles, 3 remembered items and [entries] entries.
+    Future<void> seedList(
+      FakeFirebaseFirestore db,
+      String id, {
+      int entries = 4,
+      int? trashedDaysAgo,
+    }) async {
+      final page = db.collection('pages').doc(id);
+      await page.set({
+        'kind': 'shopping',
+        'title': id,
+        'ownerUid': uid,
+        if (trashedDaysAgo != null)
+          'deletedAt': Timestamp.fromDate(
+            now.subtract(Duration(days: trashedDaysAgo)),
+          ),
+      });
+      for (final (name, count) in [
+        ('aisles', 2),
+        ('rememberedItems', 3),
+        ('shoppingEntries', entries),
+      ]) {
+        for (var i = 0; i < count; i++) {
+          await page.collection(name).doc('d$i').set({'name': 'x$i'});
+        }
+      }
+    }
+
+    Future<int> childrenOf(FakeFirebaseFirestore db, String id) async {
+      var n = 0;
+      for (final name in ['aisles', 'rememberedItems', 'shoppingEntries']) {
+        n += (await db.collection('pages/$id/$name').get()).docs.length;
+      }
+      return n;
+    }
+
+    test('deletes everything under it, then the page', () async {
+      final db = FakeFirebaseFirestore();
+      await seedList(db, 'old', entries: 250, trashedDaysAgo: 45);
+      final n = await PageRepository(db).purgeExpired(uid, now: now);
+      await pumpEventQueue();
+      expect(n, 1);
+      expect(await childrenOf(db, 'old'), 0);
+      expect((await db.doc('pages/old').get()).exists, isFalse);
+    });
+
+    test('keeps a list trashed 29 days ago whole', () async {
+      final db = FakeFirebaseFirestore();
+      await seedList(db, 'new', trashedDaysAgo: 29);
+      expect(await PageRepository(db).purgeExpired(uid, now: now), 0);
+      expect(await childrenOf(db, 'new'), 9);
+      expect((await db.doc('pages/new').get()).exists, isTrue);
+    });
+
+    test('keeps a list whole when the server says it was restored, or trashed '
+        'again since', () async {
+      final db = FakeFirebaseFirestore();
+      await seedList(db, 'restored');
+      await seedList(db, 'again', trashedDaysAgo: 1);
+      final repo = PageRepository(db);
+      for (final id in ['restored', 'again']) {
+        expect(await repo.purgeList(id, cutoff), isFalse);
+        expect(await childrenOf(db, id), 9);
+        expect((await db.doc('pages/$id').get()).exists, isTrue);
+      }
+      expect(await repo.purgeList('gone', cutoff), isFalse);
+    });
+
+    test('a list that fails does not stop the others or the notes', () async {
+      final db = FakeFirebaseFirestore();
+      await seedList(db, 'bad', trashedDaysAgo: 45);
+      await seedList(db, 'good', trashedDaysAgo: 45);
+      await seedNote(db, 'note');
+      await _trashedAt(db, 'note', now.subtract(const Duration(days: 45)));
+      expect(await _OneBadList(db).purgeExpired(uid, now: now), 2);
+      await pumpEventQueue();
+      final left = (await db.collection('pages').get()).docs.map((d) => d.id);
+      expect(left, ['bad']);
+    });
   });
 
   testWidgets('Trash lists trashed pages newest first, says "Pages in Trash '
@@ -144,4 +229,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('2 pages'), findsOneWidget);
   });
+}
+
+/// A repository that can't empty the list called "bad" (offline, say).
+class _OneBadList extends PageRepository {
+  _OneBadList(super.db);
+
+  @override
+  Future<bool> purgeList(String id, DateTime cutoff) => id == 'bad'
+      ? Future.error(StateError('offline'))
+      : super.purgeList(id, cutoff);
 }

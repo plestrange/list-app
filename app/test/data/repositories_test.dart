@@ -202,6 +202,7 @@ void main() {
       'this build has a screen for', () async {
     for (final (id, kind) in [
       ('n', 'note'),
+      ('s', 'shopping'),
       ('r', 'recipe'),
       ('x', 'pantry'), // a kind only a later build knows
     ]) {
@@ -215,7 +216,7 @@ void main() {
       });
     }
     final all = await pages.watchMyPages(uid).first;
-    expect(all.map((p) => p.id).toSet(), {'n', 'r', 'x'});
+    expect(all.map((p) => p.id).toSet(), {'n', 's', 'r', 'x'});
 
     final container = ProviderContainer(
       overrides: [
@@ -225,9 +226,9 @@ void main() {
     addTearDown(container.dispose);
     final sub = container.listen(myPagesProvider, (_, _) {});
     await container.read(allMyPagesProvider.future);
-    expect(sub.read().value!.map((p) => p.id), ['n']);
+    expect(sub.read().value!.map((p) => p.id).toSet(), {'n', 's'});
     expect(PageKind.note.isSupported, isTrue);
-    expect(PageKind.shopping.isSupported, isFalse);
+    expect(PageKind.shopping.isSupported, isTrue);
     expect(PageKind.recipe.isSupported, isFalse);
     expect(PageKind.unknown.isSupported, isFalse);
   });
