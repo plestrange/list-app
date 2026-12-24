@@ -26,9 +26,10 @@ const _keys = {
   'loaves': 'i-loaf',
   'knives': 'i-knife',
   'halves': 'i-half',
-  'quiches': 'i-quiche',
-  'brioches': 'i-brioche',
-  'canoes': 'i-canoe',
+  'quiches': 'i-quich',
+  'brioches': 'i-brioch',
+  // Trimmed to one stem, so the singular meets the plural.
+  'canoes': 'i-cano',
   'olives': 'i-olive',
   'chives': 'i-chive',
   // Not plurals, or would clash with another thing.
@@ -63,7 +64,65 @@ const _keys = {
   '__x__': 'i-__x__',
 };
 
+/// Singular and plural: one item.
+const _pairs = [
+  ('chili', 'chilies'),
+  ('chili', 'chilis'),
+  ('chilli', 'chillies'),
+  ('shelf', 'shelves'),
+  ('bookshelf', 'bookshelves'),
+  ('scarf', 'scarves'),
+  ('lens', 'lenses'),
+  ('brie', 'bries'),
+  ('ceviche', 'ceviches'),
+  ('quiche', 'quiches'),
+  ('mousse', 'mousses'),
+  ('axe', 'axes'),
+  ('bus', 'buses'),
+  ('gas', 'gases'),
+  ('citrus', 'citruses'),
+  ('canvas', 'canvases'),
+  ('thermos', 'thermoses'),
+  ('trellis', 'trellises'),
+  ('horseshoe', 'horseshoes'),
+  ('canoe', 'canoes'),
+  ('shoe', 'shoes'),
+  ('headache', 'headaches'),
+  ('cheese', 'cheeses'),
+  ('hose', 'hoses'),
+  ('fuse', 'fuses'),
+  ('pie', 'pies'),
+  ('bell pepper', 'bell peppers'),
+];
+
+/// Different things: two items.
+const _apart = [
+  ('pepper', 'peppers'),
+  ('glass', 'glasses'),
+  ('valve', 'half'),
+  ('mousse', 'mouse'),
+  ('base', 'bass'),
+  ('cloth', 'clothes'),
+];
+
 void main() {
+  for (final (a, b) in _pairs) {
+    test('"$a" and "$b" are one item', () => expect(itemKey(a), itemKey(b)));
+  }
+  for (final (a, b) in _apart) {
+    test('"$a" and "$b" are two items', () {
+      expect(itemKey(a), isNot(itemKey(b)));
+    });
+  }
+
+  test('names that never merge with their singular or plural', () {
+    for (final name in ['pepper', ' Peppers ', 'glass', 'Glasses']) {
+      expect(isOwnItem(name), isTrue, reason: name);
+    }
+    expect(isOwnItem('bell peppers'), isFalse);
+    expect(isOwnItem('onions'), isFalse);
+  });
+
   for (final MapEntry(key: name, value: key) in _keys.entries) {
     test('the key of "$name"', () => expect(itemKey(name), key));
   }

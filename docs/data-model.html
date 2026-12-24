@@ -207,7 +207,7 @@ const ZONES = [
     { name: "…/aisles/{aisleId}", status: "decided", who: ["As its page", "As its page"], why: "Each list has its own, so Hardware's Lumber never shows on Grocery. A new list starts with the aisle rules' grocery set, or with none.", fields: [
       ["name", "string", "e.g. Produce, Lumber"],
       ["ruleAisle", "string", "The starter aisle it was made from, e.g. produce, so the aisle rules still find it after a rename. Set only at creation; absent on aisles you add"] ] },
-    { name: "…/rememberedItems/{key}", status: "decided", who: ["As its page", "As its page"], why: "Everything ever added to this list, for suggestions and to remember your aisle and store choices. The key is the cleaned-up name, so \"Red onions\" and \"red onion\" are one entry. The key function is frozen once shipped, since both phones may run different builds.", fields: [
+    { name: "…/rememberedItems/{key}", status: "decided", who: ["As its page", "As its page"], why: "Everything ever added to this list, for suggestions and to remember your aisle and store choices. The key is the cleaned-up name, so \"Red onions\" and \"red onion\" are one entry (\"pepper\" and \"peppers\" stay two: a spice and a vegetable). The key function is frozen from PR 11 on, since both phones may run different builds.", fields: [
       ["name", "string", "As last typed, e.g. Red onions"],
       ["aisleId", "string", "→ this list's aisles. Your choice; beats the aisle rules. Empty = you chose Other; absent = never chosen"],
       ["storeIds", "array<string>", "→ stores. Learned from your last change to an entry's tags, copied onto it when it's added again (Q9)"],
@@ -219,7 +219,7 @@ const ZONES = [
       ["note", "string", "Instead of a quantity, e.g. 2 lb, or the brand"],
       ["checked", "bool", "A checked entry leaves the list at once (stage 4). Only Undo sets it back; re-adding always makes a new entry"],
       ["checkedAt", "timestamp", "serverTimestamp() when checked, cleared by Undo. The app deletes entries confirmed checked more than a day ago when the list opens"],
-      ["position", "number", "Within its aisle"],
+      ["position", "number", "Required, but unused since 2026-12-24: items show alphabetically within their aisle"],
       ["addedBy", "string", "→ users. Who added it, e.g. your partner during the week (Q5)"],
       ["checkedBy", "string", "→ users. Who checked it off. If both people check it offline, the first to reach the server counts, and only that person's Undo works. Empty when unchecked"] ] },
   ]},

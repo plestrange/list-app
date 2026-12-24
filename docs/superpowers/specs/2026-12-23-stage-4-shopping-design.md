@@ -59,6 +59,10 @@ This replaces the main design's collapsed "Checked (n)" group and Clear checked.
 
 Owner's choice over the alternatives offered: an item that stays in place greyed for a few seconds, or both. A single "Undo all" for a burst was also turned down.
 
+### Order within an aisle (owner, 2026-12-24)
+
+Items are alphabetical within each aisle, and in Other, ignoring case and accents. There is no dragging of items. Aisles keep their own order. Entries still carry `position` (the rules require it), but nothing sorts by it.
+
 ### Stores and the filter (owner and builder, 2026-12-23)
 
 - **Adding while filtered tags the item** with that store (owner). A suggestion picked while filtered keeps its remembered tags and gains the store. The remembered item learns the tag, as with any tag change.

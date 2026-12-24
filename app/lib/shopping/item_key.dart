@@ -8,19 +8,14 @@ import 'package:unorm_dart/unorm_dart.dart' as unorm;
 /// **Frozen.** These IDs are stored, and two phones may run different builds, so
 /// any change here would give one thing two keys (it would need a migration).
 /// Better plural handling belongs in how suggestions match, never here. The key
-/// is never shown, so it needn't be a real word: "cookie" and "cookies" both
-/// become "cooky".
+/// is never shown, so it needn't be a real word: singular and plural are trimmed to
+/// one stem ("cookie" and "cookies" both become "cooky", "axe" and "axes" "ax").
 String itemKey(String name) {
-  // The phone and the web lowercase İ and a final Σ differently. (They also differ
-  // on some capitals of rare scripts, such as Cherokee; left alone.)
-  final lower = unorm
-      .nfc(name)
-      .replaceAll('\u0130', 'i')
-      .toLowerCase()
-      .replaceAll('\u03c2', '\u03c3')
-      .replaceAll('\u2019', "'");
-  final words = unorm.nfc(lower).trim().split(_spaces);
-  words.last = _singular(words.last);
+  final words = _cleanWords(name);
+  // The spice and the vegetable: see [isOwnItem].
+  if (words.length > 1 || words.last != 'peppers') {
+    words.last = _stem(words.last);
+  }
 
   final key = StringBuffer('i-');
   var bytes = 2;
@@ -37,32 +32,80 @@ String itemKey(String name) {
   return key.toString();
 }
 
+/// True for a name that never merges with its singular or plural, because the two
+/// are different things: pepper (the spice) and peppers, a glass and glasses.
+/// Looser matching must leave these alone too.
+bool isOwnItem(String name) => const {
+  'pepper',
+  'peppers',
+  'glass',
+  'glasses',
+}.contains(_cleanWords(name).join(' '));
+
+List<String> _cleanWords(String name) {
+  // The phone and the web lowercase İ and a final Σ differently. (They also differ
+  // on some capitals of rare scripts, such as Cherokee; left alone.)
+  final lower = unorm
+      .nfc(name)
+      .replaceAll('\u0130', 'i')
+      .toLowerCase()
+      .replaceAll('\u03c2', '\u03c3')
+      .replaceAll('\u2019', "'");
+  return unorm.nfc(lower).trim().split(_spaces);
+}
+
 const _maxBytes = 400;
 final _spaces = RegExp(r'\s+');
 final _pluralS = RegExp(r'\p{L}s$', unicode: true);
 final _es = RegExp(r'(ch|sh|x|ss|zz)es$');
+final _silentE = RegExp(r'(ch|sh|s|z)e$');
 
 const _irregular = {
-  // Not plurals of another thing on a list.
+  // Not plurals, or not of another thing on a list.
   'glasses': 'glasses',
   'molasses': 'molasses',
+  'clothes': 'clothes',
+  'lens': 'lens',
+  'canvas': 'canvas',
+  'iris': 'iris',
+  'thermos': 'thermos',
+  'trellis': 'trellis',
+  'atlas': 'atlas',
+  'clevis': 'clevis',
+  'christmas': 'christmas',
   'leaves': 'leaf',
   'loaves': 'loaf',
-  'knives': 'knife',
   'halves': 'half',
-  'quiches': 'quiche',
-  'brioches': 'brioche',
-  'canoes': 'canoe',
+  'shelves': 'shelf',
+  'bookshelves': 'bookshelf',
+  'scarves': 'scarf',
+  'calves': 'calf',
+  'hooves': 'hoof',
+  'wolves': 'wolf',
+  'knives': 'knife',
 };
 
-String _singular(String w) {
+String _stem(String w) => _irregular[w] ?? _trimEnding(_dropPlural(w));
+
+String _dropPlural(String w) {
   String drop(int n) => w.substring(0, w.length - n);
-  if (_irregular[w] case final known?) return known;
   if (w.length <= 3) return w;
   if (w.length > 4 && w.endsWith('ies')) return '${drop(3)}y';
-  if (w.length > 4 && w.endsWith('ie')) return '${drop(2)}y';
   if (w.length > 5 && w.endsWith('oes')) return drop(2);
   if (_es.hasMatch(w)) return drop(2);
   if (w.endsWith('ss') || w.endsWith('us')) return w;
   return _pluralS.hasMatch(w) ? drop(1) : w;
+}
+
+/// Makes a singular meet what [_dropPlural] leaves of its plural, where English
+/// doesn't say which it was: "axes" is from "axe" or "ax", "buses" from "bus".
+String _trimEnding(String w) {
+  String drop(int n) => w.substring(0, w.length - n);
+  final n = w.length;
+  if (n > 3 && w.endsWith('ie')) return '${drop(2)}y';
+  if (n > 3 && w.endsWith('i')) return '${drop(1)}y';
+  if (n > 4 && w.endsWith('oe')) return drop(1);
+  if (n > 2 && w.endsWith('xe')) return drop(1);
+  if (n > 3 && _silentE.hasMatch(w)) return drop(1);
+  return w;
 }
