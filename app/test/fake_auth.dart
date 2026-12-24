@@ -10,6 +10,8 @@ import 'package:lists/data/firestore.dart';
 import 'package:lists/data/pending_deletes.dart';
 import 'package:lists/main.dart';
 import 'package:lists/notes/draft_store.dart';
+import 'package:lists/shopping/aisle_rules.dart';
+import 'package:lists/shopping/list_providers.dart';
 
 import 'notes/helpers.dart';
 
@@ -50,11 +52,34 @@ class FakeAuth implements AuthService {
   }
 }
 
+/// A small stand-in for the shipped aisle rules.
+final testRules = AisleRules.fromJson({
+  'aisles': [
+    {
+      'key': 'produce',
+      'name': 'Produce',
+      'phrases': ['onions', 'peppers', 'apples'],
+    },
+    {
+      'key': 'dairy-eggs',
+      'name': 'Dairy & eggs',
+      'phrases': ['milk', 'eggs'],
+    },
+    {
+      'key': 'pantry',
+      'name': 'Pantry',
+      'exact': ['pepper'],
+      'phrases': ['rice', 'onion powder'],
+    },
+  ],
+});
+
 /// Runs the app on [auth] and [db]. By default [db] is empty except for a members
 /// document for the signed-in user (or for [FakeAuth.signedInUser], for a test
 /// that signs in), so they get past the members gate. [settle] false pumps once,
 /// for screens with a spinner that never stops. Unsaved note text goes to
-/// [drafts], by default a fresh in-memory store.
+/// [drafts], by default a fresh in-memory store. The aisle rules are [testRules],
+/// or missing when [aisleRules] is false.
 Future<void> pumpApp(
   WidgetTester tester,
   FakeAuth auth, {
@@ -63,6 +88,7 @@ Future<void> pumpApp(
   DraftStore? drafts,
   CollapsedStore? collapsed,
   bool settle = true,
+  bool aisleRules = true,
 }) async {
   if (db == null) {
     db = FakeFirebaseFirestore();
@@ -82,6 +108,8 @@ Future<void> pumpApp(
         collapsedStoreProvider.overrideWithValue(
           collapsed ?? MemoryCollapsedStore(),
         ),
+        // Assets never load under `flutter test --platform chrome`.
+        aisleRulesProvider.overrideWith((ref) => aisleRules ? testRules : null),
         ...overrides,
       ],
       child: const ListsApp(),

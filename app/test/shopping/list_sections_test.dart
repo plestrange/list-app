@@ -1,0 +1,105 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:lists/data/models.dart';
+import 'package:lists/data/shopping_models.dart';
+import 'package:lists/shopping/list_sections.dart';
+
+Page _page(List<String> order) => Page(
+  id: 'l',
+  kind: PageKind.shopping,
+  title: '',
+  ownerUid: 'u1',
+  sharedWith: const [],
+  folderPos: const {},
+  newFor: const [],
+  body: '',
+  saveId: '',
+  lastSaveBy: const {},
+  createdAt: null,
+  updatedAt: null,
+  deletedAt: null,
+  inTrash: false,
+  defaultAisleOrder: order,
+);
+
+ShoppingEntry _entry(
+  String name,
+  String aisleId, {
+  String? id,
+  double position = 0,
+  bool checked = false,
+}) => ShoppingEntry(
+  id: id ?? name,
+  name: name,
+  aisleId: aisleId,
+  note: '',
+  checked: checked,
+  checkedAt: null,
+  position: position,
+  addedBy: '',
+  checkedBy: '',
+  createdAt: null,
+);
+
+Aisle _aisle(String id, String name) =>
+    Aisle(id: id, name: name, ruleAisle: null);
+
+void main() {
+  /// Each section as "aisle: entry IDs".
+  List<String> shown(List<ListSection> sections) => [
+    for (final s in sections)
+      '${s.aisle?.name ?? 'Other'}: '
+          '${[for (final e in s.entries) e.id].join(', ')}',
+  ];
+
+  test("aisles follow the page's order, unlisted ones after it by name", () {
+    final aisles = [
+      _aisle('a', 'Apples'),
+      _aisle('z', 'Zebra'),
+      _aisle('m', 'mango'),
+      _aisle('b', 'Bread'),
+    ];
+    final s = sectionsOf(_page(['b', 'gone', 'a']), aisles, [
+      for (final a in aisles) _entry(a.id, a.id),
+    ]);
+    expect(shown(s), ['Bread: b', 'Apples: a', 'mango: m', 'Zebra: z']);
+  });
+
+  test('empty aisles are left out; Other is last, with unknown aisles', () {
+    final s = sectionsOf(
+      _page(['a', 'b']),
+      [_aisle('a', 'A'), _aisle('b', 'B')],
+      [_entry('x', ''), _entry('y', 'gone'), _entry('z', 'b')],
+    );
+    expect(shown(s), ['B: z', 'Other: x, y']);
+  });
+
+  test('checked entries are left out', () {
+    final s = sectionsOf(
+      _page(['a']),
+      [_aisle('a', 'A')],
+      [_entry('x', 'a', checked: true), _entry('y', '', checked: true)],
+    );
+    expect(s, isEmpty);
+  });
+
+  test('alphabetical within an aisle, ignoring case and accents', () {
+    final s = sectionsOf(
+      _page(['a']),
+      [_aisle('a', 'A')],
+      [
+        _entry('milk', 'a', position: 1),
+        _entry('Eggs', 'a', position: 2),
+        _entry('Éclairs', 'a', position: 3),
+        _entry('apples', 'a', position: 4),
+      ],
+    );
+    expect(shown(s), ['A: apples, Éclairs, Eggs, milk']);
+  });
+
+  test('the same name twice is ordered by ID', () {
+    final two = [_entry('milk', '', id: '2'), _entry('Milk', '', id: '1')];
+    for (final entries in [two, two.reversed.toList()]) {
+      expect(shown(sectionsOf(_page([]), [], entries)), ['Other: 1, 2']);
+    }
+  });
+}

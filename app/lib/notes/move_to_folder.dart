@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart' hide Page;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../data/folder_repository.dart';
 import '../data/models.dart';
 import '../data/page_repository.dart';
 import '../data/positions.dart';
-import '../folders/folder_list.dart' show unfiledId;
+import '../folders/folder_list.dart' show currentUid, unfiledId;
 
 /// Asks which folder to move a page to, marking [current] (null = Unfiled).
 /// Returns a folder ID, [unfiledId] for Unfiled, or null when cancelled.
@@ -53,5 +55,30 @@ Future<void> moveToFolder(
     page.id,
     uid,
     Placement(folderId: folderId, position: positionAfter(last)),
+  );
+}
+
+/// Asks for a folder and files [page] there.
+Future<void> pickFolderAndMove(
+  BuildContext context,
+  WidgetRef ref,
+  Page page,
+) async {
+  final pages = ref.read(pageRepositoryProvider);
+  final uid = currentUid(ref);
+  final folders = ref.read(foldersProvider).value ?? const <Folder>[];
+  final mine = ref.read(allMyPagesProvider).value ?? const <Page>[];
+  final picked = await showMoveToFolderDialog(
+    context,
+    folders,
+    page.folderIdFor(uid, {for (final f in folders) f.id}),
+  );
+  if (picked == null) return;
+  await moveToFolder(
+    pages,
+    uid,
+    page,
+    picked == unfiledId ? null : picked,
+    mine,
   );
 }

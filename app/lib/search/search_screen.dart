@@ -59,7 +59,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                           ),
-                    onTap: () => context.push('/note/${hit.page.id}'),
+                    onTap: () => context.push(hit.page.path),
                   ),
               ],
             ),

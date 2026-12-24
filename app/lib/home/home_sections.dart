@@ -114,7 +114,7 @@ class HomeSections extends ConsumerWidget {
             delegate: SliverChildBuilderDelegate((context, i) {
               final card = PageCard(
                 page: sorted[i],
-                onTap: () => unawaited(context.push('/note/${sorted[i].id}')),
+                onTap: () => unawaited(context.push(sorted[i].path)),
               );
               if (mode != SortMode.manual) {
                 return KeyedSubtree(key: ValueKey(sorted[i].id), child: card);
