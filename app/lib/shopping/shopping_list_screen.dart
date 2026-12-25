@@ -210,6 +210,7 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
         Expanded(
           child: AddBox(
             page: page,
+            store: store,
             child: _items(page, sections, store, stores),
           ),
         ),

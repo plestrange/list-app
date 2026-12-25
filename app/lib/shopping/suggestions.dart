@@ -42,11 +42,29 @@ String? _chosenAisle(String name, List<RememberedItem> remembered) {
   return null;
 }
 
+/// The tags to give [name] when it's added: the exact item's own, even when it has
+/// none (any store), else those of the newest item that is the same thing under
+/// another key, as in [aisleFor]. IDs of deleted stores are kept.
+List<String> storeIdsFor(String name, List<RememberedItem> remembered) {
+  final key = itemKey(name);
+  for (final item in remembered) {
+    if (item.key == key) return item.storeIds;
+  }
+  if (isOwnItem(name)) return const [];
+  for (final item in remembered) {
+    if (!isOwnItem(item.name) && sameName(item.name, name)) {
+      return item.storeIds;
+    }
+  }
+  return const [];
+}
+
 /// One line under the add box.
 class Suggestion {
   const Suggestion({
     required this.name,
     required this.aisleId,
+    required this.storeIds,
     required this.onList,
   });
 
@@ -54,6 +72,9 @@ class Suggestion {
 
   /// Where it would go; empty for Other.
   final String aisleId;
+
+  /// The tags it would get back; may hold IDs of deleted stores.
+  final List<String> storeIds;
 
   /// It is still to buy on this list.
   final bool onList;
@@ -102,6 +123,7 @@ List<Suggestion> suggest(
           aisles: aisles,
           rules: rules,
         ),
+        storeIds: storeIdsFor(name, remembered),
         onList: toBuy.contains(itemKey(name)),
       ),
   ];
