@@ -4,6 +4,7 @@ import 'package:flutter/material.dart' hide Page;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../data/household_repository.dart';
 import '../data/models.dart';
 import '../data/page_repository.dart';
 import '../data/shopping_models.dart';
@@ -18,6 +19,8 @@ import 'list_bar.dart';
 import 'list_providers.dart';
 import 'list_sections.dart';
 import 'check_history.dart';
+import 'store_chips.dart';
+import 'store_filter.dart';
 
 /// One shopping list: what's still to buy, under its aisles.
 class ShoppingListScreen extends ConsumerStatefulWidget {
@@ -118,6 +121,8 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
     // Watched here so both are ready before anything can be added.
     final remembered = ref.watch(rememberedItemsProvider(id));
     final rules = ref.watch(aisleRulesProvider);
+    final picked = ref.watch(storeFilterProvider(id));
+    final stores = ref.watch(storesProvider);
 
     Page? page;
     for (final p in pages.value ?? const <Page>[]) {
@@ -134,10 +139,24 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
     if (streams.any((s) => s.hasError && !s.hasValue)) {
       return _message(const Text("Couldn't open this list"));
     }
-    if (rules.isLoading || !streams.every((s) => s.hasValue)) {
+    // The stores are waited for only when one is picked, so that nothing is added
+    // without its tag: with none cached, a poor signal can keep them for seconds.
+    final storesReady =
+        picked.hasValue &&
+        (picked.value == null || stores.hasValue || stores.hasError);
+    if (rules.isLoading || !storesReady || !streams.every((s) => s.hasValue)) {
       return _message(const CircularProgressIndicator());
     }
-    return _scaffold(page, sectionsOf(page, aisles.value!, entries.value!));
+    final all = stores.value ?? const <Store>[];
+    Store? store;
+    for (final s in all) {
+      if (s.id == picked.value) store = s;
+    }
+    final sections = sectionsOf(page, aisles.value!, [
+      for (final e in entries.value!)
+        if (showsAt(store?.id, e.storeIds, all)) e,
+    ], storeId: store?.id);
+    return _scaffold(page, sections, store, all);
   }
 
   Widget _message(Widget child) => Scaffold(
@@ -145,7 +164,13 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
     body: Center(child: child),
   );
 
-  Widget _scaffold(Page page, List<ListSection> sections) => Scaffold(
+  /// [store] is the one the list is filtered to (null = All), of [stores].
+  Widget _scaffold(
+    Page page,
+    List<ListSection> sections,
+    Store? store,
+    List<Store> stores,
+  ) => Scaffold(
     appBar: AppBar(
       title: Text(page.displayTitle),
       actions: [
@@ -178,15 +203,31 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
         ),
       ],
     ),
-    body: AddBox(page: page, child: _items(page, sections)),
+    body: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        StoreChips(listId: page.id, selected: store),
+        Expanded(
+          child: AddBox(
+            page: page,
+            child: _items(page, sections, store, stores),
+          ),
+        ),
+      ],
+    ),
   );
 
-  Widget _items(Page page, List<ListSection> sections) {
+  Widget _items(
+    Page page,
+    List<ListSection> sections,
+    Store? store,
+    List<Store> stores,
+  ) {
     final theme = Theme.of(context);
     if (sections.isEmpty) {
       return Center(
         child: Text(
-          'Nothing to buy',
+          store == null ? 'Nothing to buy' : 'Nothing to buy at ${store.name}',
           style: theme.textTheme.bodyLarge?.copyWith(
             color: theme.colorScheme.onSurfaceVariant,
           ),
@@ -212,7 +253,7 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
           ),
           SliverList.builder(
             itemCount: s.entries.length,
-            itemBuilder: (_, i) => _row(page, s.entries[i]),
+            itemBuilder: (_, i) => _row(page, s.entries[i], store, stores),
           ),
         ],
         const SliverToBoxAdapter(child: SizedBox(height: 88)),
@@ -220,22 +261,37 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
     );
   }
 
-  Widget _row(Page page, ShoppingEntry entry) => ListTile(
-    key: ValueKey(entry.id),
-    leading: Checkbox(
-      value: false,
-      semanticLabel: 'Check off ${entry.name}',
-      onChanged: (_) => _check(entry),
-    ),
-    title: Text(entry.name),
-    subtitle: entry.note.isEmpty ? null : Text(entry.note),
-    onTap: () => unawaited(
-      showEntrySheet(
-        context,
-        page: page,
-        entry: entry,
-        aisleOrder: page.defaultAisleOrder,
+  Widget _row(
+    Page page,
+    ShoppingEntry entry,
+    Store? store,
+    List<Store> stores,
+  ) {
+    // Filtered, the store is known already.
+    final tagged = store == null
+        ? taggedStores(entry.storeIds, stores).map((s) => s.name).join(', ')
+        : '';
+    final details = [
+      if (entry.note.isNotEmpty) entry.note,
+      if (tagged.isNotEmpty) tagged,
+    ].join(' · ');
+    return ListTile(
+      key: ValueKey(entry.id),
+      leading: Checkbox(
+        value: false,
+        semanticLabel: 'Check off ${entry.name}',
+        onChanged: (_) => _check(entry),
       ),
-    ),
-  );
+      title: Text(entry.name),
+      subtitle: details.isEmpty ? null : Text(details),
+      onTap: () => unawaited(
+        showEntrySheet(
+          context,
+          page: page,
+          entry: entry,
+          aisleOrder: page.aisleOrderFor(store?.id),
+        ),
+      ),
+    );
+  }
 }
