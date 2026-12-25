@@ -1,6 +1,7 @@
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lists/auth/auth_service.dart';
 import 'package:lists/data/membership.dart';
 
 import 'fake_auth.dart';
@@ -68,5 +69,55 @@ void main() {
     await t.tap(find.text('Sign in with Google'));
     await t.pumpAndSettle();
     expect(find.text('Unfiled'), findsOneWidget);
+  });
+
+  testWidgets('a member joins the household their members document names', (
+    t,
+  ) async {
+    final db = FakeFirebaseFirestore();
+    await db.doc('members/u1').set({'name': 'Pat', 'householdId': 'home'});
+    await pumpApp(t, FakeAuth(user: FakeAuth.signedInUser), db: db);
+    final home = await db.doc('households/home').get();
+    expect(home.data()?['memberUids'], ['u1']);
+  });
+
+  testWidgets('a householdId added while the app is open is joined without a '
+      'restart', (t) async {
+    final db = FakeFirebaseFirestore();
+    await db.doc('members/u1').set({'name': 'Pat'});
+    await pumpApp(t, FakeAuth(user: FakeAuth.signedInUser), db: db);
+    expect((await db.collection('households').get()).docs, isEmpty);
+    await db.doc('members/u1').update({'householdId': 'home'});
+    await t.pumpAndSettle();
+    final home = await db.doc('households/home').get();
+    expect(home.data()?['memberUids'], ['u1']);
+  });
+
+  testWidgets('without a usable householdId the app opens and joins '
+      'nothing', (t) async {
+    final db = FakeFirebaseFirestore();
+    await db.doc('members/u1').set({'name': 'Pat', 'householdId': 'a/b'});
+    await pumpApp(t, FakeAuth(user: FakeAuth.signedInUser), db: db);
+    expect(find.text('Unfiled'), findsOneWidget);
+    expect((await db.collection('households').get()).docs, isEmpty);
+  });
+
+  testWidgets('a second person signing in on the same phone joins too', (
+    t,
+  ) async {
+    final db = FakeFirebaseFirestore();
+    for (final uid in ['u1', 'u2']) {
+      await db.doc('members/$uid').set({'name': uid, 'householdId': 'home'});
+    }
+    final auth = FakeAuth(
+      user: const AppUser(uid: 'u2', name: 'Sam', email: 's@example.com'),
+    );
+    await pumpApp(t, auth, db: db);
+    await auth.signOut();
+    await t.pumpAndSettle();
+    await auth.signIn();
+    await t.pumpAndSettle();
+    final home = await db.doc('households/home').get();
+    expect(home.data()?['memberUids'], ['u2', 'u1']);
   });
 }
