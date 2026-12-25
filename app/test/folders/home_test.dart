@@ -288,6 +288,19 @@ void main() {
     expect(user['views']['unfiled']['sort'], 'updated');
   });
 
+  testWidgets('the Folder deleted bar goes by itself', (t) async {
+    final db = await memberDb();
+    await seedFolder(db, 'a', 'Recipes', 1024);
+    await pumpHome(t, db);
+    await _menu(t, 'a', 'Delete');
+    await t.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await t.pumpAndSettle();
+    expect(find.text('Folder deleted'), findsOneWidget);
+    await t.pump(const Duration(seconds: 6));
+    await t.pumpAndSettle();
+    expect(find.text('Folder deleted'), findsNothing);
+  });
+
   testWidgets('section menu Delete asks first, moves its pages to Unfiled, '
       'and Undo restores folder and pages', (tester) async {
     final db = await memberDb();

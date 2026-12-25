@@ -7,12 +7,14 @@ import '../data/shopping_models.dart';
 import '../data/shopping_repository.dart';
 import 'list_bar.dart';
 import 'list_providers.dart';
+import 'list_sections.dart';
 
 /// Opens [entry] of the list [page] for editing.
 Future<void> showEntrySheet(
   BuildContext context, {
   required Page page,
   required ShoppingEntry entry,
+  required List<String> aisleOrder,
 }) => showModalBottomSheet<void>(
   context: context,
   isScrollControlled: true,
@@ -21,6 +23,7 @@ Future<void> showEntrySheet(
   builder: (_) => EntrySheet(
     listId: page.id,
     entry: entry,
+    aisleOrder: aisleOrder,
     // The list's: the sheet's own context goes with it.
     messenger: ScaffoldMessenger.of(context),
   ),
@@ -33,6 +36,7 @@ class EntrySheet extends ConsumerStatefulWidget {
     super.key,
     required this.listId,
     required this.entry,
+    required this.aisleOrder,
     required this.messenger,
   });
 
@@ -40,6 +44,9 @@ class EntrySheet extends ConsumerStatefulWidget {
 
   /// As it was when the sheet opened.
   final ShoppingEntry entry;
+
+  /// The order to offer the aisles in: aisle IDs, as on the list.
+  final List<String> aisleOrder;
   final ScaffoldMessengerState messenger;
 
   static const nameFieldKey = ValueKey('entry-name');
@@ -151,9 +158,10 @@ class _EntrySheetState extends ConsumerState<EntrySheet> {
 
   @override
   Widget build(BuildContext context) {
-    final aisles = [
-      ...ref.watch(aislesProvider(widget.listId)).value ?? const <Aisle>[],
-    ]..sort((a, b) => a.name.compareTo(b.name));
+    final aisles = orderedAisles(
+      widget.aisleOrder,
+      ref.watch(aislesProvider(widget.listId)).value ?? const [],
+    );
     final now = _aisleId ?? widget.entry.aisleId;
     return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(

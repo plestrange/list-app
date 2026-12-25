@@ -74,8 +74,9 @@ void main() {
       expect(aisle('onions', [_item('onions')]), 'a1');
       expect(aisle('red onions'), 'a1');
     });
-    test('a remembered aisle that is gone means Other', () {
-      expect(aisle('onions', [_item('onions', 'gone')]), '');
+    test('a remembered aisle that is gone: the rules decide', () {
+      expect(aisle('onions', [_item('onions', 'gone')]), 'a1');
+      expect(aisle('screws', [_item('screws', 'gone')]), '');
     });
     test('a rule whose aisle is not on the list means Other', () {
       expect(aisle('chips'), '');

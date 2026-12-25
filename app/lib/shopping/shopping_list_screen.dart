@@ -224,6 +224,13 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
     ),
     title: Text(entry.name),
     subtitle: entry.note.isEmpty ? null : Text(entry.note),
-    onTap: () => unawaited(showEntrySheet(context, page: page, entry: entry)),
+    onTap: () => unawaited(
+      showEntrySheet(
+        context,
+        page: page,
+        entry: entry,
+        aisleOrder: page.defaultAisleOrder,
+      ),
+    ),
   );
 }

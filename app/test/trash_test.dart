@@ -17,6 +17,22 @@ Future<void> _trashedAt(FakeFirebaseFirestore db, String id, DateTime at) => db
     .update({'deletedAt': Timestamp.fromDate(at)});
 
 void main() {
+  testWidgets('the Moved to Trash bar goes by itself', (t) async {
+    final db = await memberDb();
+    await seedNote(db, 'p1', title: 'Soup');
+    await pumpHome(t, db);
+    await t.tap(find.text('Soup'));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Note menu'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Delete'));
+    await t.pumpAndSettle();
+    expect(find.text('Moved to Trash'), findsOneWidget);
+    await t.pump(const Duration(seconds: 6));
+    await t.pumpAndSettle();
+    expect(find.text('Moved to Trash'), findsNothing);
+  });
+
   testWidgets('deleting a note moves it to Trash with a "Moved to Trash" '
       'snackbar; Undo restores it', (tester) async {
     final db = await memberDb();

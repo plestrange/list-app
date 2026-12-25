@@ -3,7 +3,10 @@ import 'package:lists/data/models.dart';
 import 'package:lists/data/shopping_models.dart';
 import 'package:lists/shopping/list_sections.dart';
 
-Page _page(List<String> order) => Page(
+Page _page(
+  List<String> order, [
+  Map<String, List<String>> storeOrders = const {},
+]) => Page(
   id: 'l',
   kind: PageKind.shopping,
   title: '',
@@ -19,6 +22,7 @@ Page _page(List<String> order) => Page(
   deletedAt: null,
   inTrash: false,
   defaultAisleOrder: order,
+  storeAisleOrders: storeOrders,
 );
 
 ShoppingEntry _entry(
@@ -62,6 +66,26 @@ void main() {
       for (final a in aisles) _entry(a.id, a.id),
     ]);
     expect(shown(s), ['Bread: b', 'Apples: a', 'mango: m', 'Zebra: z']);
+  });
+
+  test("uses the store's own aisle order, else the list's", () {
+    final page = _page(
+      ['a', 'b'],
+      {
+        's1': ['b', 'a'],
+      },
+    );
+    List<String> at(String? storeId) => shown(
+      sectionsOf(
+        page,
+        [_aisle('a', 'A'), _aisle('b', 'B')],
+        [_entry('x', 'a'), _entry('y', 'b')],
+        storeId: storeId,
+      ),
+    );
+    expect(at('s1'), ['B: y', 'A: x']);
+    expect(at('s2'), ['A: x', 'B: y']);
+    expect(at(null), ['A: x', 'B: y']);
   });
 
   test('empty aisles are left out; Other is last, with unknown aisles', () {

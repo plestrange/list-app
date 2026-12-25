@@ -5,32 +5,37 @@ import 'aisle_rules.dart';
 /// An aisle's items still to buy; a null [aisle] is Other.
 typedef ListSection = ({Aisle? aisle, List<ShoppingEntry> entries});
 
-/// The list as shown: the aisles with something to buy in the page's own order
-/// (any missing from it after those, by name), then Other. Items are alphabetical
+String _sortName(String name) => nameWords(name).join(' ');
+
+/// [aisles] in [order]; any missing from it after those, by name.
+List<Aisle> orderedAisles(List<String> order, List<Aisle> aisles) {
+  final place = {for (final (i, id) in order.indexed) id: i};
+  return [...aisles]..sort((a, b) {
+    final (pa, pb) = (place[a.id], place[b.id]);
+    if (pa != null || pb != null) {
+      return (pa ?? place.length).compareTo(pb ?? place.length);
+    }
+    final byName = _sortName(a.name).compareTo(_sortName(b.name));
+    return byName != 0 ? byName : a.id.compareTo(b.id);
+  });
+}
+
+/// The list as shown: the aisles with something to buy, in the order used at
+/// [storeId] (null = All), then Other. Items are alphabetical
 /// within each, ignoring case and accents (owner, 2026-12-24).
 List<ListSection> sectionsOf(
   Page page,
   List<Aisle> aisles,
-  List<ShoppingEntry> entries,
-) {
-  final place = {for (final (i, id) in page.defaultAisleOrder.indexed) id: i};
-  String sortName(String name) => nameWords(name).join(' ');
-  final ordered = [...aisles]
-    ..sort((a, b) {
-      final (pa, pb) = (place[a.id], place[b.id]);
-      if (pa != null || pb != null) {
-        return (pa ?? place.length).compareTo(pb ?? place.length);
-      }
-      final byName = sortName(a.name).compareTo(sortName(b.name));
-      return byName != 0 ? byName : a.id.compareTo(b.id);
-    });
-
+  List<ShoppingEntry> entries, {
+  String? storeId,
+}) {
+  final ordered = orderedAisles(page.aisleOrderFor(storeId), aisles);
   final known = {for (final a in aisles) a.id};
   final byAisle = <String, List<(String, ShoppingEntry)>>{};
   for (final e in entries) {
     if (e.checked) continue;
     final aisle = known.contains(e.aisleId) ? e.aisleId : '';
-    (byAisle[aisle] ??= []).add((sortName(e.name), e));
+    (byAisle[aisle] ??= []).add((_sortName(e.name), e));
   }
   List<ShoppingEntry>? inAisle(String id) {
     final list = byAisle[id];

@@ -2,9 +2,9 @@ import '../data/shopping_models.dart';
 import 'aisle_rules.dart';
 import 'item_key.dart';
 
-/// The aisle [name] goes in on this list: the one chosen for it before, else the
-/// one the aisle rules give. Empty for Other, which is also the answer when that
-/// aisle isn't on the list.
+/// The aisle [name] goes in on this list: the one chosen for it before, else (also
+/// when that one has been deleted) the one the aisle rules give. Empty for Other, which is
+/// also the answer when the rules' aisle isn't on the list.
 ///
 /// [remembered] is newest first. A choice made for the same thing under another
 /// key (a plural [itemKey] doesn't know) counts too, after the exact item's own.
@@ -15,7 +15,9 @@ String aisleFor(
   required AisleRules? rules,
 }) {
   final chosen = _chosenAisle(name, remembered);
-  if (chosen != null) return aisles.any((a) => a.id == chosen) ? chosen : '';
+  if (chosen != null && (chosen.isEmpty || aisles.any((a) => a.id == chosen))) {
+    return chosen;
+  }
   final rule = rules?.match(name);
   if (rule == null) return '';
   for (final a in aisles) {

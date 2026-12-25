@@ -225,4 +225,19 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Deleted milk'), findsNothing);
   });
+
+  testWidgets("the aisle picker follows the list's aisle order", (t) async {
+    await db.doc('pages/groceries').update({
+      'defaultAisleOrder': ['pantry', 'dairy', 'produce'],
+    });
+    await openSheet(t);
+    await t.tap(find.byKey(EntrySheet.aisleFieldKey));
+    await t.pumpAndSettle();
+    final tops = [
+      for (final name in ['Pantry', 'Dairy & eggs', 'Produce', 'Other'])
+        t.getTopLeft(find.text(name).last).dy,
+    ];
+    expect(tops, [...tops]..sort());
+    expect(tops.toSet(), hasLength(4));
+  });
 }

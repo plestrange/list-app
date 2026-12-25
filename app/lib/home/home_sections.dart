@@ -15,6 +15,7 @@ import '../data/user_repository.dart';
 import '../folders/folder_dialogs.dart';
 import '../folders/folder_list.dart';
 import '../folders/sort_menu.dart';
+import '../shopping/list_bar.dart' show barTime;
 import '../shopping/list_providers.dart';
 import '../shopping/new_list_dialog.dart';
 import 'collapsed_sections.dart';
@@ -404,6 +405,9 @@ class _SectionHeader extends ConsumerWidget {
         ..showSnackBar(
           SnackBar(
             content: const Text('Folder deleted'),
+            duration: barTime,
+            // Flutter otherwise keeps a bar with an action until it's tapped.
+            persist: false,
             action: SnackBarAction(
               label: 'Undo',
               onPressed: () => repo.restoreFolder(uid, target, pages),
