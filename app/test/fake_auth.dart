@@ -12,6 +12,7 @@ import 'package:lists/main.dart';
 import 'package:lists/notes/draft_store.dart';
 import 'package:lists/shopping/aisle_rules.dart';
 import 'package:lists/shopping/list_providers.dart';
+import 'package:lists/shopping/store_filter.dart';
 
 import 'notes/helpers.dart';
 
@@ -87,6 +88,7 @@ Future<void> pumpApp(
   List<Override> overrides = const [],
   DraftStore? drafts,
   CollapsedStore? collapsed,
+  FilterStore? filter,
   bool settle = true,
   bool aisleRules = true,
 }) async {
@@ -108,6 +110,7 @@ Future<void> pumpApp(
         collapsedStoreProvider.overrideWithValue(
           collapsed ?? MemoryCollapsedStore(),
         ),
+        filterStoreProvider.overrideWithValue(filter ?? MemoryFilterStore()),
         // Assets never load under `flutter test --platform chrome`.
         aisleRulesProvider.overrideWith((ref) => aisleRules ? testRules : null),
         ...overrides,
