@@ -1,4 +1,5 @@
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:flutter/material.dart' show FilterChip;
 import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lists/shopping/add_box.dart';
@@ -239,5 +240,143 @@ void main() {
     ];
     expect(tops, [...tops]..sort());
     expect(tops.toSet(), hasLength(4));
+  });
+
+  testWidgets('with no stores there is no stores section', (t) async {
+    await openSheet(t);
+    expect(find.text('Stores'), findsNothing);
+    expect(find.text('Any store'), findsNothing);
+  });
+
+  group('stores', () {
+    setUp(() async {
+      await seedStore(db, 's1', 'Costco', 1024);
+      await seedStore(db, 's2', 'Safeway', 2048);
+      await seedEntry(db, 'milk', aisleId: 'dairy', storeIds: ['s1', 'gone']);
+    });
+
+    Future<void> tapStore(WidgetTester t, String name) async {
+      final chip = find.widgetWithText(FilterChip, name);
+      await t.ensureVisible(chip);
+      await t.tap(chip);
+      await t.pumpAndSettle();
+    }
+
+    testWidgets('tapping stores tags and untags, and is remembered', (t) async {
+      await seedRemembered(db, 'milk', aisleId: 'dairy', storeIds: ['s1']);
+      await openSheet(t);
+      await tapStore(t, 'Safeway');
+      await tapStore(t, 'Costco');
+      await done(t);
+      expect((await milk())['storeIds'], ['gone', 's2']);
+      final item = await remembered('milk');
+      expect(item!['storeIds'], ['s2']);
+      expect(item['aisleId'], 'dairy');
+    });
+
+    testWidgets('a tag the other phone added meanwhile stays', (t) async {
+      await openSheet(t);
+      await entriesOf(db).doc('milk').update({
+        'storeIds': ['s1', 'gone', 's3'],
+      });
+      await tapStore(t, 'Safeway');
+      await done(t);
+      expect((await milk())['storeIds'], ['s1', 'gone', 's3', 's2']);
+    });
+
+    testWidgets('on and off again writes nothing', (t) async {
+      final before = await milk();
+      await openSheet(t);
+      await tapStore(t, 'Safeway');
+      await tapStore(t, 'Safeway');
+      await done(t);
+      expect(await milk(), before);
+      expect(await remembered('milk'), isNull);
+    });
+
+    testWidgets('renaming remembers the tags under the new name', (t) async {
+      await seedRemembered(db, 'milk', storeIds: ['s2']);
+      await openSheet(t);
+      await t.enterText(find.byKey(EntrySheet.nameFieldKey), 'oat milk');
+      await done(t);
+      expect((await remembered('oat milk'))!['storeIds'], ['s1', 'gone']);
+      expect((await remembered('milk'))!['storeIds'], ['s2']);
+    });
+
+    testWidgets('a new name already remembered keeps its stores too', (
+      t,
+    ) async {
+      await seedRemembered(db, 'oat milk', storeIds: ['s2']);
+      await openSheet(t);
+      await t.enterText(find.byKey(EntrySheet.nameFieldKey), 'oat milk');
+      await done(t);
+      expect((await remembered('oat milk'))!['storeIds'], ['s2', 's1', 'gone']);
+    });
+
+    testWidgets("renamed and untagged at once: the new name learns what's "
+        'left', (t) async {
+      await openSheet(t);
+      await t.enterText(find.byKey(EntrySheet.nameFieldKey), 'oat milk');
+      await tapStore(t, 'Costco');
+      await done(t);
+      expect((await remembered('oat milk'))!['storeIds'], ['gone']);
+    });
+
+    testWidgets('a new spelling of the same item remembers only what changed', (
+      t,
+    ) async {
+      await seedRemembered(db, 'milk', storeIds: ['s2']);
+      await openSheet(t);
+      await t.enterText(find.byKey(EntrySheet.nameFieldKey), 'Milk');
+      await done(t);
+      expect((await remembered('milk'))!['name'], 'Milk');
+      expect((await remembered('milk'))!['storeIds'], ['s2']);
+    });
+
+    testWidgets('tags are saved when the app goes to the background, and '
+        'remembered on close', (t) async {
+      await openSheet(t);
+      await tapStore(t, 'Safeway');
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+      ]) {
+        t.binding.handleAppLifecycleStateChanged(state);
+      }
+      await t.pump();
+      expect((await milk())['storeIds'], ['s1', 'gone', 's2']);
+      expect(await remembered('milk'), isNull);
+      for (final state in [
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        t.binding.handleAppLifecycleStateChanged(state);
+      }
+      await t.pumpAndSettle();
+      await done(t);
+      expect((await remembered('milk'))!['storeIds'], ['s2']);
+    });
+
+    testWidgets('Delete then Undo keeps the tags shown in the sheet', (
+      t,
+    ) async {
+      await openSheet(t);
+      await tapStore(t, 'Safeway');
+      await t.ensureVisible(find.text('Delete'));
+      await t.tap(find.text('Delete'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Undo'));
+      await t.pumpAndSettle();
+      expect((await milk())['storeIds'], ['s1', 'gone', 's2']);
+    });
+
+    testWidgets('with no store chosen it says Any store', (t) async {
+      await openSheet(t);
+      expect(find.text('Any store'), findsNothing);
+      await tapStore(t, 'Costco'); // leaves only the deleted store's tag
+      expect(find.text('Any store'), findsOneWidget);
+    });
   });
 }
