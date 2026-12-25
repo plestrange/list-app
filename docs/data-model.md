@@ -126,7 +126,7 @@ The allowlist. Without a document here, every other rule refuses. Written only b
 | Field | Type | Notes |
 |---|---|---|
 | `name` | string | For recognising it in the console |
-| `householdId` | string | → `households`. Which home this person belongs to, e.g. `home`. On sign-in the app joins it with one write, `set({memberUids: arrayUnion(uid), updatedAt: serverTimestamp}, merge)`, which creates the household if it doesn't exist; no read first, so an empty cache can't make it overwrite the list. Households are the one exception to the timestamp convention: no `createdAt`, and the rules allow only `memberUids` and `updatedAt` |
+| `householdId` | string | → `households`. Which home this person belongs to, e.g. `home`. The app ignores one with spaces around it, as a typo would quietly make a second household. On sign-in the app joins it with one write, `set({memberUids: arrayUnion(uid), updatedAt: serverTimestamp}, merge)`, which creates the household if it doesn't exist; no read first, so an empty cache can't make it overwrite the list. Households are the one exception to the timestamp convention: no `createdAt`, and the rules allow only `memberUids` and `updatedAt` |
 
 To add someone: they sign in once, then Firebase console → Authentication → Users, copy their User UID → Firestore → `members` → add a document with that UID as its ID and the two fields. Removing the document removes access.
 

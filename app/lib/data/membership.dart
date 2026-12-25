@@ -37,24 +37,40 @@ final membershipProvider = StreamProvider<Membership>((ref) {
 });
 
 /// The household [uid]'s members document names, or null when it names none that can
-/// be used as a document ID (it is typed by hand in the console). Says nothing while
-/// the document is only missing from the offline cache, as in [watchMembership].
-Stream<String?> watchHouseholdId(FirebaseFirestore db, String uid) => db
-    .collection('members')
-    .doc(uid)
-    .snapshots(includeMetadataChanges: true)
-    .where((snap) => snap.exists || !snap.metadata.isFromCache)
-    .map((snap) {
-      final id = snap.data()?['householdId'];
-      final usable =
-          id is String &&
-          id.trim().isNotEmpty &&
-          !id.contains('/') &&
-          id != '.' &&
-          id != '..';
-      return usable ? id : null;
-    })
-    .distinct();
+/// be used.
+Stream<String?> watchHouseholdId(FirebaseFirestore db, String uid) =>
+    householdIdsFrom(
+      db
+          .collection('members')
+          .doc(uid)
+          .snapshots(includeMetadataChanges: true)
+          .map(
+            (snap) => (
+              exists: snap.exists,
+              fromCache: snap.metadata.isFromCache,
+              householdId: snap.data()?['householdId'],
+            ),
+          ),
+    );
+
+/// The household IDs in [snaps] of a members document. Says nothing while the
+/// document is only missing from the offline cache, as in [watchMembership]. The ID is
+/// typed by hand in the console: one that can't be a document ID gives null, as does
+/// one with stray spaces, which would quietly make a household of its own.
+@visibleForTesting
+Stream<String?> householdIdsFrom(
+  Stream<({bool exists, bool fromCache, Object? householdId})> snaps,
+) => snaps.where((snap) => snap.exists || !snap.fromCache).map((snap) {
+  final id = snap.householdId;
+  final usable =
+      id is String &&
+      id.isNotEmpty &&
+      id == id.trim() &&
+      !id.contains('/') &&
+      id != '.' &&
+      id != '..';
+  return usable ? id : null;
+}).distinct();
 
 /// The household of whoever is signed in; null when no one is, or they have none.
 final householdIdProvider = StreamProvider<String?>((ref) {

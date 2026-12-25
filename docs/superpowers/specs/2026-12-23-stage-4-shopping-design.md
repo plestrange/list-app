@@ -82,6 +82,14 @@ Builder's calls, approved by the owner the same day:
 - **A deleted store's tags are ignored, not cleaned up.** A phone that hasn't yet heard of a store the partner just added would mistake it for a deleted one and erase a good tag. Undoing the delete also brings its tags back.
 - **Your `members` document decides access to the household and its stores,** not `memberUids`. Stores work before the join has reached the server, and removing someone takes one edit in the console.
 
+### Stores screens (owner, 2026-12-25)
+
+- **PR 12 is split:** stores first, then managing aisles, per-store aisle order and "items in Other" in PR 12b.
+- **Adding an item the filter is hiding** tags the existing entry with the store too, and says so. An entry already showing, untagged ones included, is left alone. Turned down: a second entry, or only saying where it is.
+- **"Used on this list" means ever tagged here,** remembered items included, so the chips stay the same from week to week.
+- **Renaming an item** remembers its store tags under the new name; the old name's memory stays as it was.
+- **A remembered aisle that was deleted** no longer means Other: the aisle rules decide, as if none had been chosen. A remembered choice of Other still stands. (Builder's call, from the PR #25 review.)
+
 ### Rule aisles on a list (builder's call, from the builder check)
 
 - **Each starter aisle records its rule aisle**, so a rule still finds it after a rename ("Produce" to "Veg"). This is a new optional field on `aisles`, `ruleAisle`: the rule aisle's key, set only on aisles made from the starter set, never changed. It goes in PR 11a with its rules tests and an entry in `docs/data-model.md`.
@@ -123,7 +131,8 @@ Stores come before tabs, so a real store trip works as early as possible. Data a
 | 11a | Shopping data: `pageShape()` split per kind; rules for `aisles`, `rememberedItems`, `shoppingEntries`; repositories; the remembered-item key; rules tests (see below) | data + rules |
 | 11 | Shopping list screen: aisles, add box and suggestions, item notes, checking off (hidden at once, deleted after a day), Undo bar, new-list flow (grocery aisles or none) | screens |
 | 12a | Household and stores data: household created or joined on sign-in from `members.householdId` (the owner adds that field in the console first), stores, `storeIds` on entries and remembered items, `storeAisleOrders`; rules tests | data + rules |
-| 12 | Stores screens: store tags on items, the store filter chips (one tap, tagged plus untagged, deleted stores ignored; the stores used in this list, then + Store for the others; remembered on the device per list), adding while filtered tags the item with that store, per-store aisle order, aisle and store management, "items in Other" | screens |
+| 12 | Stores screens: store tags on items, the store filter chips (one tap, tagged plus untagged, deleted stores ignored; the stores used in this list, then + Store for the others; remembered on the device per list), adding while filtered tags the item with that store, store management | screens |
+| 12b | Aisle screens (split from 12 on 2026-12-25): aisle management, per-store aisle order, "items in Other" | screens |
 | 11b | Tabs and Convert to shopping list; shopping-list cards | screens |
 
 **Milestone after PR 12:** a full grocery run here. **After 11b:** your Keep store lists have moved in.
