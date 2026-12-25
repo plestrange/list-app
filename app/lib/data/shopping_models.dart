@@ -34,6 +34,7 @@ class RememberedItem {
     required this.name,
     required this.aisleId,
     required this.lastUsed,
+    this.storeIds = const [],
   });
 
   factory RememberedItem.fromSnapshot(
@@ -46,6 +47,7 @@ class RememberedItem {
       name: _text(d['name']),
       aisleId: aisle is String ? aisle : null,
       lastUsed: readTime(d['lastUsed']),
+      storeIds: readStrings(d['storeIds']),
     );
   }
 
@@ -59,6 +61,11 @@ class RememberedItem {
 
   /// Null while the server's time is on its way (treat that as now).
   final DateTime? lastUsed;
+
+  /// The stores it was last tagged with; empty means any store. May hold IDs of
+  /// deleted stores: ignore those, but never remove them, as Undo may bring the
+  /// store back.
+  final List<String> storeIds;
 }
 
 /// One thing to buy.
@@ -74,6 +81,7 @@ class ShoppingEntry {
     required this.addedBy,
     required this.checkedBy,
     required this.createdAt,
+    this.storeIds = const [],
   });
 
   factory ShoppingEntry.fromSnapshot(
@@ -92,14 +100,17 @@ class ShoppingEntry {
       addedBy: _text(d['addedBy']),
       checkedBy: _text(d['checkedBy']),
       createdAt: readTime(d['createdAt']),
+      storeIds: readStrings(d['storeIds']),
     );
   }
 
-  /// The same entry with what a person can edit replaced.
+  /// The same entry with what a person can edit replaced. Null [storeIds] keeps the
+  /// tags it has.
   ShoppingEntry edited({
     required String name,
     required String note,
     required String aisleId,
+    List<String>? storeIds,
   }) => ShoppingEntry(
     id: id,
     name: name,
@@ -111,6 +122,7 @@ class ShoppingEntry {
     addedBy: addedBy,
     checkedBy: checkedBy,
     createdAt: createdAt,
+    storeIds: storeIds ?? this.storeIds,
   );
 
   final String id;
@@ -131,4 +143,8 @@ class ShoppingEntry {
   final String addedBy;
   final String checkedBy;
   final DateTime? createdAt;
+
+  /// The stores to buy it at; empty means any store. As with
+  /// [RememberedItem.storeIds], IDs of deleted stores are ignored, never removed.
+  final List<String> storeIds;
 }

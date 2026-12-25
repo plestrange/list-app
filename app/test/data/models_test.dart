@@ -120,6 +120,40 @@ void main() {
     },
   );
 
+  test("a store without its own aisle order follows the list's", () async {
+    final db = FakeFirebaseFirestore();
+    final own = {
+      's1': ['b', 'a'],
+    };
+    final page = await _page(db, 'a', {
+      'kind': 'shopping',
+      'defaultAisleOrder': ['a', 'b'],
+      'storeAisleOrders': own,
+    });
+    expect(page.aisleOrderFor('s1'), ['b', 'a']);
+    expect(page.aisleOrderFor('s2'), ['a', 'b']);
+    expect(page.aisleOrderFor(null), ['a', 'b']);
+    final later = await _page(db, 'a', {
+      'kind': 'shopping',
+      'defaultAisleOrder': ['c', 'a', 'b'],
+      'storeAisleOrders': own,
+    });
+    expect(later.aisleOrderFor('s1'), ['b', 'a']);
+    expect(later.aisleOrderFor('s2'), ['c', 'a', 'b']);
+  });
+
+  test('a missing or mistyped storeAisleOrders reads as empty', () async {
+    final db = FakeFirebaseFirestore();
+    expect((await _page(db, 'a', {})).storeAisleOrders, isEmpty);
+    for (final bad in [
+      'x',
+      {'s1': 'x'},
+    ]) {
+      final page = await _page(db, 'a', {'storeAisleOrders': bad});
+      expect(page.storeAisleOrders, isEmpty);
+    }
+  });
+
   test('a page of an unknown kind is not a note', () async {
     final db = FakeFirebaseFirestore();
     final page = await _page(db, 'a', {'kind': 'pantry'});

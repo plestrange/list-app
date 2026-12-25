@@ -112,6 +112,10 @@ class ShoppingRepository {
   /// Adds something to buy and returns its ID. Always a new entry, even when the
   /// same thing was just checked off. [aisleId] isn't remembered here, as it may
   /// come from the aisle rules; [setEntryAisle] is the person's own choice.
+  ///
+  /// [storeIds] are tags brought back from the remembered item, so they aren't
+  /// remembered again. [filterStoreId] is the store the list is filtered to: it is
+  /// added to the entry's tags and remembered.
   String addEntry(
     String listId,
     String uid, {
@@ -119,8 +123,11 @@ class ShoppingRepository {
     required double position,
     String aisleId = '',
     String note = '',
+    List<String> storeIds = const [],
+    String? filterStoreId,
   }) {
     final clean = _cleanName(name);
+    final tags = {...storeIds, ?filterStoreId}.toList();
     final ref = _entries(listId).doc();
     _pending.track(
       ref.set({
@@ -131,11 +138,12 @@ class ShoppingRepository {
         'position': position,
         'addedBy': uid,
         'checkedBy': '',
+        ..._storeIdsField(tags),
         'createdAt': FieldValue.serverTimestamp(),
         'updatedAt': FieldValue.serverTimestamp(),
       }),
     );
-    rememberItem(listId, clean);
+    rememberItem(listId, clean, addStoreIds: [?filterStoreId]);
     return ref.id;
   }
 
@@ -151,6 +159,43 @@ class ShoppingRepository {
     _update(listId, entry.id, {'aisleId': aisleId, 'position': position});
     if (remember) rememberItem(listId, entry.name, aisleId: aisleId);
   }
+
+  /// Tags [entry] with the stores [add] and untags it from [remove], and remembers
+  /// the same change for next time, unless [remember] is false. Only the stores
+  /// named change, so the other person's tags stay.
+  void changeEntryStores(
+    String listId,
+    ShoppingEntry entry, {
+    List<String> add = const [],
+    List<String> remove = const [],
+    bool remember = true,
+  }) {
+    final changes = _tagChanges(add, remove);
+    if (changes.isEmpty) return;
+    for (final change in changes) {
+      _update(listId, entry.id, {'storeIds': change});
+    }
+    if (remember) {
+      rememberItem(
+        listId,
+        entry.name,
+        addStoreIds: add,
+        removeStoreIds: remove,
+      );
+    }
+  }
+
+  /// Gives [storeId] its own aisle order on this list; other stores keep theirs.
+  void setStoreAisleOrder(
+    String listId,
+    String storeId,
+    List<String> aisleIds,
+  ) => _pending.track(
+    _page(listId).update({
+      'storeAisleOrders.$storeId': aisleIds,
+      'updatedAt': FieldValue.serverTimestamp(),
+    }),
+  );
 
   void setEntryNote(String listId, String entryId, String note) =>
       _update(listId, entryId, {'note': note});
@@ -201,6 +246,7 @@ class ShoppingRepository {
       'position': entry.position,
       'addedBy': entry.addedBy,
       'checkedBy': '',
+      ..._storeIdsField(entry.storeIds),
       'createdAt': entry.createdAt == null
           ? FieldValue.serverTimestamp()
           : Timestamp.fromDate(entry.createdAt!),
@@ -244,19 +290,45 @@ class ShoppingRepository {
             .update({...fields, 'updatedAt': FieldValue.serverTimestamp()}),
       );
 
-  /// Remembers [name] as just used, and [aisleId] as its aisle when given.
+  /// The `storeIds` of a new entry: left out when empty. The rules and the app deploy
+  /// separately, and rules from before stores refuse the field, losing the item.
+  static Map<String, Object?> _storeIdsField(List<String> storeIds) => {
+    if (storeIds.isNotEmpty) 'storeIds': storeIds,
+  };
+
+  /// The writes that make a change of tags: one write can't both add to and remove
+  /// from the same array.
+  static List<FieldValue> _tagChanges(List<String> add, List<String> remove) =>
+      [
+        if (add.isNotEmpty) FieldValue.arrayUnion(add),
+        if (remove.isNotEmpty) FieldValue.arrayRemove(remove),
+      ];
+
+  /// Remembers [name] as just used, [aisleId] as its aisle when given, and the
+  /// stores it is now tagged with or no longer tagged with.
   ///
   /// set(merge) naming only what changed: both phones may make the same item
   /// offline, and the second mustn't erase the first's aisle. Always a write of its
   /// own, so a refused entry write can't take it down too.
-  void rememberItem(String listId, String name, {String? aisleId}) =>
+  void rememberItem(
+    String listId,
+    String name, {
+    String? aisleId,
+    List<String> addStoreIds = const [],
+    List<String> removeStoreIds = const [],
+  }) {
+    final changes = _tagChanges(addStoreIds, removeStoreIds);
+    for (final change in changes.isEmpty ? [null] : changes) {
       _pending.track(
         _remembered(listId).doc(itemKey(name)).set({
           'name': name,
           'lastUsed': FieldValue.serverTimestamp(),
           'aisleId': ?aisleId,
+          'storeIds': ?change,
         }, SetOptions(merge: true)),
       );
+    }
+  }
 
   static String _cleanName(String name) {
     final clean = name.trim();
