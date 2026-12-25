@@ -93,23 +93,25 @@ service cloud.firestore {
       function isOwner() {
         return resource.data.ownerUid == request.auth.uid;
       }
-      // The new document has every common field and every one of [kindKeys], no others.
-      function hasKeys(kindKeys) {
+      // The new document has every common field and every one of [kindKeys], and no
+      // others but [optional].
+      function hasKeys(kindKeys, optional) {
         let keys = request.resource.data.keys();
         let required = commonKeys().concat(kindKeys);
-        return keys.hasAll(required) && keys.hasOnly(required.concat(['deletedAt']));
+        return keys.hasAll(required) && keys.hasOnly(required.concat(optional).concat(['deletedAt']));
       }
       function kindShape() {
         let d = request.resource.data;
         return (d.kind == 'note'
-            && hasKeys(noteKeys())
+            && hasKeys(noteKeys(), [])
             && d.body is string
             && d.saveId is string
             && d.baseSaveId is string
             && d.lastSaveBy is map)
           || (d.kind == 'shopping'
-            && hasKeys(shoppingKeys())
-            && d.defaultAisleOrder is list);
+            && hasKeys(shoppingKeys(), ['storeAisleOrders'])
+            && d.defaultAisleOrder is list
+            && (!('storeAisleOrders' in d) || d.storeAisleOrders is map));
       }
       // The new document's own fields: the keys allowed for its kind, and types.
       function pageShape() {
@@ -180,6 +182,13 @@ service cloud.firestore {
           && isMyList(getAfter(/databases/$(database)/documents/pages/$(id)).data);
       }
 
+      // The stores an item is tagged with; absent (items made before stores) or empty
+      // means any store.
+      function storeIdsShape() {
+        let d = request.resource.data;
+        return !('storeIds' in d) || d.storeIds is list;
+      }
+
       match /aisles/{aisleId} {
         function aisleShape() {
           let d = request.resource.data;
@@ -206,10 +215,11 @@ service cloud.firestore {
         function rememberedShape() {
           let d = request.resource.data;
           return d.keys().hasAll(['name', 'lastUsed'])
-            && d.keys().hasOnly(['name', 'aisleId', 'lastUsed'])
+            && d.keys().hasOnly(['name', 'aisleId', 'storeIds', 'lastUsed'])
             && d.name is string
             && d.lastUsed is timestamp
-            && (!('aisleId' in d) || d.aisleId is string);
+            && (!('aisleId' in d) || d.aisleId is string)
+            && storeIdsShape();
         }
         allow get, list: if canReadList();
         allow create, update: if canWriteList() && rememberedShape();
@@ -224,13 +234,14 @@ service cloud.firestore {
         function entryShape() {
           let d = request.resource.data;
           return d.keys().hasAll(entryKeys())
-            && d.keys().hasOnly(entryKeys().concat(['checkedAt']))
+            && d.keys().hasOnly(entryKeys().concat(['checkedAt', 'storeIds']))
             && d.name is string
             && d.aisleId is string
             && d.note is string
             && d.checked is bool
             && d.position is number
-            && d.updatedAt is timestamp;
+            && d.updatedAt is timestamp
+            && storeIdsShape();
         }
         function unchecked() {
           let d = request.resource.data;

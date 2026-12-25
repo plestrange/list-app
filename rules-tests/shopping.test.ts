@@ -1,5 +1,7 @@
 import { assertFails, assertSucceeds, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
 import {
+  arrayRemove,
+  arrayUnion,
   collection,
   deleteDoc,
   deleteField,
@@ -125,11 +127,10 @@ for (const [name, valid, change] of children) {
     await assertSucceeds(updateDoc(doc(alice(), `pages/p/${name}/x`), change));
   });
 
-  test(`${name}: unknown fields, storeIds included, and a name that isn't text are refused`, async () => {
+  test(`${name}: unknown fields, and a name that isn't text, are refused`, async () => {
     await seedList();
     const ref = doc(alice(), `pages/p/${name}/x`);
     await assertFails(setDoc(ref, { ...valid(), colour: 'red' }));
-    await assertFails(setDoc(ref, { ...valid(), storeIds: [] }));
     await assertFails(setDoc(ref, { ...valid(), name: 7 }));
     const noName = valid();
     delete noName.name;
@@ -138,6 +139,49 @@ for (const [name, valid, change] of children) {
     await assertFails(updateDoc(ref, { ...change, colour: 'red' }));
   });
 }
+
+test('an aisle has no storeIds', async () => {
+  await seedList();
+  await assertFails(setDoc(doc(alice(), 'pages/p/aisles/x'), aisle({ storeIds: [] })));
+});
+
+test('storeIds is a list, on entries and remembered items', async () => {
+  await seedList();
+  for (const [name, valid] of [['shoppingEntries', entry], ['rememberedItems', remembered]] as const) {
+    await assertSucceeds(setDoc(doc(alice(), `pages/p/${name}/some`), valid({ storeIds: ['s1'] })));
+    await assertSucceeds(setDoc(doc(alice(), `pages/p/${name}/none`), valid({ storeIds: [] })));
+    await assertFails(setDoc(doc(alice(), `pages/p/${name}/bad`), valid({ storeIds: 's1' })));
+  }
+});
+
+test('an entry made before stores can still be edited, checked, undone and tagged', async () => {
+  await seedList();
+  await seed(env, 'pages/p/shoppingEntries/e', entry());
+  const ref = doc(alice(), 'pages/p/shoppingEntries/e');
+  await assertSucceeds(updateDoc(ref, { note: '2 cans', updatedAt: now() }));
+  await assertSucceeds(updateDoc(ref, check('alice')));
+  await assertSucceeds(updateDoc(ref, undo));
+  await assertSucceeds(updateDoc(ref, { storeIds: arrayUnion('s1'), updatedAt: now() }));
+});
+
+test('two phones tagging the same thing both keep their tag', async () => {
+  await seedList();
+  await seed(env, 'pages/p/shoppingEntries/e', entry());
+  const item = doc(alice(), 'pages/p/shoppingEntries/e');
+  const known = doc(alice(), 'pages/p/rememberedItems/i-milk');
+  const write = async (storeIds: unknown) => {
+    await assertSucceeds(updateDoc(item, { storeIds, updatedAt: now() }));
+    await assertSucceeds(setDoc(known, remembered({ storeIds }), { merge: true }));
+  };
+  const expectTags = async (tags: string[]) => {
+    for (const ref of [item, known]) expect((await getDoc(ref)).data()?.storeIds).toEqual(tags);
+  };
+  await write(arrayUnion('s1'));
+  await write(arrayUnion('s2'));
+  await expectTags(['s1', 's2']);
+  await write(arrayRemove('s1'));
+  await expectTags(['s2']);
+});
 
 test('ruleAisle is set at creation only', async () => {
   await seedList();

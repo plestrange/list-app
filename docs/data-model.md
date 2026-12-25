@@ -144,7 +144,7 @@ Made on first sign-in. Readable by that person and the other member of their hou
 
 ### `households/{hid}`
 
-One per home. There are no invites: a person may create the household, or add themselves to `memberUids`, only if their own `members` document names it. Readable by its members. A create may only be `memberUids: [request.auth.uid]` plus `updatedAt` (exactly what the join write sends), and an update may only add `request.auth.uid` (or leave the list unchanged, since the app repeats the join on every sign-in), never remove anyone; removing someone is done in the console, like `members`.
+One per home. There are no invites: a person may create the household, or add themselves to `memberUids`, only if their own `members` document names it. Readable by the people whose `members` document names it; `memberUids` is a record of who has joined, not what grants access *(changed 2026-12-24)*. A create may only be `memberUids: [request.auth.uid]` plus `updatedAt` (exactly what the join write sends), and an update may only add `request.auth.uid` (or leave the list unchanged, since the app repeats the join on every sign-in), never remove anyone; removing someone is done in the console, like `members`.
 
 | Field | Type | Notes |
 |---|---|---|
@@ -152,7 +152,7 @@ One per home. There are no invites: a person may create the household, or add th
 
 ### `households/{hid}/stores/{storeId}`
 
-A place you shop, shared by both people and used by every list, private ones included. Readable and writable by household members.
+A place you shop, shared by both people and used by every list, private ones included. Readable and writable by the people whose `members` document names the household.
 
 | Field | Type | Notes |
 |---|---|---|
@@ -160,7 +160,7 @@ A place you shop, shared by both people and used by every list, private ones inc
 | `position` | number | Order in the store filter |
 | `searchUrl` | string | Round 2. e.g. `https://www.homedepot.com/s/{item}` |
 
-Deleting a store leaves its ID in tags the phone may not be allowed to edit (the other person's private lists). So the app ignores store IDs that no longer exist and drops them the next time it saves that item or remembered item. An item tagged only with a deleted store becomes any-store; that list's walking order for the store goes unused.
+Deleting a store leaves its ID in tags the phone may not be allowed to edit (the other person's private lists). So the app ignores store IDs that no longer exist and leaves them stored: a phone that hasn't yet heard of a store the other person just added would mistake it for a deleted one and erase a good tag, and undoing the delete brings the tags back *(changed 2026-12-24)*. An item tagged only with a deleted store becomes any-store; that list's walking order for the store goes unused.
 
 ## Pages
 
@@ -204,7 +204,7 @@ A conflicted copy is owned by whoever made it, so "shared the same way" means it
 | Field | Type | Notes |
 |---|---|---|
 | `defaultAisleOrder` | array of string | → this list's `aisles`. The walking order for All, and for any store without its own. Aisles missing from an order show at the end; IDs of deleted aisles are ignored |
-| `storeAisleOrders` | map | `{storeId: [aisleId, …]}`: a store's own walking order on this list. No entry = the default order |
+| `storeAisleOrders` | map | `{storeId: [aisleId, …]}`: a store's own walking order on this list. Absent on lists where no store has been rearranged. No entry for a store = it follows `defaultAisleOrder`, later changes included |
 
 ### `pages/{pageId}/aisles/{aisleId}`
 
@@ -225,7 +225,7 @@ The document ID is the **cleaned-up name**: Unicode-normalized to NFC (so compos
 |---|---|---|
 | `name` | string | As last typed, e.g. Red onions |
 | `aisleId` | string | → this list's `aisles`. Your choice, which beats the aisle rules; empty = you chose Other, absent = never chosen. Updated whenever you change an entry's aisle |
-| `storeIds` | array of string | → `stores`. Updated whenever you change an entry's store tags; copied onto the entry when it's added again |
+| `storeIds` | array of string | → `stores`. Updated whenever you change an entry's store tags, or add it while filtered to a store; put on the entry when it's added again. Absent or empty = any store |
 | `lastUsed` | timestamp | Suggestions sort by this, newest first |
 
 Notes are not remembered: a picked suggestion starts with an empty note.
@@ -238,7 +238,7 @@ One thing to buy, shown under its aisle. Access as its page.
 
 | Field | Type | Notes |
 |---|---|---|
-| `storeIds` | array of string | → `stores`. Empty = any store, shown under every filter |
+| `storeIds` | array of string | → `stores`. Absent or empty = any store, shown under every filter. Changed one tag at a time (`arrayUnion`, `arrayRemove`), here and on remembered items, so two people's tags both stay |
 | `name` | string | Matches a remembered item on this list by its cleaned-up name |
 | `aisleId` | string | → this list's `aisles`. Empty, or naming an aisle that no longer exists, = Other |
 | `note` | string | Instead of a quantity, e.g. 2 lb, or a brand |
