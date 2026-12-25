@@ -1,8 +1,9 @@
 rules_version = '2';
 
 // Security rules: the app's only server-side code. Stage 2 opens members, users,
-// folders and notes to their owner, and stage 4 shopping lists; stage 5 opens pages to
-// the people they're shared with. Every change needs tests in rules-tests/.
+// folders and notes to their owner; stage 4 adds shopping lists, and the household and
+// its stores for the people in it; stage 5 opens pages to the people they're shared
+// with. Every change needs tests in rules-tests/.
 //
 // Signing in is open to any Google account (Firebase can't stop that for Google
 // sign-in without pre-made accounts), and the app's API key is readable from the APK,
@@ -74,6 +75,54 @@ service cloud.firestore {
         && request.resource.data.createdAt == resource.data.createdAt
         && folderShape();
       allow delete: if isMember() && resource.data.ownerUid == request.auth.uid;
+    }
+
+    // The household and its stores. Who may use it is decided by householdId in their
+    // members document, which only the owner sets; memberUids records who has joined and
+    // grants nothing.
+    match /households/{hid} {
+      function isMyHousehold() {
+        return isMember()
+          && get(/databases/$(database)/documents/members/$(request.auth.uid)).data.get('householdId', '') == hid;
+      }
+      function householdShape() {
+        let d = request.resource.data;
+        return d.keys().hasAll(['memberUids', 'updatedAt'])
+          && d.keys().hasOnly(['memberUids', 'updatedAt'])
+          && d.memberUids is list
+          && d.updatedAt is timestamp;
+      }
+      // The join, repeated on every sign-in: adds me if I'm missing, and changes nobody
+      // else.
+      function addsOnlyMe() {
+        let uids = request.resource.data.memberUids;
+        return uids.toSet() == resource.data.memberUids.toSet().union([request.auth.uid].toSet())
+          && uids.size() == uids.toSet().size();
+      }
+      allow get: if isMyHousehold();
+      allow create: if isMyHousehold()
+        && householdShape()
+        && request.resource.data.memberUids == [request.auth.uid];
+      allow update: if isMyHousehold() && householdShape() && addsOnlyMe();
+
+      match /stores/{storeId} {
+        function storeShape() {
+          let d = request.resource.data;
+          let keys = ['name', 'position', 'createdAt', 'updatedAt'];
+          return d.keys().hasAll(keys)
+            && d.keys().hasOnly(keys)
+            && d.name is string
+            && d.position is number
+            && d.createdAt is timestamp
+            && d.updatedAt is timestamp;
+        }
+        allow get, list: if isMyHousehold();
+        allow create: if isMyHousehold() && storeShape();
+        allow update: if isMyHousehold()
+          && storeShape()
+          && request.resource.data.createdAt == resource.data.createdAt;
+        allow delete: if isMyHousehold();
+      }
     }
 
     // Pages: notes and shopping lists, owner only. Stage 5 adds sharing. A kind not
