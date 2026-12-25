@@ -58,12 +58,14 @@ class StoreChips extends ConsumerWidget {
               ),
           ActionChip(
             label: const Text('+ Store'),
-            onPressed: () => unawaited(
-              _pickOther(context, ref, [
-                for (final s in all)
-                  if (!used.contains(s.id)) s,
-              ], pick),
-            ),
+            onPressed: ref.watch(storesKnownProvider)
+                ? () => unawaited(
+                    _pickOther(context, ref, [
+                      for (final s in all)
+                        if (!used.contains(s.id)) s,
+                    ], pick),
+                  )
+                : null,
           ),
         ],
       ),

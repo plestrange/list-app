@@ -142,3 +142,11 @@ final storesProvider = StreamProvider<List<Store>>((ref) {
   if (hid == null) return Stream.value(const []);
   return ref.watch(householdRepositoryProvider).watchStores(hid);
 });
+
+/// Whether [storesProvider] has its answer for the household as it is now. While it
+/// loads its value is missing or an old one, so a store that exists can look new: no
+/// store is made until this is true.
+final storesKnownProvider = Provider<bool>((ref) {
+  final stores = ref.watch(storesProvider);
+  return stores.hasValue && !stores.isLoading;
+});

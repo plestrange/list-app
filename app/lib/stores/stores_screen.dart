@@ -19,10 +19,11 @@ class StoresScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final household = ref.watch(householdIdProvider);
     final stores = ref.watch(storesProvider);
+    final known = ref.watch(storesKnownProvider);
     final hid = household.value;
     return Scaffold(
       appBar: AppBar(title: const Text('Stores')),
-      floatingActionButton: hid == null || !stores.hasValue
+      floatingActionButton: hid == null || !known
           ? null
           : FloatingActionButton.extended(
               onPressed: () => unawaited(_add(context, ref)),
@@ -39,7 +40,7 @@ class StoresScreen extends ConsumerWidget {
           context,
           'Stores need a household, set up in the Firebase console',
         ),
-        (_, AsyncValue(hasValue: true, value: final all?)) =>
+        (_, AsyncValue(value: final all?)) when known =>
           all.isEmpty
               ? _message(context, 'No stores yet')
               : _list(context, ref, hid!, all),

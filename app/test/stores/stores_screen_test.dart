@@ -1,7 +1,14 @@
+import 'dart:async';
+
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:lists/data/household_repository.dart';
+import 'package:lists/data/membership.dart';
 
+import '../fake_auth.dart';
 import '../folders/helpers.dart';
 import '../shopping/helpers.dart';
 
@@ -131,5 +138,66 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Add a store'), findsNothing);
+  });
+
+  group('before the stores are known', () {
+    late StreamController<List<Store>> stores;
+    setUp(() => stores = StreamController<List<Store>>());
+    tearDown(() => unawaited(stores.close()));
+
+    Future<void> openSlow(WidgetTester t) async {
+      await pumpApp(
+        t,
+        signedIn(),
+        db: db,
+        overrides: [
+          storesProvider.overrideWith(
+            (ref) =>
+                ref.watch(householdIdProvider.select((h) => h.value)) == null
+                ? Stream.value(const [])
+                : stores.stream,
+          ),
+        ],
+      );
+      GoRouter.of(t.element(find.byType(Scaffold).first))
+          .push('/stores')
+          .ignore();
+      for (var i = 0; i < 10; i++) {
+        await t.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    void waits() {
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.text('No stores yet'), findsNothing);
+      expect(find.text('Add a store'), findsNothing);
+    }
+
+    testWidgets('it waits', (t) async {
+      await openSlow(t);
+      waits();
+      stores.add(const []);
+      await t.pumpAndSettle();
+      expect(find.text('No stores yet'), findsOneWidget);
+      expect(find.text('Add a store'), findsOneWidget);
+    });
+
+    testWidgets('it waits when the household is added while open', (t) async {
+      await db.doc('members/$uid').set({'name': 'Test'});
+      await openSlow(t);
+      expect(find.textContaining('Stores need a household'), findsOneWidget);
+      await db.doc('members/$uid').update({'householdId': 'home'});
+      for (var i = 0; i < 5; i++) {
+        await t.pump(const Duration(milliseconds: 100));
+      }
+      waits();
+    });
+
+    testWidgets("it says when they can't be loaded", (t) async {
+      stores.addError(Exception('refused'));
+      await openSlow(t);
+      expect(find.text("Couldn't load your stores"), findsOneWidget);
+      expect(find.text('Add a store'), findsNothing);
+    });
   });
 }

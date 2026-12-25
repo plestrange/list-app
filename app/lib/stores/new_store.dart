@@ -16,11 +16,13 @@ Store? storeNamed(List<Store> stores, String name) {
 }
 
 /// Asks for a name and makes the store after the others, or finds the one already
-/// called that. Null when cancelled.
+/// called that. Null when cancelled, or when the stores aren't known (see
+/// [storesKnownProvider]): it couldn't tell whether there is one.
 Future<({String id, bool existed})?> showNewStoreDialog(
   BuildContext context,
   WidgetRef ref,
 ) async {
+  if (!ref.read(storesKnownProvider)) return null;
   final name = await showNameDialog(
     context,
     title: 'New store',
@@ -28,7 +30,7 @@ Future<({String id, bool existed})?> showNewStoreDialog(
   );
   if (name == null || !context.mounted) return null;
   final hid = ref.read(householdIdProvider).value;
-  if (hid == null) return null;
+  if (hid == null || !ref.read(storesKnownProvider)) return null;
   final stores = ref.read(storesProvider).value ?? const <Store>[];
   if (storeNamed(stores, name) case final store?) {
     return (id: store.id, existed: true);

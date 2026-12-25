@@ -12,6 +12,13 @@ import '../fake_auth.dart';
 import '../folders/helpers.dart';
 import 'helpers.dart';
 
+class _SlowFilterStore extends MemoryFilterStore {
+  final saved = Completer<String?>();
+
+  @override
+  Future<String?> read(String listId) => saved.future;
+}
+
 void main() {
   late FakeFirebaseFirestore db;
   setUp(() async {
@@ -144,10 +151,35 @@ void main() {
     await t.pumpAndSettle();
     expect(chipSelected(t, 'All'), isTrue);
     shows(['milk', 'bread', 'eggs']);
+    // What's added meanwhile gets no tag.
+    await t.enterText(find.byKey(AddBox.fieldKey), 'soap');
+    await t.testTextInput.receiveAction(TextInputAction.done);
+    await t.pumpAndSettle();
+    final soap = (await entriesOf(
+      db,
+    ).get()).docs.singleWhere((d) => d['name'] == 'soap');
+    expect(soap.data().containsKey('storeIds'), isFalse);
     await seedStore(db, 's1', 'Costco', 1024);
     await t.pumpAndSettle();
     expect(chipSelected(t, 'Costco'), isTrue);
     shows(['milk', 'eggs']);
+  });
+
+  testWidgets('the list waits for the saved filter', (t) async {
+    final filter = _SlowFilterStore();
+    await pumpApp(t, signedIn(), db: db, filter: filter);
+    GoRouter.of(t.element(find.byType(Scaffold).first))
+        .push('/list/groceries')
+        .ignore();
+    for (var i = 0; i < 10; i++) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.byType(AddBox), findsNothing);
+    filter.saved.complete('s1');
+    await t.pumpAndSettle();
+    expect(find.byType(AddBox), findsOneWidget);
+    expect(chipSelected(t, 'Costco'), isTrue);
   });
 
   group('while the stores load', () {
@@ -188,6 +220,15 @@ void main() {
       await t.pumpAndSettle();
       expect(find.byType(AddBox), findsOneWidget);
       expect(chipSelected(t, 'Costco'), isTrue);
+    });
+
+    testWidgets('+ Store waits, so no store is made twice', (t) async {
+      await openWith(t);
+      ActionChip chip() => t.widget(find.widgetWithText(ActionChip, '+ Store'));
+      expect(chip().onPressed, isNull);
+      stores.add([costco]);
+      await t.pumpAndSettle();
+      expect(chip().onPressed, isNotNull);
     });
 
     testWidgets('an unfiltered list does not wait', (t) async {
