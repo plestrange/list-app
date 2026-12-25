@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart' hide Page;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../data/models.dart';
 import '../data/page_repository.dart';
@@ -154,6 +155,10 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
             PopupMenuItem<void>(
               onTap: () => unawaited(_rename(page)),
               child: const Text('Rename'),
+            ),
+            PopupMenuItem<void>(
+              onTap: () => unawaited(context.push('/stores')),
+              child: const Text('Stores'),
             ),
             PopupMenuItem<void>(
               onTap: () => unawaited(pickFolderAndMove(context, ref, page)),

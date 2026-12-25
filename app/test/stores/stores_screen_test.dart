@@ -1,0 +1,135 @@
+import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../folders/helpers.dart';
+import '../shopping/helpers.dart';
+
+void main() {
+  late FakeFirebaseFirestore db;
+  setUp(() async {
+    db = await memberDb();
+    await seedStore(db, 's1', 'Costco', 1024);
+    await seedStore(db, 's2', 'Safeway', 2048);
+  });
+
+  Future<Map<String, Map<String, Object?>>> stores() async => {
+    for (final d in (await db.collection('households/home/stores').get()).docs)
+      d.id: d.data(),
+  };
+
+  Future<void> openStores(WidgetTester t) async {
+    await pumpHome(t, db);
+    await open(t, '/stores');
+  }
+
+  Future<void> saveName(WidgetTester t, String name, String action) async {
+    await t.enterText(find.byType(TextField), name);
+    await t.tap(find.widgetWithText(FilledButton, action));
+    await t.pumpAndSettle();
+  }
+
+  Future<void> addStore(WidgetTester t, String name) async {
+    await t.tap(find.text('Add a store'));
+    await t.pumpAndSettle();
+    await saveName(t, name, 'Create');
+  }
+
+  Future<void> rename(WidgetTester t, String from, String to) async {
+    await t.tap(find.text(from));
+    await t.pumpAndSettle();
+    await saveName(t, to, 'Save');
+  }
+
+  testWidgets("the list's menu opens the stores, in order", (t) async {
+    await seedList(db);
+    await pumpHome(t, db);
+    await open(t, '/list/groceries');
+    await t.tap(find.byTooltip('List menu'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Stores'));
+    await t.pumpAndSettle();
+    expect(topOf(t, 'Costco'), lessThan(topOf(t, 'Safeway')));
+  });
+
+  testWidgets('adds a store at the end', (t) async {
+    await openStores(t);
+    await addStore(t, ' Target ');
+    final made = (await stores()).values.last;
+    expect(made['name'], 'Target');
+    expect(made['position'], 3072);
+    expect(topOf(t, 'Safeway'), lessThan(topOf(t, 'Target')));
+  });
+
+  testWidgets('a name already there adds nothing', (t) async {
+    await openStores(t);
+    await addStore(t, 'costco ');
+    expect(await stores(), hasLength(2));
+    expect(find.text('Costco is already there'), findsOneWidget);
+  });
+
+  testWidgets('renames a store', (t) async {
+    await openStores(t);
+    await rename(t, 'Safeway', 'Vons');
+    expect((await stores())['s2']!['name'], 'Vons');
+    expect(find.text('Vons'), findsOneWidget);
+  });
+
+  testWidgets("renaming to another store's name changes nothing", (t) async {
+    await openStores(t);
+    await rename(t, 'Safeway', 'COSTCO');
+    expect((await stores())['s2']!['name'], 'Safeway');
+    expect(find.text('Costco is already there'), findsOneWidget);
+  });
+
+  testWidgets("a store's own name can change its capitals", (t) async {
+    await openStores(t);
+    await rename(t, 'Costco', 'COSTCO');
+    expect((await stores())['s1']!['name'], 'COSTCO');
+  });
+
+  testWidgets('deletes a store, with Undo', (t) async {
+    await openStores(t);
+    await t.tap(find.byTooltip('Delete Costco'));
+    await t.pumpAndSettle();
+    expect((await stores()).keys, ['s2']);
+    expect(find.text('Costco'), findsNothing);
+    expect(find.text('Deleted Costco'), findsOneWidget);
+
+    await t.tap(find.text('Undo'));
+    await t.pumpAndSettle();
+    expect((await stores()).keys, containsAll(['s1', 's2']));
+    expect(topOf(t, 'Costco'), lessThan(topOf(t, 'Safeway')));
+  });
+
+  testWidgets('dragging a store changes its position only', (t) async {
+    await openStores(t);
+    await t.timedDrag(
+      find.byTooltip('Reorder').last,
+      const Offset(0, -90),
+      const Duration(milliseconds: 500),
+    );
+    await t.pumpAndSettle();
+    final now = await stores();
+    expect(now['s2']!['position'], lessThan(1024));
+    expect(now['s1']!['position'], 1024);
+    expect(topOf(t, 'Safeway'), lessThan(topOf(t, 'Costco')));
+  });
+
+  testWidgets('no stores yet', (t) async {
+    db = await memberDb();
+    await openStores(t);
+    expect(find.text('No stores yet'), findsOneWidget);
+    expect(find.text('Add a store'), findsOneWidget);
+  });
+
+  testWidgets('without a household it says so', (t) async {
+    await db.doc('members/$uid').set({'name': 'Test'});
+    await openStores(t);
+    expect(
+      find.text('Stores need a household, set up in the Firebase console'),
+      findsOneWidget,
+    );
+    expect(find.text('Add a store'), findsNothing);
+  });
+}

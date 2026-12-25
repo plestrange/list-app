@@ -71,6 +71,19 @@ CollectionReference<Map<String, Object?>> entriesOf(
   String listId = 'groceries',
 ]) => db.collection('pages').doc(listId).collection('shoppingEntries');
 
+/// Seeds a store of the household `home`, the one [memberDb] puts [uid] in.
+Future<void> seedStore(
+  FakeFirebaseFirestore db,
+  String id,
+  String name,
+  double position,
+) => db.doc('households/home/stores/$id').set({
+  'name': name,
+  'position': position,
+  'createdAt': Timestamp.fromDate(DateTime(2026, 1, 1)),
+  'updatedAt': Timestamp.fromDate(DateTime(2026, 1, 1)),
+});
+
 /// Opens [path] from home.
 Future<void> open(WidgetTester t, String path) async {
   final router = GoRouter.of(t.element(find.byType(Scaffold).first));
