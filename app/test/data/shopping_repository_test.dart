@@ -158,6 +158,163 @@ void main() {
     });
   });
 
+  group('store tags', () {
+    Future<Object?> entryTags(String id) async =>
+        (await data('$_entries/$id'))!['storeIds'];
+    Future<Object?> rememberedTags([String key = 'i-milk']) async =>
+        (await data('$_remembered/$key'))!['storeIds'];
+
+    /// An entry and its remembered item as the database holds them.
+    Future<ShoppingEntry> seedMilk(List<String> storeIds) async {
+      await db.doc('$_entries/e').set({'name': 'Milk', 'storeIds': storeIds});
+      await db.doc('$_remembered/i-milk').set({
+        'name': 'Milk',
+        'aisleId': 'a1',
+        'storeIds': storeIds,
+      });
+      return entry('e');
+    }
+
+    test('addEntry with no stores leaves storeIds out of the entry and the '
+        'remembered item', () async {
+      final id = repo.addEntry(list, uid, name: 'Milk', position: 1);
+      expect((await data('$_entries/$id'))!.keys.toSet(), _entryKeys);
+      expect(
+        (await data('$_remembered/i-milk'))!.keys,
+        isNot(contains('storeIds')),
+      );
+      expect((await entry(id)).storeIds, isEmpty);
+    });
+
+    test('addEntry while filtered tags the entry and remembers the '
+        'store', () async {
+      await seedMilk(['s1']);
+      final id = repo.addEntry(
+        list,
+        uid,
+        name: 'Milk',
+        position: 1,
+        storeIds: ['s1'],
+        filterStoreId: 's2',
+      );
+      expect(await entryTags(id), ['s1', 's2']);
+      expect(await rememberedTags(), ['s1', 's2']);
+      expect((await entry(id)).storeIds, ['s1', 's2']);
+      final item = (await repo.watchRememberedItems(list).first).single;
+      expect(item.storeIds, ['s1', 's2']);
+      expect(item.aisleId, 'a1');
+    });
+
+    test('addEntry while filtered tags an item that was set to any '
+        'store', () async {
+      await seedMilk([]);
+      final id = repo.addEntry(
+        list,
+        uid,
+        name: 'Milk',
+        position: 1,
+        filterStoreId: 's2',
+      );
+      expect(await entryTags(id), ['s2']);
+      expect(await rememberedTags(), ['s2']);
+    });
+
+    test("a filter store already among the tags isn't doubled", () async {
+      final id = repo.addEntry(
+        list,
+        uid,
+        name: 'Milk',
+        position: 1,
+        storeIds: ['s1', 's2'],
+        filterStoreId: 's1',
+      );
+      expect(await entryTags(id), ['s1', 's2']);
+    });
+
+    test("restored tags alone aren't remembered again", () async {
+      final id = repo.addEntry(
+        list,
+        uid,
+        name: 'Milk',
+        position: 1,
+        storeIds: ['s1'],
+      );
+      expect(await entryTags(id), ['s1']);
+      expect(
+        (await data('$_remembered/i-milk'))!.keys,
+        isNot(contains('storeIds')),
+      );
+    });
+
+    test('changeEntryStores adds and removes on the entry and the remembered '
+        'item', () async {
+      final e = await seedMilk(['s1', 'gone']);
+      repo.changeEntryStores(list, e, add: ['s2'], remove: ['s1']);
+      expect(await entryTags('e'), ['gone', 's2']);
+      expect(await rememberedTags(), ['gone', 's2']);
+      expect((await data('$_entries/e'))!['updatedAt'], isA<Timestamp>());
+      expect((await data('$_remembered/i-milk'))!['aisleId'], 'a1');
+    });
+
+    test('changeEntryStores with remember: false leaves the remembered item '
+        'alone', () async {
+      final e = await seedMilk(['s1']);
+      repo.changeEntryStores(list, e, add: ['s2'], remember: false);
+      expect(await entryTags('e'), ['s1', 's2']);
+      expect(await rememberedTags(), ['s1']);
+    });
+
+    test('changeEntryStores with nothing to change writes nothing', () async {
+      final e = await seedMilk(['s1']);
+      repo.changeEntryStores(list, e);
+      expect(pending.any, isFalse);
+      expect((await data('$_entries/e'))!.keys, isNot(contains('updatedAt')));
+      expect(
+        (await data('$_remembered/i-milk'))!.keys,
+        isNot(contains('lastUsed')),
+      );
+    });
+
+    test("another phone's tag survives", () async {
+      final e = await seedMilk([]);
+      for (final path in ['$_entries/e', '$_remembered/i-milk']) {
+        await db.doc(path).update({
+          'storeIds': ['s1'],
+        });
+      }
+      repo.changeEntryStores(list, e, add: ['s2']);
+      expect(await entryTags('e'), ['s1', 's2']);
+      expect(await rememberedTags(), ['s1', 's2']);
+    });
+
+    test('editing an entry keeps its tags unless given others', () async {
+      final e = await seedMilk(['s1']);
+      ShoppingEntry edit({List<String>? storeIds}) =>
+          e.edited(name: 'Oat', note: '', aisleId: '', storeIds: storeIds);
+      expect(edit().storeIds, ['s1']);
+      expect(edit(storeIds: []).storeIds, isEmpty);
+    });
+  });
+
+  test("setStoreAisleOrder changes that store's order only", () async {
+    await db.doc('pages/$list').set({
+      'kind': 'shopping',
+      'defaultAisleOrder': ['a', 'b'],
+      'storeAisleOrders': {
+        's1': ['b', 'a'],
+      },
+    });
+    repo.setStoreAisleOrder(list, 's2', ['b']);
+    expect(pending.any, isTrue);
+    final d = (await data('pages/$list'))!;
+    expect(d['storeAisleOrders'], {
+      's1': ['b', 'a'],
+      's2': ['b'],
+    });
+    expect(d['defaultAisleOrder'], ['a', 'b']);
+    expect(d['updatedAt'], isA<Timestamp>());
+  });
+
   test('setEntryAisle moves the entry and remembers the aisle', () async {
     final id = repo.addEntry(list, uid, name: 'Milk', position: 1024);
     await pumpEventQueue();
@@ -230,6 +387,7 @@ void main() {
       position: 1024,
       aisleId: 'a1',
       note: 'oat',
+      storeIds: ['s1'],
     );
     final before = (await data('$_entries/$id'))!;
     final e = await entry(id);
@@ -238,6 +396,17 @@ void main() {
     repo.restoreEntry(list, e);
     final after = (await data('$_entries/$id'))!;
     expect(after..remove('updatedAt'), before..remove('updatedAt'));
+    expect(after['storeIds'], ['s1']);
+  });
+
+  test('restoreEntry gives an untagged entry back without storeIds', () async {
+    final id = repo.addEntry(list, uid, name: 'Milk', position: 1024);
+    await pumpEventQueue();
+    final e = await entry(id);
+    repo.deleteEntry(list, id);
+    await pumpEventQueue();
+    repo.restoreEntry(list, e);
+    expect((await data('$_entries/$id'))!.keys.toSet(), _entryKeys);
   });
 
   test('entries come in position order, ties by ID, and remembered items '
@@ -264,13 +433,24 @@ void main() {
   });
 
   test('documents with missing or mistyped fields still read', () async {
-    await db.doc('$_entries/e').set({'name': 7, 'position': 'x', 'checked': 1});
-    await db.doc('$_remembered/i-x').set({'name': 7, 'aisleId': 7});
+    await db.doc('$_entries/e').set({
+      'name': 7,
+      'position': 'x',
+      'checked': 1,
+      'storeIds': 'x',
+    });
+    await db.doc('$_remembered/i-x').set({
+      'name': 7,
+      'aisleId': 7,
+      'storeIds': 'x',
+    });
     await db.doc('pages/$list/aisles/a').set({'name': 7, 'ruleAisle': 7});
     final e = await entry('e');
     expect((e.name, e.aisleId, e.checked, e.checkedAt), ('', '', false, null));
+    expect(e.storeIds, isEmpty);
     final r = (await repo.watchRememberedItems(list).first).single;
     expect((r.name, r.aisleId, r.lastUsed), ('', null, null));
+    expect(r.storeIds, isEmpty);
     final a = (await repo.watchAisles(list).first).single;
     expect((a.name, a.ruleAisle), ('', null));
   });

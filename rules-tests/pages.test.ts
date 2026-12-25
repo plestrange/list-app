@@ -1,6 +1,6 @@
 import { assertFails, assertSucceeds, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
 import { collection, deleteDoc, deleteField, doc, getDoc, getDocs, query, serverTimestamp, setDoc, updateDoc, where } from 'firebase/firestore';
-import { afterAll, beforeAll, beforeEach, test } from 'vitest';
+import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 
 import { addMember, seed, setup } from './helpers';
 
@@ -221,6 +221,21 @@ test('a shopping list has no note fields, and a note no shopping fields', async 
   await assertFails(setDoc(doc(db, 'pages/b'), noOrder));
   await assertFails(setDoc(doc(db, 'pages/c'), shopping('alice', { defaultAisleOrder: 'x' })));
   await assertFails(setDoc(doc(db, 'pages/d'), note('alice', { defaultAisleOrder: [] })));
+});
+
+test("a store's aisle order is set by its own path, and leaves the others", async () => {
+  await seed(env, 'pages/p1', storedShopping('alice'));
+  const ref = doc(alice(), 'pages/p1');
+  await assertSucceeds(updateDoc(ref, { 'storeAisleOrders.s1': ['a1'], updatedAt: serverTimestamp() }));
+  await assertSucceeds(updateDoc(ref, { 'storeAisleOrders.s2': ['a1'], updatedAt: serverTimestamp() }));
+  expect((await getDoc(ref)).data()?.storeAisleOrders).toEqual({ s1: ['a1'], s2: ['a1'] });
+});
+
+test('storeAisleOrders is a map, on shopping lists only', async () => {
+  const db = alice();
+  await assertFails(setDoc(doc(db, 'pages/a'), shopping('alice', { storeAisleOrders: ['a1'] })));
+  await assertFails(setDoc(doc(db, 'pages/b'), note('alice', { storeAisleOrders: {} })));
+  await assertSucceeds(setDoc(doc(db, 'pages/c'), shopping('alice', { storeAisleOrders: {} })));
 });
 
 test('a shopping list starts private and not in Trash', async () => {

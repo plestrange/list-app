@@ -1,8 +1,9 @@
 rules_version = '2';
 
 // Security rules: the app's only server-side code. Stage 2 opens members, users,
-// folders and notes to their owner, and stage 4 shopping lists; stage 5 opens pages to
-// the people they're shared with. Every change needs tests in rules-tests/.
+// folders and notes to their owner; stage 4 adds shopping lists, and the household and
+// its stores for the people in it; stage 5 opens pages to the people they're shared
+// with. Every change needs tests in rules-tests/.
 //
 // Signing in is open to any Google account (Firebase can't stop that for Google
 // sign-in without pre-made accounts), and the app's API key is readable from the APK,
@@ -76,6 +77,54 @@ service cloud.firestore {
       allow delete: if isMember() && resource.data.ownerUid == request.auth.uid;
     }
 
+    // The household and its stores. Who may use it is decided by householdId in their
+    // members document, which only the owner sets; memberUids records who has joined and
+    // grants nothing.
+    match /households/{hid} {
+      function isMyHousehold() {
+        return isMember()
+          && get(/databases/$(database)/documents/members/$(request.auth.uid)).data.get('householdId', '') == hid;
+      }
+      function householdShape() {
+        let d = request.resource.data;
+        return d.keys().hasAll(['memberUids', 'updatedAt'])
+          && d.keys().hasOnly(['memberUids', 'updatedAt'])
+          && d.memberUids is list
+          && d.updatedAt is timestamp;
+      }
+      // The join, repeated on every sign-in: adds me if I'm missing, and changes nobody
+      // else.
+      function addsOnlyMe() {
+        let uids = request.resource.data.memberUids;
+        return uids.toSet() == resource.data.memberUids.toSet().union([request.auth.uid].toSet())
+          && uids.size() == uids.toSet().size();
+      }
+      allow get: if isMyHousehold();
+      allow create: if isMyHousehold()
+        && householdShape()
+        && request.resource.data.memberUids == [request.auth.uid];
+      allow update: if isMyHousehold() && householdShape() && addsOnlyMe();
+
+      match /stores/{storeId} {
+        function storeShape() {
+          let d = request.resource.data;
+          let keys = ['name', 'position', 'createdAt', 'updatedAt'];
+          return d.keys().hasAll(keys)
+            && d.keys().hasOnly(keys)
+            && d.name is string
+            && d.position is number
+            && d.createdAt is timestamp
+            && d.updatedAt is timestamp;
+        }
+        allow get, list: if isMyHousehold();
+        allow create: if isMyHousehold() && storeShape();
+        allow update: if isMyHousehold()
+          && storeShape()
+          && request.resource.data.createdAt == resource.data.createdAt;
+        allow delete: if isMyHousehold();
+      }
+    }
+
     // Pages: notes and shopping lists, owner only. Stage 5 adds sharing. A kind not
     // listed in kindShape() can't be created or changed.
     match /pages/{id} {
@@ -93,23 +142,25 @@ service cloud.firestore {
       function isOwner() {
         return resource.data.ownerUid == request.auth.uid;
       }
-      // The new document has every common field and every one of [kindKeys], no others.
-      function hasKeys(kindKeys) {
+      // The new document has every common field and every one of [kindKeys], and no
+      // others but [optional].
+      function hasKeys(kindKeys, optional) {
         let keys = request.resource.data.keys();
         let required = commonKeys().concat(kindKeys);
-        return keys.hasAll(required) && keys.hasOnly(required.concat(['deletedAt']));
+        return keys.hasAll(required) && keys.hasOnly(required.concat(optional).concat(['deletedAt']));
       }
       function kindShape() {
         let d = request.resource.data;
         return (d.kind == 'note'
-            && hasKeys(noteKeys())
+            && hasKeys(noteKeys(), [])
             && d.body is string
             && d.saveId is string
             && d.baseSaveId is string
             && d.lastSaveBy is map)
           || (d.kind == 'shopping'
-            && hasKeys(shoppingKeys())
-            && d.defaultAisleOrder is list);
+            && hasKeys(shoppingKeys(), ['storeAisleOrders'])
+            && d.defaultAisleOrder is list
+            && (!('storeAisleOrders' in d) || d.storeAisleOrders is map));
       }
       // The new document's own fields: the keys allowed for its kind, and types.
       function pageShape() {
@@ -180,6 +231,13 @@ service cloud.firestore {
           && isMyList(getAfter(/databases/$(database)/documents/pages/$(id)).data);
       }
 
+      // The stores an item is tagged with; absent (items made before stores) or empty
+      // means any store.
+      function storeIdsShape() {
+        let d = request.resource.data;
+        return !('storeIds' in d) || d.storeIds is list;
+      }
+
       match /aisles/{aisleId} {
         function aisleShape() {
           let d = request.resource.data;
@@ -206,10 +264,11 @@ service cloud.firestore {
         function rememberedShape() {
           let d = request.resource.data;
           return d.keys().hasAll(['name', 'lastUsed'])
-            && d.keys().hasOnly(['name', 'aisleId', 'lastUsed'])
+            && d.keys().hasOnly(['name', 'aisleId', 'storeIds', 'lastUsed'])
             && d.name is string
             && d.lastUsed is timestamp
-            && (!('aisleId' in d) || d.aisleId is string);
+            && (!('aisleId' in d) || d.aisleId is string)
+            && storeIdsShape();
         }
         allow get, list: if canReadList();
         allow create, update: if canWriteList() && rememberedShape();
@@ -224,13 +283,14 @@ service cloud.firestore {
         function entryShape() {
           let d = request.resource.data;
           return d.keys().hasAll(entryKeys())
-            && d.keys().hasOnly(entryKeys().concat(['checkedAt']))
+            && d.keys().hasOnly(entryKeys().concat(['checkedAt', 'storeIds']))
             && d.name is string
             && d.aisleId is string
             && d.note is string
             && d.checked is bool
             && d.position is number
-            && d.updatedAt is timestamp;
+            && d.updatedAt is timestamp
+            && storeIdsShape();
         }
         function unchecked() {
           let d = request.resource.data;

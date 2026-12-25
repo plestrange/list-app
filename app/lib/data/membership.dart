@@ -8,6 +8,7 @@ import '../auth/auth_service.dart';
 import '../notes/note_saver.dart';
 import 'page_repository.dart';
 import 'firestore.dart';
+import 'household_repository.dart';
 import 'user_repository.dart';
 
 /// Whether the signed-in account is on the allowlist (a document at members/{uid}).
@@ -33,6 +34,33 @@ final membershipProvider = StreamProvider<Membership>((ref) {
   final uid = ref.watch(currentUserProvider.select((u) => u.value?.uid));
   if (uid == null) return Stream.value(Membership.unknown);
   return watchMembership(ref.watch(firestoreProvider), uid);
+});
+
+/// The household [uid]'s members document names, or null when it names none that can
+/// be used as a document ID (it is typed by hand in the console). Says nothing while
+/// the document is only missing from the offline cache, as in [watchMembership].
+Stream<String?> watchHouseholdId(FirebaseFirestore db, String uid) => db
+    .collection('members')
+    .doc(uid)
+    .snapshots(includeMetadataChanges: true)
+    .where((snap) => snap.exists || !snap.metadata.isFromCache)
+    .map((snap) {
+      final id = snap.data()?['householdId'];
+      final usable =
+          id is String &&
+          id.trim().isNotEmpty &&
+          !id.contains('/') &&
+          id != '.' &&
+          id != '..';
+      return usable ? id : null;
+    })
+    .distinct();
+
+/// The household of whoever is signed in; null when no one is, or they have none.
+final householdIdProvider = StreamProvider<String?>((ref) {
+  final uid = ref.watch(currentUserProvider.select((u) => u.value?.uid));
+  if (uid == null) return Stream.value(null);
+  return watchHouseholdId(ref.watch(firestoreProvider), uid);
 });
 
 /// The one place for what the app does once per sign-in, as soon as the account is
@@ -69,6 +97,22 @@ final postMembershipProvider = Provider<void>((ref) {
           .purgeExpired(user.uid)
           .then<void>((_) {})
           .catchError((Object e) => debugPrint('Could not empty Trash: $e')),
+    );
+  }, fireImmediately: true);
+  // Joins the household, also when its ID is added while the app is open. An ID
+  // comes from the members document, so whoever has one is a member.
+  ref.listen(householdIdProvider, (previous, next) {
+    final hid = next.value;
+    if (hid == null || hid == previous?.value) return;
+    final user = ref.read(authServiceProvider).current;
+    if (user == null) return;
+    unawaited(
+      ref
+          .read(householdRepositoryProvider)
+          .join(hid, user.uid)
+          .catchError(
+            (Object e) => debugPrint('Could not join the household: $e'),
+          ),
     );
   }, fireImmediately: true);
 });

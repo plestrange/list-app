@@ -57,7 +57,8 @@ class Placement {
 // A timestamp is null while a write that sets it is still waiting for the server.
 DateTime? readTime(Object? raw) => raw is Timestamp ? raw.toDate() : null;
 
-List<String> _strings(Object? raw) => [
+/// The strings in a stored list; empty when it is missing or not a list.
+List<String> readStrings(Object? raw) => [
   if (raw is List) ...raw.whereType<String>(),
 ];
 
@@ -115,6 +116,7 @@ class Page {
     required this.deletedAt,
     required this.inTrash,
     this.defaultAisleOrder = const [],
+    this.storeAisleOrders = const {},
   });
 
   factory Page.fromSnapshot(DocumentSnapshot<Map<String, Object?>> snap) {
@@ -125,14 +127,14 @@ class Page {
       kind: PageKind.parse(d['kind'] as String?),
       title: d['title'] as String? ?? '',
       ownerUid: d['ownerUid'] as String? ?? '',
-      sharedWith: _strings(d['sharedWith']),
+      sharedWith: readStrings(d['sharedWith']),
       folderPos: {
         if (rawPos is Map)
           for (final e in rawPos.entries)
             if (e.key is String && Placement._parse(e.value) != null)
               e.key as String: Placement._parse(e.value)!,
       },
-      newFor: _strings(d['newFor']),
+      newFor: readStrings(d['newFor']),
       body: d['body'] as String? ?? '',
       saveId: d['saveId'] as String? ?? '',
       lastSaveBy: {
@@ -145,7 +147,13 @@ class Page {
       updatedAt: readTime(d['updatedAt']),
       deletedAt: readTime(d['deletedAt']),
       inTrash: d.containsKey('deletedAt'),
-      defaultAisleOrder: _strings(d['defaultAisleOrder']),
+      defaultAisleOrder: readStrings(d['defaultAisleOrder']),
+      storeAisleOrders: {
+        if (d['storeAisleOrders'] case final Map<Object?, Object?> m)
+          for (final e in m.entries)
+            if (e.key is String && e.value is List)
+              e.key as String: readStrings(e.value),
+      },
     );
   }
 
@@ -176,6 +184,15 @@ class Page {
   /// A shopping list's aisle IDs in walking order. Aisles missing from it go at
   /// the end; IDs of deleted aisles are ignored. Empty on other kinds.
   final List<String> defaultAisleOrder;
+
+  /// Store ID to its own aisle order on this list, for the stores whose aisles have
+  /// been rearranged here. IDs of deleted stores and aisles are ignored.
+  final Map<String, List<String>> storeAisleOrders;
+
+  /// The aisle order when filtered to [storeId] (null = All): the store's own, or
+  /// the list's until the store's aisles are first rearranged.
+  List<String> aisleOrderFor(String? storeId) =>
+      storeAisleOrders[storeId] ?? defaultAisleOrder;
 
   /// Whether its time in Trash is up at [now]. It may be partly deleted already,
   /// so it is no longer offered for restoring. False while [deletedAt] is pending.

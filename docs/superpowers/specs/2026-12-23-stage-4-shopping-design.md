@@ -70,6 +70,18 @@ Items are alphabetical within each aisle, and in Other, ignoring case and accent
 - **The filter is remembered on the device, per list** (builder's call), so it's still set when the list is reopened mid-trip. Nothing synced, so `users` doesn't change.
 - **A `members` document without `householdId`** (builder's call): lists work without stores, and store management shows a short "Stores need a household, set up in the Firebase console" note instead of an error.
 
+### Store data (owner, 2026-12-24, from the data model walkthrough)
+
+- **Adding while filtered always tags the item,** even one you had set to any store. It's then hidden under other stores' filters until you change its tags. So on a remembered item, no `storeIds` and an empty list mean the same: any store. Turned down: leaving an item you had set to any store untagged.
+- **A store follows the list's own aisle order** until you first rearrange that store's aisles on that list; from then on it keeps its own. Turned down: copying the order when the store is added, which would mean writing to every list, the partner's private ones included.
+
+Builder's calls, approved by the owner the same day:
+
+- **`storeIds` is optional** on entries and remembered items. Items made before PR 12a don't have it and stay editable; absent means any store.
+- **Tags are added and removed one at a time** (`arrayUnion`, `arrayRemove`), never written as a whole list, so two people tagging the same item both keep their tag.
+- **A deleted store's tags are ignored, not cleaned up.** A phone that hasn't yet heard of a store the partner just added would mistake it for a deleted one and erase a good tag. Undoing the delete also brings its tags back.
+- **Your `members` document decides access to the household and its stores,** not `memberUids`. Stores work before the join has reached the server, and removing someone takes one edit in the console.
+
 ### Rule aisles on a list (builder's call, from the builder check)
 
 - **Each starter aisle records its rule aisle**, so a rule still finds it after a rename ("Produce" to "Veg"). This is a new optional field on `aisles`, `ruleAisle`: the rule aisle's key, set only on aisles made from the starter set, never changed. It goes in PR 11a with its rules tests and an entry in `docs/data-model.md`.
