@@ -175,4 +175,116 @@ void main() {
     await type(t, 'rag');
     expect(t.takeException(), isNull);
   });
+
+  group('with stores', () {
+    setUp(() async {
+      await seedStore(db, 's1', 'Costco', 1024);
+      await seedStore(db, 's2', 'Safeway', 2048);
+      // Gives Costco its chip.
+      await seedEntry(db, 'milk', aisleId: 'dairy', storeIds: ['s1']);
+    });
+
+    Future<void> openAt(WidgetTester t, String store) async {
+      await openList(t);
+      await t.tap(storeChip(store));
+      await t.pumpAndSettle();
+    }
+
+    Future<List<Object?>> tagsOf(String name) async => [
+      for (final e in await entries())
+        if (e['name'] == name) e['storeIds'],
+    ];
+
+    testWidgets("adding while filtered tags the item, and it's remembered", (
+      t,
+    ) async {
+      await openAt(t, 'Costco');
+      await add(t, 'yogurt');
+      expect(await tagsOf('yogurt'), [
+        ['s1'],
+      ]);
+      expect(find.text('yogurt'), findsOneWidget);
+      final item = await db
+          .doc('pages/groceries/rememberedItems/${itemKey('yogurt')}')
+          .get();
+      expect(item['storeIds'], ['s1']);
+    });
+
+    testWidgets('a remembered item keeps its tags and gains the store', (
+      t,
+    ) async {
+      await seedRemembered(db, 'yogurt', storeIds: ['s2']);
+      await openAt(t, 'Costco');
+      await add(t, 'yogurt');
+      expect(await tagsOf('yogurt'), [
+        ['s2', 's1'],
+      ]);
+    });
+
+    testWidgets('under All, a remembered item gets its tags back', (t) async {
+      await seedRemembered(db, 'yogurt', storeIds: ['s2']);
+      await openList(t);
+      await add(t, 'yogurt');
+      expect(await tagsOf('yogurt'), [
+        ['s2'],
+      ]);
+    });
+
+    testWidgets('an item hidden by the filter gains the store instead of a '
+        'second entry', (t) async {
+      await seedEntry(db, 'bread', storeIds: ['s2']);
+      await openAt(t, 'Costco');
+      expect(find.text('bread'), findsNothing);
+      await add(t, 'Bread');
+      expect(await entries(), hasLength(2));
+      expect(await tagsOf('bread'), [
+        ['s2', 's1'],
+      ]);
+      expect(find.text('bread'), findsOneWidget);
+      expect(
+        find.text('bread was already on the list, now also for Costco'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('an item already showing is left alone', (t) async {
+      await seedEntry(db, 'eggs', aisleId: 'dairy');
+      await openAt(t, 'Costco');
+      await add(t, 'eggs');
+      expect(await tagsOf('eggs'), [null]);
+      expect(find.text('eggs is already on the list'), findsOneWidget);
+    });
+
+    testWidgets('with the same item on the list twice, one of them showing, '
+        'nothing changes', (t) async {
+      await seedEntry(db, 'Bread', storeIds: ['s2']);
+      await seedEntry(db, 'bread', storeIds: ['s1']);
+      await openAt(t, 'Costco');
+      await add(t, 'bread');
+      expect(await tagsOf('Bread'), [
+        ['s2'],
+      ]);
+      expect(find.text('bread is already on the list'), findsOneWidget);
+    });
+
+    testWidgets('suggestions show their stores', (t) async {
+      await seedRemembered(
+        db,
+        'yogurt',
+        aisleId: 'dairy',
+        storeIds: ['gone', 's2'],
+      );
+      await openList(t);
+      await type(t, 'yog');
+      expect(find.text('Dairy & eggs · Safeway'), findsOneWidget);
+    });
+
+    testWidgets('the box says which store it adds for', (t) async {
+      await openList(t);
+      expect(find.text('Add an item'), findsOneWidget);
+      await t.tap(storeChip('Costco'));
+      await t.pumpAndSettle();
+      expect(find.text('Add an item for Costco'), findsOneWidget);
+    });
+  });
 }

@@ -84,7 +84,7 @@ td:nth-child(2){color:var(--muted);font-size:13px;white-space:nowrap}
 <div class="wrap">
   <header>
     <h1>Lists data model</h1>
-    <p class="lede">The Firestore layout, decided 2026-12-19: 11 collections in 4 zones (2 of them for recipes, in round 2). Built so far: members, users, folders, notes and shopping lists. Next: the household and its stores. The repo's record is docs/data-model.md.</p>
+    <p class="lede">The Firestore layout, decided 2026-12-19: 11 collections in 4 zones (2 of them for recipes, in round 2). Built so far: members, users, folders, notes, shopping lists, and the household and its stores. Recipes come in round 2. The repo's record is docs/data-model.md.</p>
   </header>
 
   <section>
@@ -127,6 +127,7 @@ td:nth-child(2){color:var(--muted);font-size:13px;white-space:nowrap}
   <section>
     <h2>Change log</h2>
     <div class="log">
+      <div><time>2026-12-25</time><span>For the stores screens (PR 12), with no change to the layout: the app ignores a <code>householdId</code> with spaces around it, and renaming an item remembers its store tags under the new name.</span></div>
       <div><time>2026-12-24</time><span>Q24 decided: a store follows the list's aisle order until you first rearrange it there. Also settled: <code>storeIds</code> is optional (absent = any store); tags change one at a time; a deleted store's tags are ignored but no longer dropped (changes Q17); the <code>members</code> document, not <code>memberUids</code>, grants access to the household and its stores.</span></div>
       <div><time>2026-12-24</time><span>Q23 decided: adding while filtered always tags the item with that store, even one you had set to any store.</span></div>
       <div><time>2026-12-24</time><span>Stage 4 PR 12a walkthrough starts: example data for the household and stores, Q23 (any-store items added while filtered) and Q24 (a new store's walking order) opened, with four proposed details.</span></div>

@@ -93,6 +93,18 @@ void main() {
     expect(home.data()?['memberUids'], ['u1']);
   });
 
+  testWidgets('a corrected householdId is joined without a restart', (t) async {
+    final db = FakeFirebaseFirestore();
+    await db.doc('members/u1').set({'name': 'Pat', 'householdId': 'hoem'});
+    await pumpApp(t, FakeAuth(user: FakeAuth.signedInUser), db: db);
+    await db.doc('members/u1').update({'householdId': 'home'});
+    await t.pumpAndSettle();
+    for (final hid in ['hoem', 'home']) {
+      final household = await db.doc('households/$hid').get();
+      expect(household.data()?['memberUids'], ['u1'], reason: hid);
+    }
+  });
+
   testWidgets('without a usable householdId the app opens and joins '
       'nothing', (t) async {
     final db = FakeFirebaseFirestore();

@@ -28,3 +28,32 @@ int comparePositioned(double a, String idA, double b, String idB) {
   final byPosition = a.compareTo(b);
   return byPosition != 0 ? byPosition : idA.compareTo(idB);
 }
+
+/// The new position for the item moved from [from] to [to] in [positions] (the
+/// list before the move; [to] follows ReorderableListView: the index before the
+/// moved item is removed). Null when the gap ran out and the group needs
+/// respacing. Also returns the order after the move.
+({List<T> order, double? position}) moveItem<T>(
+  List<T> ordered,
+  double Function(T) positionOf,
+  int from,
+  int to,
+) {
+  final order = [...ordered];
+  final item = order.removeAt(from);
+  final at = to > from ? to - 1 : to;
+  order.insert(at, item);
+  final before = at > 0 ? positionOf(order[at - 1]) : null;
+  final after = at < order.length - 1 ? positionOf(order[at + 1]) : null;
+  final double? position;
+  if (before == null && after == null) {
+    position = positionGap;
+  } else if (before == null) {
+    position = positionBefore(after);
+  } else if (after == null) {
+    position = positionAfter(before);
+  } else {
+    position = positionBetween(before, after);
+  }
+  return (order: order, position: position);
+}

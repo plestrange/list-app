@@ -2,9 +2,9 @@ import '../data/shopping_models.dart';
 import 'aisle_rules.dart';
 import 'item_key.dart';
 
-/// The aisle [name] goes in on this list: the one chosen for it before, else the
-/// one the aisle rules give. Empty for Other, which is also the answer when that
-/// aisle isn't on the list.
+/// The aisle [name] goes in on this list: the one chosen for it before, else (also
+/// when that one has been deleted) the one the aisle rules give. Empty for Other, which is
+/// also the answer when the rules' aisle isn't on the list.
 ///
 /// [remembered] is newest first. A choice made for the same thing under another
 /// key (a plural [itemKey] doesn't know) counts too, after the exact item's own.
@@ -15,7 +15,9 @@ String aisleFor(
   required AisleRules? rules,
 }) {
   final chosen = _chosenAisle(name, remembered);
-  if (chosen != null) return aisles.any((a) => a.id == chosen) ? chosen : '';
+  if (chosen != null && (chosen.isEmpty || aisles.any((a) => a.id == chosen))) {
+    return chosen;
+  }
   final rule = rules?.match(name);
   if (rule == null) return '';
   for (final a in aisles) {
@@ -40,11 +42,29 @@ String? _chosenAisle(String name, List<RememberedItem> remembered) {
   return null;
 }
 
+/// The tags to give [name] when it's added: the exact item's own, even when it has
+/// none (any store), else those of the newest item that is the same thing under
+/// another key, as in [aisleFor]. IDs of deleted stores are kept.
+List<String> storeIdsFor(String name, List<RememberedItem> remembered) {
+  final key = itemKey(name);
+  for (final item in remembered) {
+    if (item.key == key) return item.storeIds;
+  }
+  if (isOwnItem(name)) return const [];
+  for (final item in remembered) {
+    if (!isOwnItem(item.name) && sameName(item.name, name)) {
+      return item.storeIds;
+    }
+  }
+  return const [];
+}
+
 /// One line under the add box.
 class Suggestion {
   const Suggestion({
     required this.name,
     required this.aisleId,
+    required this.storeIds,
     required this.onList,
   });
 
@@ -52,6 +72,9 @@ class Suggestion {
 
   /// Where it would go; empty for Other.
   final String aisleId;
+
+  /// The tags it would get back; may hold IDs of deleted stores.
+  final List<String> storeIds;
 
   /// It is still to buy on this list.
   final bool onList;
@@ -100,6 +123,7 @@ List<Suggestion> suggest(
           aisles: aisles,
           rules: rules,
         ),
+        storeIds: storeIdsFor(name, remembered),
         onList: toBuy.contains(itemKey(name)),
       ),
   ];

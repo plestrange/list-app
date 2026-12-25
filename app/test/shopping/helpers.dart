@@ -3,6 +3,7 @@ import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter/material.dart';
+import 'package:lists/shopping/item_key.dart';
 
 import '../folders/helpers.dart';
 
@@ -53,6 +54,7 @@ Future<void> seedEntry(
   String note = '',
   DateTime? checkedAt,
   String checkedBy = uid,
+  List<String>? storeIds,
 }) => entriesOf(db, listId).doc(name).set({
   'name': name,
   'aisleId': aisleId,
@@ -62,6 +64,7 @@ Future<void> seedEntry(
   'position': 1024,
   'addedBy': uid,
   'checkedBy': checkedAt == null ? '' : checkedBy,
+  'storeIds': ?storeIds,
   'createdAt': Timestamp.fromDate(DateTime(2026, 1, 1)),
   'updatedAt': Timestamp.fromDate(DateTime(2026, 1, 1)),
 });
@@ -70,6 +73,39 @@ CollectionReference<Map<String, Object?>> entriesOf(
   FakeFirebaseFirestore db, [
   String listId = 'groceries',
 ]) => db.collection('pages').doc(listId).collection('shoppingEntries');
+
+/// Seeds something added to the list before.
+Future<void> seedRemembered(
+  FakeFirebaseFirestore db,
+  String name, {
+  String listId = 'groceries',
+  String? aisleId,
+  List<String>? storeIds,
+}) => db.doc('pages/$listId/rememberedItems/${itemKey(name)}').set({
+  'name': name,
+  'lastUsed': Timestamp.fromDate(DateTime(2026, 1, 1)),
+  'aisleId': ?aisleId,
+  'storeIds': ?storeIds,
+});
+
+/// The filter chip for [store] (or All).
+Finder storeChip(String store) => find.widgetWithText(ChoiceChip, store);
+
+bool chipSelected(WidgetTester t, String store) =>
+    t.widget<ChoiceChip>(storeChip(store)).selected;
+
+/// Seeds a store of the household `home`, the one [memberDb] puts [uid] in.
+Future<void> seedStore(
+  FakeFirebaseFirestore db,
+  String id,
+  String name,
+  double position,
+) => db.doc('households/home/stores/$id').set({
+  'name': name,
+  'position': position,
+  'createdAt': Timestamp.fromDate(DateTime(2026, 1, 1)),
+  'updatedAt': Timestamp.fromDate(DateTime(2026, 1, 1)),
+});
 
 /// Opens [path] from home.
 Future<void> open(WidgetTester t, String path) async {

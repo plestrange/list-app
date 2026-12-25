@@ -4,11 +4,16 @@ import 'package:lists/shopping/aisle_rules.dart';
 import 'package:lists/shopping/item_key.dart';
 import 'package:lists/shopping/suggestions.dart';
 
-RememberedItem _item(String name, [String? aisleId]) => RememberedItem(
+RememberedItem _item(
+  String name, [
+  String? aisleId,
+  List<String> storeIds = const [],
+]) => RememberedItem(
   key: itemKey(name),
   name: name,
   aisleId: aisleId,
   lastUsed: null,
+  storeIds: storeIds,
 );
 
 ShoppingEntry _entry(String name, {bool checked = false}) => ShoppingEntry(
@@ -52,6 +57,41 @@ void main() {
     Aisle(id: 'a3', name: 'Mine', ruleAisle: null),
   ];
 
+  group('storeIdsFor', () {
+    test("gives the exact item's tags, deleted stores included", () {
+      expect(
+        storeIdsFor('Milk', [
+          _item('milk', null, ['s1', 'gone']),
+        ]),
+        ['s1', 'gone'],
+      );
+      expect(storeIdsFor('milk', []), isEmpty);
+    });
+    test('a plural the key misses still finds the tags', () {
+      expect(
+        storeIdsFor('wives', [
+          _item('wife', null, ['s1']),
+          _item('wifes', null, ['s2']),
+        ]),
+        ['s1'],
+      );
+    });
+    test('an exact item without tags means any store', () {
+      expect(
+        storeIdsFor('wives', [
+          _item('wife', null, ['s1']),
+          _item('wives'),
+        ]),
+        isEmpty,
+      );
+    });
+    test('pepper and peppers keep their own tags', () {
+      final pepper = _item('pepper', null, ['s1']);
+      expect(storeIdsFor('peppers', [pepper]), isEmpty);
+      expect(storeIdsFor('pepper', [pepper]), ['s1']);
+    });
+  });
+
   group('aisleFor', () {
     String aisle(
       String name, [
@@ -74,8 +114,9 @@ void main() {
       expect(aisle('onions', [_item('onions')]), 'a1');
       expect(aisle('red onions'), 'a1');
     });
-    test('a remembered aisle that is gone means Other', () {
-      expect(aisle('onions', [_item('onions', 'gone')]), '');
+    test('a remembered aisle that is gone: the rules decide', () {
+      expect(aisle('onions', [_item('onions', 'gone')]), 'a1');
+      expect(aisle('screws', [_item('screws', 'gone')]), '');
     });
     test('a rule whose aisle is not on the list means Other', () {
       expect(aisle('chips'), '');

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -126,9 +128,25 @@ final householdRepositoryProvider = Provider<HouseholdRepository>(
   ),
 );
 
-/// The household's stores, in order; none without a household.
+/// The household's stores, in order; none without a household. Loading until it is
+/// known whether there is one.
 final storesProvider = StreamProvider<List<Store>>((ref) {
-  final hid = ref.watch(householdIdProvider.select((h) => h.value));
+  final (known, hid) = ref.watch(
+    householdIdProvider.select((h) => (h.hasValue || h.hasError, h.value)),
+  );
+  if (!known) {
+    final never = StreamController<List<Store>>();
+    ref.onDispose(never.close);
+    return never.stream;
+  }
   if (hid == null) return Stream.value(const []);
   return ref.watch(householdRepositoryProvider).watchStores(hid);
+});
+
+/// Whether [storesProvider] has its answer for the household as it is now. While it
+/// loads its value is missing or an old one, so a store that exists can look new: no
+/// store is made until this is true.
+final storesKnownProvider = Provider<bool>((ref) {
+  final stores = ref.watch(storesProvider);
+  return stores.hasValue && !stores.isLoading;
 });

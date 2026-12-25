@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -131,7 +133,17 @@ void main() {
     final member = db.doc('members/u1');
     await member.set({'name': 'Pat'});
     expect(await watchHouseholdId(db, 'u1').first, isNull);
-    for (final bad in ['', '  ', 7, 'a/b', '.', '..']) {
+    for (final bad in [
+      '',
+      '  ',
+      7,
+      'a/b',
+      '.',
+      '..',
+      ' home',
+      'home ',
+      'home\n',
+    ]) {
       await member.set({'householdId': bad});
       expect(await watchHouseholdId(db, 'u1').first, isNull, reason: '$bad');
     }
@@ -161,5 +173,52 @@ void main() {
     await db.doc('members/u1').update({'householdId': hid});
     await pumpEventQueue();
     expect(names(), ['Costco']);
+  });
+
+  test('a members document missing from the offline cache only says '
+      'nothing', () async {
+    const found = (exists: true, fromCache: true, householdId: 'home');
+    Future<List<String?>> ids({required bool fromCache}) => householdIdsFrom(
+      Stream.fromIterable([
+        (exists: false, fromCache: fromCache, householdId: null),
+        found,
+      ]),
+    ).toList();
+    expect(await ids(fromCache: true), ['home']);
+    expect(await ids(fromCache: false), [null, 'home']);
+  });
+
+  group('storesProvider, from the household ID', () {
+    late StreamController<String?> ids;
+    late ProviderContainer container;
+    setUp(() {
+      ids = StreamController<String?>();
+      container = ProviderContainer(
+        retry: (_, _) => null,
+        overrides: [
+          householdIdProvider.overrideWith((ref) => ids.stream),
+          firestoreProvider.overrideWithValue(db),
+          pendingDeletesProvider.overrideWithValue(pending),
+        ],
+      );
+      addTearDown(ids.close);
+      addTearDown(container.dispose);
+      container.listen(storesProvider, (_, _) {});
+    });
+
+    test('is loading until the household is known', () async {
+      await pumpEventQueue();
+      expect(container.read(storesProvider).isLoading, isTrue);
+      expect(container.read(storesProvider).hasValue, isFalse);
+      ids.add(null);
+      await pumpEventQueue();
+      expect(container.read(storesProvider).value, isEmpty);
+    });
+
+    test("has no stores when the household can't be read", () async {
+      ids.addError(Exception('refused'));
+      await pumpEventQueue();
+      expect(container.read(storesProvider).value, isEmpty);
+    });
   });
 }

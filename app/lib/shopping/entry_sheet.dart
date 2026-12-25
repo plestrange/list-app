@@ -2,17 +2,22 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart' hide Page;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../data/household_repository.dart';
 import '../data/models.dart';
 import '../data/shopping_models.dart';
 import '../data/shopping_repository.dart';
+import 'item_key.dart';
 import 'list_bar.dart';
 import 'list_providers.dart';
+import 'list_sections.dart';
+import 'store_filter.dart';
 
 /// Opens [entry] of the list [page] for editing.
 Future<void> showEntrySheet(
   BuildContext context, {
   required Page page,
   required ShoppingEntry entry,
+  required List<String> aisleOrder,
 }) => showModalBottomSheet<void>(
   context: context,
   isScrollControlled: true,
@@ -21,18 +26,20 @@ Future<void> showEntrySheet(
   builder: (_) => EntrySheet(
     listId: page.id,
     entry: entry,
+    aisleOrder: aisleOrder,
     // The list's: the sheet's own context goes with it.
     messenger: ScaffoldMessenger.of(context),
   ),
 );
 
-/// One item's name, note and aisle. Whatever way it is closed, what changed is
+/// One item's name, note, aisle and stores. Whatever way it is closed, what changed is
 /// saved; only that is written, so an edit from the other phone isn't undone.
 class EntrySheet extends ConsumerStatefulWidget {
   const EntrySheet({
     super.key,
     required this.listId,
     required this.entry,
+    required this.aisleOrder,
     required this.messenger,
   });
 
@@ -40,6 +47,9 @@ class EntrySheet extends ConsumerStatefulWidget {
 
   /// As it was when the sheet opened.
   final ShoppingEntry entry;
+
+  /// The order to offer the aisles in: aisle IDs, as on the list.
+  final List<String> aisleOrder;
   final ScaffoldMessengerState messenger;
 
   static const nameFieldKey = ValueKey('entry-name');
@@ -59,10 +69,14 @@ class _EntrySheetState extends ConsumerState<EntrySheet> {
   String? _aisleId;
   bool _deleted = false;
 
+  /// Its tags as shown, those of deleted stores among them.
+  late final _tags = {...widget.entry.storeIds};
+
   /// What is stored, as far as this sheet knows.
   late var _savedName = widget.entry.name;
   late var _savedNote = widget.entry.note;
   late var _savedAisle = widget.entry.aisleId;
+  late var _savedTags = {...widget.entry.storeIds};
 
   /// Saves when the app goes to the background or the tab closes, as the note
   /// screen does: the process may be killed before the sheet is closed.
@@ -117,17 +131,37 @@ class _EntrySheetState extends ConsumerState<EntrySheet> {
         remember: false,
       );
     }
+    _repo.changeEntryStores(
+      listId,
+      entry,
+      add: _tags.difference(_savedTags).toList(),
+      remove: _savedTags.difference(_tags).toList(),
+      remember: false,
+    );
+    _savedTags = {..._tags};
   }
 
-  /// Remembers the finished name and aisle, if they changed.
+  /// Remembers the finished name, aisle and tags, if they changed. A new name gets
+  /// all the tags (owner, 2026-12-25); the same one, only what changed here.
   void _remember() {
     if (_deleted) return;
     final moved = _savedAisle != widget.entry.aisleId;
-    if (!moved && _savedName == widget.entry.name) return;
+    final before = widget.entry.storeIds.toSet();
+    final added = _savedTags.difference(before);
+    final removed = before.difference(_savedTags);
+    if (!moved &&
+        added.isEmpty &&
+        removed.isEmpty &&
+        _savedName == widget.entry.name) {
+      return;
+    }
+    final newItem = itemKey(_savedName) != itemKey(widget.entry.name);
     _repo.rememberItem(
       widget.listId,
       _savedName,
       aisleId: moved ? _savedAisle : null,
+      addStoreIds: (newItem ? _savedTags : added).toList(),
+      removeStoreIds: removed.toList(),
     );
   }
 
@@ -139,6 +173,7 @@ class _EntrySheetState extends ConsumerState<EntrySheet> {
       name: _typedName,
       note: _note.text.trim(),
       aisleId: _aisleId ?? _savedAisle,
+      storeIds: _tags.toList(),
     );
     repo.deleteEntry(listId, entry.id);
     Navigator.pop(context);
@@ -149,11 +184,44 @@ class _EntrySheetState extends ConsumerState<EntrySheet> {
     );
   }
 
+  Widget _stores(List<Store> stores) {
+    final theme = Theme.of(context);
+    final muted = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          spacing: 8,
+          children: [
+            Text('Stores', style: muted),
+            if (taggedStores(_tags.toList(), stores).isEmpty)
+              Text('Any store', style: muted),
+          ],
+        ),
+        Wrap(
+          spacing: 8,
+          children: [
+            for (final s in stores)
+              FilterChip(
+                label: Text(s.name),
+                selected: _tags.contains(s.id),
+                onSelected: (on) =>
+                    setState(() => on ? _tags.add(s.id) : _tags.remove(s.id)),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final aisles = [
-      ...ref.watch(aislesProvider(widget.listId)).value ?? const <Aisle>[],
-    ]..sort((a, b) => a.name.compareTo(b.name));
+    final aisles = orderedAisles(
+      widget.aisleOrder,
+      ref.watch(aislesProvider(widget.listId)).value ?? const [],
+    );
     final now = _aisleId ?? widget.entry.aisleId;
     return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(
@@ -188,6 +256,9 @@ class _EntrySheetState extends ConsumerState<EntrySheet> {
             ],
             onChanged: (id) => _aisleId = id,
           ),
+          if (ref.watch(storesProvider).value case final stores?
+              when stores.isNotEmpty)
+            _stores(stores),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
