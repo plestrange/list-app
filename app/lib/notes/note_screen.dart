@@ -16,6 +16,7 @@ import 'item_bar.dart';
 import 'markdown_tasks.dart';
 import 'move_to_folder.dart';
 import 'note_saver.dart';
+import 'raw_checklist.dart';
 
 /// One note: its title and its Markdown body, shown formatted or as raw text
 /// to edit. Typing saves after a pause, and when the screen closes.
@@ -425,6 +426,25 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
     setState(() => _editing = editing);
   }
 
+  /// Makes the raw text's current line a checklist item, and edits it in the
+  /// formatted view where that's possible.
+  void _startChecklist() {
+    final selection = _body.selection;
+    final (:body, :index, :cursor) = startChecklist(
+      _body.text,
+      selection.isValid ? selection.start : _body.text.length,
+    );
+    if (index == null) {
+      _body.value = TextEditingValue(
+        text: body,
+        selection: TextSelection.collapsed(offset: cursor),
+      );
+      return;
+    }
+    setState(() => _editing = false);
+    _checklist.open(body, index);
+  }
+
   int? _shownItem;
 
   void _checklistChanged() {
@@ -535,6 +555,7 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
               ),
             ),
           Expanded(child: _editing ? _editor() : _formatted(theme)),
+          if (_editing) _rawBar(),
           if (_checklist.editing != null) ItemBar(editor: _checklist),
         ],
       ),
@@ -552,9 +573,28 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
       keyboardType: TextInputType.multiline,
       textAlignVertical: TextAlignVertical.top,
       textCapitalization: TextCapitalization.sentences,
+      inputFormatters: [ChecklistEnterFormatter()],
       decoration: const InputDecoration(
         hintText: 'Write in Markdown',
         border: InputBorder.none,
+      ),
+    ),
+  );
+
+  /// Under the raw text, just above the keyboard on a phone.
+  Widget _rawBar() => TextFieldTapRegion(
+    child: SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            icon: const Icon(Icons.checklist),
+            label: const Text('Checklist'),
+            onPressed: _startChecklist,
+          ),
+        ),
       ),
     ),
   );

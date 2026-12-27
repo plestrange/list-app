@@ -761,6 +761,53 @@ void main() {
       expect((await env.copies()).single['body'], '- [ ] mine');
     });
 
+    testWidgets('Checklist on a new note opens a blank item with no '
+        'Markdown showing', (tester) async {
+      await openNote(tester, '');
+      await tapText(tester, 'Tap to write');
+      await tapText(tester, 'Checklist');
+      expect(_body, findsNothing);
+      expect(field(tester), ' ');
+      await tester.enterText(item(), ' milk');
+      await enter(tester);
+      await tester.enterText(item(), ' eggs');
+      await tapText(tester, 'Done');
+      await _waitForSave(tester);
+      expect(await saved(), '- [ ] milk\n- [ ] eggs');
+    });
+
+    testWidgets('Checklist then leaving it blank changes nothing', (
+      tester,
+    ) async {
+      await openNote(tester, '');
+      await tapText(tester, 'Tap to write');
+      await tapText(tester, 'Checklist');
+      await tapText(tester, 'Done');
+      await _waitForSave(tester);
+      expect((await _doc(_lastDb!, 'p1'))['saveId'], 's0');
+      expect(find.text('Tap to write'), findsOneWidget);
+    });
+
+    testWidgets('Checklist keeps text typed just before it', (tester) async {
+      await openNote(tester, 'Plan');
+      await _edit(tester);
+      await tester.enterText(_body, 'Plan\nmilk');
+      await tapText(tester, 'Checklist');
+      expect(field(tester), ' milk');
+      expect(await saved(), 'Plan\n- [ ] milk');
+    });
+
+    testWidgets('Checklist in a mixed list adds the box and stays in the raw '
+        'text', (tester) async {
+      await openNote(tester, '- apple\n- pear');
+      await _edit(tester);
+      await tester.enterText(_body, '- apple\n- pears');
+      await tapText(tester, 'Checklist');
+      expect(_editorText(tester), '- apple\n- [ ] pears');
+      await _waitForSave(tester);
+      expect(await saved(), '- apple\n- [ ] pears');
+    });
+
     testWidgets('a new item is scrolled into view', (tester) async {
       await openNote(
         tester,
