@@ -18,7 +18,7 @@ Success for the stage: a full grocery run in this app (adding during the week, f
 1. **Aisle rules:** the starter `aisle_rules.json` and the matcher, as in the main design's "Aisle rules".
 2. **Shopping lists:** everything in the main design's Goal 3 except stores. That means the list's own aisles (grocery starter set or none), items grouped by aisle in the default aisle order, the add box with suggestions, remembered items, item notes, and `addedBy`/`checkedBy`. **Checked items leave the list at once** (below); there is no Checked group and no Clear checked.
 3. **Undo for check-offs** (new, below).
-4. **Stores:** the household, household stores, store tags on items (remembered too), the one-tap store filter, an aisle order for each store, aisle and store management, and the "items in Other" view.
+4. **Stores:** the household, household stores, store tags on items (remembered too), the one-tap store filter, an aisle order for each store, and aisle and store management.
 5. **Tabs and Convert to shopping list** (roadmap 11b, decisions below).
 
 ## Non-goals for this stage
@@ -84,15 +84,23 @@ Builder's calls, approved by the owner the same day:
 
 ### Stores screens (owner, 2026-12-25)
 
-- **PR 12 is split:** stores first, then managing aisles, per-store aisle order and "items in Other" in PR 12b.
+- **PR 12 is split:** stores first, then managing aisles and per-store aisle order in PR 12b ("items in Other" was dropped on 2026-12-26, below).
 - **Adding an item the filter is hiding** tags the existing entry with the store too, and says so. An entry already showing, untagged ones included, is left alone. Turned down: a second entry, or only saying where it is.
 - **"Used on this list" means ever tagged here,** remembered items included, so the chips stay the same from week to week.
 - **Renaming an item** remembers its store tags under the new name; the old name's memory stays as it was.
 - **A remembered aisle that was deleted** no longer means Other: the aisle rules decide, as if none had been chosen. A remembered choice of Other still stands. (Builder's call, from the PR #25 review.)
 
+### Aisle screens (owner, 2026-12-26)
+
+- **No "items in Other" view.** The list's Other section replaces it: tap an item there and pick its aisle once, and it's remembered. Turned down: a screen for sorting everything that would land in Other, and a list of candidates for new rules.
+- **One Aisles screen per list,** with the store chips at the top. It opens on the store the list is filtered to; dragging changes that store's order, or the list's own under All. Turned down: a separate screen per store.
+- **The item sheet's aisle picker ends with "New aisle…",** so an aisle can be made without leaving the item. New aisles go last until dragged.
+
+Builder's calls: a store can go back to following the list's order; an aisle added with a starter aisle's name gets its rules, unless another aisle on the list has them.
+
 ### Rule aisles on a list (builder's call, from the builder check)
 
-- **Each starter aisle records its rule aisle**, so a rule still finds it after a rename ("Produce" to "Veg"). This is a new optional field on `aisles`, `ruleAisle`: the rule aisle's key, set only on aisles made from the starter set, never changed. It goes in PR 11a with its rules tests and an entry in `docs/data-model.md`.
+- **Each starter aisle records its rule aisle**, so a rule still finds it after a rename ("Produce" to "Veg"). This is a new optional field on `aisles`, `ruleAisle`: the rule aisle's key, set only at creation, never changed. Aisles made from the starter set have it, and so does one added with a starter aisle's name (changed 2026-12-26, above). It goes in PR 11a with its rules tests and an entry in `docs/data-model.md`.
 - **A matched word whose rule aisle isn't on the list** (a list made with none, or the aisle was deleted) goes to Other.
 
 ### Convert to shopping list (owner, 2026-12-23)
@@ -132,7 +140,7 @@ Stores come before tabs, so a real store trip works as early as possible. Data a
 | 11 | Shopping list screen: aisles, add box and suggestions, item notes, checking off (hidden at once, deleted after a day), Undo bar, new-list flow (grocery aisles or none) | screens |
 | 12a | Household and stores data: household created or joined on sign-in from `members.householdId` (the owner adds that field in the console first), stores, `storeIds` on entries and remembered items, `storeAisleOrders`; rules tests | data + rules |
 | 12 | Stores screens: store tags on items, the store filter chips (one tap, tagged plus untagged, deleted stores ignored; the stores used in this list, then + Store for the others; remembered on the device per list), adding while filtered tags the item with that store, store management | screens |
-| 12b | Aisle screens (split from 12 on 2026-12-25): aisle management, per-store aisle order, "items in Other" | screens |
+| 12b | Aisle screens (split from 12 on 2026-12-25): aisle management, per-store aisle order, new aisles from the item sheet | screens |
 | 11b | Tabs and Convert to shopping list; shopping-list cards | screens |
 
 **Milestone after PR 12:** a full grocery run here. **After 11b:** your Keep store lists have moved in.

@@ -124,4 +124,29 @@ void main() {
     await pumpEventQueue();
     expect(c.read(storeFilterProvider('a')), const AsyncData<String?>(null));
   });
+
+  test('pickedStore', () {
+    const loading = AsyncLoading<List<Store>>();
+    const s1 = Store(id: 's1', name: 'Costco', position: 1, createdAt: null);
+    const loaded = AsyncData([
+      s1,
+      Store(id: 's2', name: 'Safeway', position: 2, createdAt: null),
+    ]);
+    final failed = AsyncError<List<Store>>(Exception(), StackTrace.empty);
+    for (final (picked, stores, ready, store) in [
+      (const AsyncLoading<String?>(), loaded, false, null),
+      (const AsyncData<String?>(null), loading, true, null),
+      (const AsyncData<String?>('s1'), loading, false, null),
+      (const AsyncData<String?>('s1'), failed, true, null),
+      (const AsyncData<String?>('s1'), loaded, true, s1),
+      (const AsyncData<String?>('gone'), loaded, true, null),
+    ]) {
+      final got = pickedStore(picked, stores);
+      expect(
+        (got.ready, got.store?.id),
+        (ready, store?.id),
+        reason: '$picked $stores',
+      );
+    }
+  });
 }

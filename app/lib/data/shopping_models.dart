@@ -7,7 +7,12 @@ String _text(Object? raw) => raw is String ? raw : '';
 
 /// One of a shopping list's own aisles.
 class Aisle {
-  const Aisle({required this.id, required this.name, required this.ruleAisle});
+  const Aisle({
+    required this.id,
+    required this.name,
+    required this.ruleAisle,
+    this.createdAt,
+  });
 
   factory Aisle.fromSnapshot(DocumentSnapshot<Map<String, Object?>> snap) {
     final d = snap.data() ?? const <String, Object?>{};
@@ -16,6 +21,7 @@ class Aisle {
       id: snap.id,
       name: _text(d['name']),
       ruleAisle: rule is String ? rule : null,
+      createdAt: readTime(d['createdAt']),
     );
   }
 
@@ -23,8 +29,12 @@ class Aisle {
   final String name;
 
   /// The key of the starter aisle this was made from, so the aisle rules still
-  /// find it after a rename; null for one the person added.
+  /// find it after a rename. Null for one the person added, unless they gave it a
+  /// starter aisle's name.
   final String? ruleAisle;
+
+  /// Null while the server's time is on its way.
+  final DateTime? createdAt;
 }
 
 /// Something added to this list before: its suggestion, and the aisle chosen for it.

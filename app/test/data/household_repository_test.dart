@@ -81,6 +81,16 @@ void main() {
     );
   });
 
+  test('fetchStores gives the stores in order', () async {
+    for (final (id, at) in [('c', 2.0), ('b', 1.0), ('a', 2.0)]) {
+      await db.doc('$_stores/$id').set({'name': id, 'position': at});
+    }
+    expect(
+      [for (final s in await repo.fetchStores(hid)) s.id],
+      ['b', 'a', 'c'],
+    );
+  });
+
   test('a store with missing or mistyped fields still reads', () async {
     await db.doc('$_stores/a').set({});
     await db.doc('$_stores/b').set({

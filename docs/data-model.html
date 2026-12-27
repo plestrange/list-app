@@ -127,6 +127,7 @@ td:nth-child(2){color:var(--muted);font-size:13px;white-space:nowrap}
   <section>
     <h2>Change log</h2>
     <div class="log">
+      <div><time>2026-12-26</time><span>For the aisle screens (PR 12b), with no change to the layout: an aisle you add gets <code>ruleAisle</code> when it has a starter aisle's name and no other aisle on the list has that key.</span></div>
       <div><time>2026-12-25</time><span>For the stores screens (PR 12), with no change to the layout: the app ignores a <code>householdId</code> with spaces around it, and renaming an item remembers its store tags under the new name.</span></div>
       <div><time>2026-12-24</time><span>Q24 decided: a store follows the list's aisle order until you first rearrange it there. Also settled: <code>storeIds</code> is optional (absent = any store); tags change one at a time; a deleted store's tags are ignored but no longer dropped (changes Q17); the <code>members</code> document, not <code>memberUids</code>, grants access to the household and its stores.</span></div>
       <div><time>2026-12-24</time><span>Q23 decided: adding while filtered always tags the item with that store, even one you had set to any store.</span></div>
@@ -210,7 +211,7 @@ const ZONES = [
       ["storeAisleOrders", "map", "{storeId: [aisleIds]}: a store's own walking order on this list, e.g. Safeway on Grocery. No entry = it follows the default order, later changes included (Q24)"] ] },
     { name: "…/aisles/{aisleId}", status: "decided", who: ["As its page", "As its page"], why: "Each list has its own, so Hardware's Lumber never shows on Grocery. A new list starts with the aisle rules' grocery set, or with none.", fields: [
       ["name", "string", "e.g. Produce, Lumber"],
-      ["ruleAisle", "string", "The starter aisle it was made from, e.g. produce, so the aisle rules still find it after a rename. Set only at creation; absent on aisles you add"] ] },
+      ["ruleAisle", "string", "The starter aisle it was made from, e.g. produce, so the aisle rules still find it after a rename. Set only at creation. An aisle you add gets it only when it has a starter aisle's name and no other aisle on the list has that key"] ] },
     { name: "…/rememberedItems/{key}", status: "decided", who: ["As its page", "As its page"], why: "Everything ever added to this list, for suggestions and to remember your aisle and store choices. The key is the cleaned-up name, so \"Red onions\" and \"red onion\" are one entry (\"pepper\" and \"peppers\" stay two: a spice and a vegetable). The key function is frozen from PR 11 on, since both phones may run different builds.", fields: [
       ["name", "string", "As last typed, e.g. Red onions"],
       ["aisleId", "string", "→ this list's aisles. Your choice; beats the aisle rules. Empty = you chose Other; absent = never chosen"],

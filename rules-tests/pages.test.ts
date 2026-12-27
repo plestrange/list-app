@@ -231,6 +231,15 @@ test("a store's aisle order is set by its own path, and leaves the others", asyn
   expect((await getDoc(ref)).data()?.storeAisleOrders).toEqual({ s1: ['a1'], s2: ['a1'] });
 });
 
+test("a store's aisle order can be removed, leaving the others", async () => {
+  await seed(env, 'pages/p1', storedShopping('alice'));
+  const ref = doc(alice(), 'pages/p1');
+  const orders = { 'storeAisleOrders.s1': ['a1'], 'storeAisleOrders.s2': ['a1'] };
+  await assertSucceeds(updateDoc(ref, { ...orders, updatedAt: serverTimestamp() }));
+  await assertSucceeds(updateDoc(ref, { 'storeAisleOrders.s1': deleteField(), updatedAt: serverTimestamp() }));
+  expect((await getDoc(ref)).data()?.storeAisleOrders).toEqual({ s2: ['a1'] });
+});
+
 test('storeAisleOrders is a map, on shopping lists only', async () => {
   const db = alice();
   await assertFails(setDoc(doc(db, 'pages/a'), shopping('alice', { storeAisleOrders: ['a1'] })));

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,6 +12,15 @@ import 'package:lists/data/membership.dart';
 import '../fake_auth.dart';
 import '../folders/helpers.dart';
 import '../shopping/helpers.dart';
+
+/// The household's stores with no signal.
+class _Offline extends HouseholdRepository {
+  _Offline(super.db);
+
+  @override
+  Future<List<Store>> fetchStores(String hid) =>
+      throw FirebaseException(plugin: 'cloud_firestore', code: 'unavailable');
+}
 
 void main() {
   late FakeFirebaseFirestore db;
@@ -138,6 +148,43 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Add a store'), findsNothing);
+  });
+
+  group('with an empty offline cache', () {
+    final none = storesProvider.overrideWith((ref) => Stream.value(const []));
+
+    testWidgets('a store the server has is found', (t) async {
+      await pumpApp(t, signedIn(), db: db, overrides: [none]);
+      await open(t, '/stores');
+      await addStore(t, 'costco');
+      expect(await stores(), hasLength(2));
+    });
+
+    testWidgets('a new store goes after those the server has', (t) async {
+      await pumpApp(t, signedIn(), db: db, overrides: [none]);
+      await open(t, '/stores');
+      await addStore(t, 'Target');
+      expect((await stores()).values.last['position'], 3072);
+    });
+
+    testWidgets('and no signal, no store is made', (t) async {
+      await pumpApp(
+        t,
+        signedIn(),
+        db: db,
+        overrides: [
+          none,
+          householdRepositoryProvider.overrideWithValue(_Offline(db)),
+        ],
+      );
+      await open(t, '/stores');
+      await addStore(t, 'Target');
+      expect(await stores(), hasLength(2));
+      expect(
+        find.text("Couldn't check your stores. Try again when you're online"),
+        findsOneWidget,
+      );
+    });
   });
 
   group('before the stores are known', () {

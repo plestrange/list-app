@@ -88,6 +88,21 @@ void main() {
     expect(at(null), ['A: x', 'B: y']);
   });
 
+  test('reorderAisles moves one aisle, and IDs not shown keep their place', () {
+    List<String> move(String order, String shown, int from, int to) =>
+        reorderAisles(
+          order.split(' ').where((id) => id.isNotEmpty).toList(),
+          [for (final id in shown.split(' ')) _aisle(id, id)],
+          from,
+          to,
+        );
+    expect(move('a b c', 'a b c', 2, 0), ['c', 'a', 'b']);
+    expect(move('a gone b c', 'a b c', 2, 0), ['c', 'gone', 'a', 'b']);
+    expect(move('a', 'a x', 1, 0), ['x', 'a'], reason: 'x was not in it');
+    expect(move('', 'a b', 0, 1), ['b', 'a']);
+    expect(move('a a b', 'a b', 1, 0), ['b', 'a'], reason: 'a was in twice');
+  });
+
   test('empty aisles are left out; Other is last, with unknown aisles', () {
     final s = sectionsOf(
       _page(['a', 'b']),

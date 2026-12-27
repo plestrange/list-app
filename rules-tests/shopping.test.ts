@@ -298,6 +298,19 @@ test('a list is created in one batch with its 10 starter aisles', async () => {
   await assertSucceeds(batch.commit());
 });
 
+test('an aisle is added to a list and to its order in one batch', async () => {
+  await seedList();
+  const add = (db: ReturnType<typeof alice>) => {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'pages/p/aisles/new'), aisle());
+    batch.update(doc(db, 'pages/p'), { defaultAisleOrder: arrayUnion('new'), updatedAt: now() });
+    return batch.commit();
+  };
+  await assertFails(add(env.authenticatedContext('bob').firestore()));
+  await assertSucceeds(add(alice()));
+  expect((await getDoc(doc(alice(), 'pages/p'))).data()?.defaultAisleOrder).toEqual(['new']);
+});
+
 test("a converted 100-line note's list is created in one batch", async () => {
   const db = alice();
   const batch = writeBatch(db);

@@ -185,17 +185,71 @@ class ShoppingRepository {
     }
   }
 
+  /// Makes an aisle, last in the list's order, and returns its ID. [ruleAisle] is the
+  /// key of the starter aisle whose rules it gets.
+  String createAisle(String listId, String name, {String? ruleAisle}) {
+    final clean = _cleanName(name);
+    final ref = _aisles(listId).doc();
+    final batch = _db.batch()
+      ..set(ref, {
+        'name': clean,
+        'ruleAisle': ?ruleAisle,
+        'createdAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      })
+      ..update(_page(listId), {
+        'defaultAisleOrder': FieldValue.arrayUnion([ref.id]),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    _pending.track(batch.commit());
+    return ref.id;
+  }
+
+  void renameAisle(String listId, String aisleId, String name) =>
+      _pending.track(
+        _aisles(listId).doc(aisleId).update({
+          'name': _cleanName(name),
+          'updatedAt': FieldValue.serverTimestamp(),
+        }),
+      );
+
+  /// Deletes the aisle only. Items and aisle orders keep its ID, which is ignored
+  /// while there is no such aisle, so [restoreAisle] puts everything back.
+  void deleteAisle(String listId, String aisleId) =>
+      _pending.track(_aisles(listId).doc(aisleId).delete());
+
+  /// Undoes [deleteAisle]: the same aisle under its old ID.
+  void restoreAisle(String listId, Aisle aisle) => _pending.track(
+    _aisles(listId).doc(aisle.id).set({
+      'name': aisle.name,
+      'ruleAisle': ?aisle.ruleAisle,
+      'createdAt': aisle.createdAt == null
+          ? FieldValue.serverTimestamp()
+          : Timestamp.fromDate(aisle.createdAt!),
+      'updatedAt': FieldValue.serverTimestamp(),
+    }),
+  );
+
+  /// Sets the list's own aisle order, which stores without their own follow.
+  void setAisleOrder(String listId, List<String> aisleIds) =>
+      _updatePage(listId, {'defaultAisleOrder': aisleIds});
+
   /// Gives [storeId] its own aisle order on this list; other stores keep theirs.
   void setStoreAisleOrder(
     String listId,
     String storeId,
     List<String> aisleIds,
-  ) => _pending.track(
-    _page(listId).update({
-      'storeAisleOrders.$storeId': aisleIds,
-      'updatedAt': FieldValue.serverTimestamp(),
-    }),
-  );
+  ) => _updatePage(listId, {'storeAisleOrders.$storeId': aisleIds});
+
+  /// Makes [storeId] follow the list's own aisle order again.
+  void clearStoreAisleOrder(String listId, String storeId) =>
+      _updatePage(listId, {'storeAisleOrders.$storeId': FieldValue.delete()});
+
+  void _updatePage(String listId, Map<String, Object?> fields) =>
+      _pending.track(
+        _page(listId)
+            .update({...fields, 'updatedAt': FieldValue.serverTimestamp()}),
+      );
 
   void setEntryNote(String listId, String entryId, String note) =>
       _update(listId, entryId, {'note': note});

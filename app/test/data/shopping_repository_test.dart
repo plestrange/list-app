@@ -315,6 +315,105 @@ void main() {
     expect(d['updatedAt'], isA<Timestamp>());
   });
 
+  group('aisles', () {
+    const page = 'pages/$list';
+    const orders = {
+      's1': ['a2', 'a1'],
+      's2': ['a1', 'a2'],
+    };
+
+    setUp(() async {
+      await db.doc(page).set({
+        'kind': 'shopping',
+        'defaultAisleOrder': ['a1', 'a2'],
+        'storeAisleOrders': orders,
+      });
+      final at = Timestamp.fromDate(DateTime(2026, 1, 2));
+      await db.doc('$page/aisles/a1').set({
+        'name': 'Produce',
+        'ruleAisle': 'produce',
+        'createdAt': at,
+        'updatedAt': at,
+      });
+      await db.doc('$page/aisles/a2').set({
+        'name': 'Lumber',
+        'createdAt': at,
+        'updatedAt': at,
+      });
+    });
+
+    Future<Aisle> aisle(String id) async =>
+        (await repo.watchAisles(list).first).singleWhere((a) => a.id == id);
+
+    test("createAisle adds the aisle, last in the list's order", () async {
+      final id = repo.createAisle(list, ' Deli ');
+      expect(pending.any, isTrue);
+      final d = (await data('$page/aisles/$id'))!;
+      expect(d.keys.toSet(), {'name', 'createdAt', 'updatedAt'});
+      expect(d['name'], 'Deli');
+      final p = (await data(page))!;
+      expect(p['defaultAisleOrder'], ['a1', 'a2', id]);
+      expect(p['storeAisleOrders'], orders);
+      expect(p['updatedAt'], isA<Timestamp>());
+    });
+
+    test('createAisle records the rule aisle when given', () async {
+      final id = repo.createAisle(list, 'Frozen', ruleAisle: 'frozen');
+      expect((await aisle(id)).ruleAisle, 'frozen');
+    });
+
+    test(
+      'a blank aisle name throws ArgumentError and writes nothing',
+      () async {
+        expect(() => repo.createAisle(list, ' '), throwsArgumentError);
+        expect(() => repo.renameAisle(list, 'a1', ' '), throwsArgumentError);
+        expect(await repo.watchAisles(list).first, hasLength(2));
+        expect((await aisle('a1')).name, 'Produce');
+      },
+    );
+
+    test('renameAisle keeps the rule aisle', () async {
+      repo.renameAisle(list, 'a1', ' Veg ');
+      await pumpEventQueue();
+      final a = await aisle('a1');
+      expect((a.name, a.ruleAisle), ('Veg', 'produce'));
+    });
+
+    test('deleteAisle then restoreAisle gives back the same aisle', () async {
+      await db.doc('$_entries/e').set({'name': 'Milk', 'aisleId': 'a1'});
+      for (final id in ['a1', 'a2']) {
+        final before = (await data('$page/aisles/$id'))!;
+        final a = await aisle(id);
+        repo.deleteAisle(list, id);
+        expect(await data('$page/aisles/$id'), isNull);
+        expect((await data('$_entries/e'))!['aisleId'], 'a1');
+        repo.restoreAisle(list, a);
+        final after = (await data('$page/aisles/$id'))!;
+        expect(after..remove('updatedAt'), before..remove('updatedAt'));
+      }
+      final p = (await data(page))!;
+      expect(p['defaultAisleOrder'], ['a1', 'a2']);
+      expect(p['storeAisleOrders'], orders);
+    });
+
+    test("setAisleOrder changes only the list's order", () async {
+      repo.setAisleOrder(list, ['a2', 'a1']);
+      final p = (await data(page))!;
+      expect(p['defaultAisleOrder'], ['a2', 'a1']);
+      expect(p['storeAisleOrders'], orders);
+      expect(p['updatedAt'], isA<Timestamp>());
+    });
+
+    test("clearStoreAisleOrder removes that store's order only", () async {
+      repo.clearStoreAisleOrder(list, 's1');
+      final p = (await data(page))!;
+      expect(p['storeAisleOrders'], {
+        's2': ['a1', 'a2'],
+      });
+      expect(p['defaultAisleOrder'], ['a1', 'a2']);
+    });
+  });
+
   test('setEntryAisle moves the entry and remembers the aisle', () async {
     final id = repo.addEntry(list, uid, name: 'Milk', position: 1024);
     await pumpEventQueue();
