@@ -10,6 +10,7 @@ import '../data/models.dart';
 import '../data/page_repository.dart';
 import '../folders/trash_undo.dart';
 import 'draft_store.dart';
+import 'checklist_edit.dart';
 import 'checklist_run_view.dart';
 import 'markdown_tasks.dart';
 import 'move_to_folder.dart';
@@ -408,7 +409,7 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
   }
 
   void _toggleTask(int index) {
-    final next = toggleTask(_body.text, index);
+    final next = tickItem(_body.text, index);
     if (next == _body.text) return;
     _body.text = next;
     _saveBody();

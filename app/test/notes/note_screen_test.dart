@@ -112,6 +112,23 @@ Future<void> _edit(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+/// The style [word] is drawn in inside [text]: Text.rich puts an item's own
+/// span under a root span carrying the ambient style.
+TextStyle? _drawnStyle(WidgetTester tester, Finder text, String word) {
+  final rich = tester.widget<RichText>(
+    find.descendant(of: text, matching: find.byType(RichText)).first,
+  );
+  TextStyle? drawn;
+  rich.text.visitChildren((span) {
+    if (span is TextSpan && span.text == word) {
+      drawn = span.style;
+      return false;
+    }
+    return true;
+  });
+  return drawn;
+}
+
 void main() {
   testWidgets('a new note opens in edit mode; typing saves after the pause '
       'from the page\'s saveId', (tester) async {
@@ -467,17 +484,47 @@ void main() {
     );
   });
 
-  testWidgets('a checklist with a sub-task keeps its shape and ticks its '
-      'lines', (tester) async {
+  testWidgets("a ticked sub-item folds under its parent's name", (
+    tester,
+  ) async {
     await openNote(tester, '- [ ] Party\n  - [x] cake\n- [ ] games');
-    expect(find.textContaining('checked'), findsNothing);
-    expect(boxes(tester), [false, true, false]);
-    await tester.tap(find.byType(Checkbox).at(2));
+    expect(boxes(tester), [false, false]);
+    expect(find.text('✓ 1 checked'), findsOneWidget);
+    expect(find.text('cake'), findsNothing);
+
+    await tester.tap(find.byTooltip('Show checked'));
+    await tester.pumpAndSettle();
+    // Party's second row is only a name: no box.
+    expect(boxes(tester), [false, false, true]);
+    expect(find.text('Party'), findsNWidgets(2));
+    final label = _drawnStyle(tester, find.text('Party').last, 'Party');
+    final muted = Theme.of(tester.element(find.text('games')))
+        .colorScheme
+        .onSurfaceVariant;
+    expect(label?.color, muted);
+    expect(label?.decoration, isNot(TextDecoration.lineThrough));
+  });
+
+  testWidgets('a sub-item is drawn further right than its parent', (
+    tester,
+  ) async {
+    await openNote(tester, '- [ ] Party\n  - [ ] cake');
+    expect(
+      tester.getTopLeft(find.text('cake')).dx,
+      tester.getTopLeft(find.text('Party')).dx + 24,
+    );
+  });
+
+  testWidgets('ticking a parent folds the whole group', (tester) async {
+    await openNote(tester, '- [ ] Party\n  - [ ] cake\n- [ ] games');
+    await tester.tap(find.byType(Checkbox).first);
     await tester.pumpAndSettle();
     expect(
       (await _doc(_lastDb!, 'p1'))['body'],
-      '- [ ] Party\n  - [x] cake\n- [x] games',
+      '- [x] Party\n  - [x] cake\n- [ ] games',
     );
+    expect(find.text('✓ 2 checked'), findsOneWidget);
+    expect(boxes(tester), [false]);
   });
 
   testWidgets('a remote save arriving during unsaved typing does not change '
