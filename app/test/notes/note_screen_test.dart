@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lists/data/page_repository.dart';
@@ -642,7 +643,7 @@ void main() {
       await openNote(tester, '- [ ] a\n\nPlan');
       await tapText(tester, 'a');
       final plan = find.descendant(
-        of: find.byType(SingleChildScrollView),
+        of: find.byType(CustomScrollView),
         matching: find.text('Plan'),
       );
       await tester.tap(plan);
@@ -917,7 +918,7 @@ void main() {
         tester,
         [for (var i = 0; i < 60; i++) '- [ ] item $i'].join('\n'),
       );
-      await tester.ensureVisible(find.text('Add item'));
+      await tester.ensureVisible(find.text('Add item', skipOffstage: false));
       await tester.pumpAndSettle();
       await tapText(tester, 'Add item');
       for (var i = 0; i < 5; i++) {
@@ -951,6 +952,305 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(tester.getSize(item()).height, closeTo(shown, 60));
+    });
+  });
+
+  group('dragging checklist items', () {
+    Finder handle(String text) => find.descendant(
+      of: find.ancestor(of: find.text(text), matching: find.byType(Row)).first,
+      matching: find.byTooltip('Reorder'),
+    );
+    Finder field() => find.descendant(
+      of: find.byKey(NoteScreen.itemFieldKey),
+      matching: find.byType(TextField),
+    );
+    Future<String> saved() async =>
+        (await _doc(_lastDb!, 'p1'))['body']! as String;
+
+    /// Presses [from]'s handle and moves it by [dy], without letting go.
+    Future<TestGesture> lift(
+      WidgetTester tester,
+      Finder from,
+      double dy,
+    ) async {
+      final gesture = await tester.startGesture(tester.getCenter(from));
+      await tester.pump(const Duration(milliseconds: 50));
+      for (var i = 0; i < 10; i++) {
+        await gesture.moveBy(Offset(0, dy / 10));
+        await tester.pump(const Duration(milliseconds: 30));
+      }
+      return gesture;
+    }
+
+    Future<void> drag(WidgetTester tester, Finder from, double dy) async {
+      final gesture = await lift(tester, from, dy);
+      await gesture.up();
+      await tester.pumpAndSettle();
+    }
+
+    /// How far down the row of [to] is from that of [from].
+    double apart(WidgetTester tester, String from, String to) =>
+        tester.getTopLeft(find.text(to)).dy -
+        tester.getTopLeft(find.text(from)).dy;
+
+    testWidgets('dragging an item above another saves the new order', (
+      tester,
+    ) async {
+      await openNote(tester, '- [ ] a\n- [ ] b\n- [ ] c');
+      await drag(tester, handle('c'), apart(tester, 'c', 'a') - 5);
+      expect(await saved(), '- [ ] c\n- [ ] a\n- [ ] b');
+      await drag(tester, handle('c'), apart(tester, 'c', 'b') + 5);
+      expect(await saved(), '- [ ] a\n- [ ] b\n- [ ] c');
+      expect(_body, findsNothing);
+    });
+
+    testWidgets('a dragged parent tucks its sub-items away and takes them '
+        'along', (tester) async {
+      await openNote(
+        tester,
+        '- [ ] a\n  - [ ] a1\n  - [x] a2\n- [ ] b\n- [ ] c',
+      );
+      final gesture = await lift(tester, handle('a'), 38);
+      expect(find.text('a1'), findsNothing);
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(find.text('a1'), findsOneWidget);
+      expect(
+        await saved(),
+        '- [ ] b\n- [ ] a\n  - [ ] a1\n  - [x] a2\n- [ ] c',
+      );
+    });
+
+    testWidgets('a drag the phone interrupts brings the sub-items back', (
+      tester,
+    ) async {
+      const body = '- [ ] a\n  - [ ] a1\n- [ ] b';
+      await openNote(tester, body);
+      final gesture = await lift(tester, handle('a'), 38);
+      expect(find.text('a1'), findsNothing);
+      await gesture.cancel();
+      await tester.pumpAndSettle();
+      expect(find.text('a1'), findsOneWidget);
+      expect(await saved(), body);
+    });
+
+    testWidgets('a second finger on another handle brings them back too', (
+      tester,
+    ) async {
+      await openNote(tester, '- [ ] a\n  - [ ] a1\n- [ ] b');
+      final first = await lift(tester, handle('a'), 38);
+      expect(find.text('a1'), findsNothing);
+      final second = await tester.startGesture(
+        tester.getCenter(handle('b')),
+        pointer: 77,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('a1'), findsOneWidget);
+      await second.up();
+      await first.up();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('tapping a handle does nothing', (tester) async {
+      await openNote(tester, '- [ ] a\n- [ ] b');
+      await tester.tap(handle('a'));
+      await tester.pumpAndSettle();
+      expect(_body, findsNothing);
+      expect(field(), findsNothing);
+    });
+
+    testWidgets('a handle held a while before moving still drags', (
+      tester,
+    ) async {
+      await openNote(tester, '- [ ] a\n- [ ] b');
+      final gesture = await tester.startGesture(tester.getCenter(handle('b')));
+      await tester.pump(const Duration(seconds: 1));
+      for (var i = 0; i < 10; i++) {
+        await gesture.moveBy(Offset(0, (apart(tester, 'b', 'a') - 5) / 10));
+        await tester.pump(const Duration(milliseconds: 30));
+      }
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(await saved(), '- [ ] b\n- [ ] a');
+    });
+
+    testWidgets('dropped above a sub-item, an item joins it', (tester) async {
+      await openNote(tester, '- [ ] a\n  - [ ] a1\n- [ ] b');
+      await drag(tester, handle('b'), apart(tester, 'b', 'a1') - 5);
+      expect(await saved(), '- [ ] a\n  - [ ] b\n  - [ ] a1');
+    });
+
+    testWidgets('dropping an item back where it was saves nothing', (
+      tester,
+    ) async {
+      await openNote(tester, '- [ ] a\n  - [ ] a1\n- [ ] b');
+      for (final item in ['a1', 'a']) {
+        final gesture = await lift(tester, handle(item), 30);
+        await gesture.moveBy(const Offset(0, -28));
+        await tester.pump();
+        await gesture.up();
+        await tester.pumpAndSettle();
+      }
+      final doc = await _doc(_lastDb!, 'p1');
+      expect(doc['body'], '- [ ] a\n  - [ ] a1\n- [ ] b');
+      expect(doc['saveId'], 's0');
+      expect(find.text('a1'), findsOneWidget);
+    });
+
+    testWidgets('dragging near the bottom edge scrolls the note', (
+      tester,
+    ) async {
+      await openNote(
+        tester,
+        [for (var i = 0; i < 40; i++) '- [ ] item $i'].join('\n'),
+      );
+      final gesture = await lift(
+        tester,
+        handle('item 0'),
+        590 - tester.getCenter(handle('item 0')).dy,
+      );
+      for (var i = 0; i < 180; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await gesture.up();
+      await tester.pumpAndSettle();
+      final lines = (await saved()).split('\n');
+      expect(lines, hasLength(40));
+      expect(lines.indexOf('- [ ] item 0'), greaterThan(25));
+    });
+
+    testWidgets('a drag while a blank item is open moves the right item', (
+      tester,
+    ) async {
+      await openNote(tester, '- [ ] a\n- [ ] b\n- [ ] c');
+      await tester.tap(find.text('a'));
+      await tester.pumpAndSettle();
+      await tester.testTextInput.receiveAction(TextInputAction.next);
+      await tester.pumpAndSettle();
+      expect(find.byType(Checkbox), findsNWidgets(4));
+      await drag(tester, handle('c'), apart(tester, 'c', 'b') - 5);
+      expect(await saved(), '- [ ] a\n- [ ] c\n- [ ] b');
+      expect(find.byType(Checkbox), findsNWidgets(3));
+      expect(field(), findsNothing);
+    });
+
+    testWidgets('the item being edited can be dragged, text and all', (
+      tester,
+    ) async {
+      await openNote(tester, '- [ ] a\n- [ ] b\n- [ ] c');
+      await tester.tap(find.text('c'));
+      await tester.pumpAndSettle();
+      await tester.enterText(field(), ' cc');
+      await tester.pump();
+      await drag(
+        tester,
+        find.byTooltip('Reorder').last,
+        apart(tester, 'b', 'a') * 2 - 5,
+      );
+      expect(tester.takeException(), isNull);
+      expect(await saved(), '- [ ] cc\n- [ ] a\n- [ ] b');
+    });
+
+    testWidgets('a remote save during a drag cancels it', (tester) async {
+      for (final theirs in ['- [ ] x\n- [ ] y\n- [ ] z', 'Just text']) {
+        await openNote(tester, '- [ ] a\n- [ ] b\n- [ ] c');
+        final gesture = await lift(
+          tester,
+          handle('c'),
+          apart(tester, 'c', 'a') - 5,
+        );
+        await _lastDb!.collection('pages').doc('p1').update({
+          'body': theirs,
+          'saveId': 'r1',
+          'baseSaveId': 's0',
+        });
+        await tester.pumpAndSettle();
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        final doc = await _doc(_lastDb!, 'p1');
+        expect(doc['body'], theirs);
+        expect(doc['saveId'], 'r1');
+        expect(
+          find.text(theirs.split('\n').first.split('] ').last),
+          findsOneWidget,
+        );
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets('items in the fold have no handle', (tester) async {
+      await openNote(tester, '- [ ] a\n- [x] b');
+      await tester.tap(find.byTooltip('Show checked'));
+      await tester.pumpAndSettle();
+      expect(find.byType(Checkbox), findsNWidgets(2));
+      expect(find.byTooltip('Reorder'), findsOneWidget);
+    });
+
+    testWidgets("the screen reader's move down takes a parent past the next "
+        'item', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await openNote(tester, '- [ ] a\n  - [ ] a1\n- [ ] b\n- [ ] c');
+      final node = tester.getSemantics(find.text('a'));
+      SemanticsNode? row = node;
+      const down = CustomSemanticsAction(label: 'Move down');
+      final id = CustomSemanticsAction.getIdentifier(down);
+      while (row != null &&
+          !(row.getSemanticsData().customSemanticsActionIds ?? []).contains(
+            id,
+          )) {
+        row = row.parent;
+      }
+      tester.binding.performSemanticsAction(
+        SemanticsActionEvent(
+          type: SemanticsAction.customAction,
+          viewId: tester.view.viewId,
+          nodeId: row!.id,
+          arguments: id,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(await saved(), '- [ ] b\n- [ ] a\n  - [ ] a1\n- [ ] c');
+      semantics.dispose();
+    });
+
+    testWidgets('an item being edited keeps its place when scrolled out of '
+        'sight and back', (tester) async {
+      await openNote(
+        tester,
+        [for (var i = 0; i < 80; i++) '- [ ] item $i'].join('\n'),
+      );
+      await tester.tap(find.text('item 0'));
+      await tester.pumpAndSettle();
+      final scroll = find.byType(CustomScrollView);
+      await tester.drag(scroll, const Offset(0, -2000));
+      await tester.pumpAndSettle();
+      await tester.drag(scroll, const Offset(0, 2000));
+      await tester.pumpAndSettle();
+      expect(field(), findsOneWidget);
+      expect(tester.testTextInput.isVisible, isTrue);
+      await tester.enterText(field(), ' first');
+      await _waitForSave(tester);
+      expect(await saved(), startsWith('- [ ] first\n- [ ] item 1\n'));
+    });
+
+    testWidgets('Checklist far down a long note edits that line', (
+      tester,
+    ) async {
+      final lines = [for (var i = 0; i < 200; i++) '- [ ] item $i'];
+      await openNote(tester, lines.join('\n'));
+      await _edit(tester);
+      await tester.tap(find.text('Checklist'));
+      await tester.pumpAndSettle();
+      expect(field(), findsOneWidget);
+      expect(tester.testTextInput.isVisible, isTrue);
+      expect(
+        tester.getBottomLeft(field()).dy,
+        lessThanOrEqualTo(tester.getTopLeft(find.text('Done')).dy),
+      );
     });
   });
 

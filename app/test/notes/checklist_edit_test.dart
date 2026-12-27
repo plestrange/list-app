@@ -156,7 +156,7 @@ void main() {
         ]) {
           final moved = moveItem(body, i, before: before);
           check('move above $before,', moved, 0);
-          // Moving it takes nothing out of anyone else's group.
+          // The first line is always at the top level.
           expect([
             for (final r in runs(moved)) r.depths.first,
           ], everyElement(0));
@@ -235,5 +235,16 @@ void main() {
     expect(landingBefore(run, 0, 4, dragged: true), null);
     expect(landingBefore(run, 3, 1, dragged: true), 1);
     expect(landingBefore(run, 4, 0, dragged: false), 0);
+  });
+
+  test('landingBefore goes a step past the next item with one sub-item', () {
+    final run =
+        splitForView('- [ ] a\n  - [ ] a1\n- [ ] b\n- [ ] c').single
+            as ChecklistRun;
+    expect(landingBefore(run, 0, 1, dragged: false), 3);
+    expect(landingBefore(run, 0, 1, dragged: true), 2);
+    expect(landingBefore(run, 0, 3, dragged: false), null);
+    expect(landingBefore(run, 2, 3, dragged: false), null);
+    expect(landingBefore(run, 3, 2, dragged: false), 2);
   });
 }

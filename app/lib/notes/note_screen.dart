@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart' hide Page;
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -633,7 +634,7 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
           : MarkdownStyleSheet.fromTheme(theme).copyWith(p: style),
     );
 
-    // Checklists show as runs whose ticked items fold away; everything else
+    // Each part is a sliver. Checklists show as runs whose ticked items fold away; everything else
     // is Markdown. Tasks inside blockquotes stay in the Markdown, where the
     // widget builds their checkboxes in order, all in one go each parse:
     // number them from 0 within each parse and map to their task index.
@@ -646,7 +647,9 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
             markdownBuilder: (text, style) => markdown(text, style: style),
           );
         case MarkdownSegment(:final text, :final taskIndexes):
-          if (text.trim().isEmpty) return const SizedBox(height: 12);
+          if (text.trim().isEmpty) {
+            return const SliverToBoxAdapter(child: SizedBox(height: 12));
+          }
           var next = 0;
           var parsing = false;
           Widget checkbox(bool value) {
@@ -668,7 +671,7 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
           // The widget re-reads its text only when the text changes, keeping
           // its old boxes; key it by its task indexes so a remote edit that
           // renumbers them builds fresh boxes.
-          return KeyedSubtree(
+          return SliverToBoxAdapter(
             key: ValueKey('md-$position-${taskIndexes.join(',')}'),
             child: markdown(text, checkboxBuilder: checkbox),
           );
@@ -679,24 +682,32 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
       behavior: HitTestBehavior.opaque,
       onTap: () =>
           _checklist.editing == null ? _setEditing(true) : _checklist.finish(),
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-        child: _checklist.shown.isEmpty
-            ? Text(
-                'Tap to write',
-                style: theme.textTheme.bodyLarge?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              )
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final (i, part) in splitForView(
-                    _checklist.shown,
-                  ).indexed)
-                    segment(i, part),
-                ],
-              ),
+      child: CustomScrollView(
+        // Builds every row, on screen or not: the field being edited must be
+        // there to take the focus, and to keep it when scrolled away.
+        scrollCacheExtent: const ScrollCacheExtent.pixels(1e7),
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+            sliver: _checklist.shown.isEmpty
+                ? SliverToBoxAdapter(
+                    child: Text(
+                      'Tap to write',
+                      style: theme.textTheme.bodyLarge?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  )
+                : SliverMainAxisGroup(
+                    slivers: [
+                      for (final (i, part) in splitForView(
+                        _checklist.shown,
+                      ).indexed)
+                        segment(i, part),
+                    ],
+                  ),
+          ),
+        ],
       ),
     );
   }

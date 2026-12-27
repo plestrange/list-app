@@ -141,6 +141,12 @@ class ChecklistEditor extends ChangeNotifier {
     _stop();
   }
 
+  /// Hides the cursor's handle and the copy and paste menu, which can't follow
+  /// an item being dragged.
+  void hideHandles() {
+    focus.context?.findAncestorStateOfType<EditableTextState>()?.hideToolbar();
+  }
+
   /// Ends editing, removing the item if it's blank.
   void finish() {
     if (_editing == null) return;

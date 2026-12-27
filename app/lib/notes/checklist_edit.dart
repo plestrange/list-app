@@ -158,9 +158,15 @@ int? landingBefore(
   final end = run.groupEnd(at);
   final others = [...run.open]..removeAt(from);
   int? before = to < others.length ? others[to] : null;
-  if (before != null && before > at && before < end) {
-    final below = others.where((k) => k >= end);
-    before = (dragged ? below : below.skip(1)).firstOrNull;
+  final below = others.where((k) => k >= end);
+  if (dragged) {
+    if (before != null && before > at && before < end) {
+      before = below.firstOrNull;
+    }
+  } else if (to > from &&
+      before != null &&
+      before <= (below.firstOrNull ?? end)) {
+    before = below.skip(1).firstOrNull;
   }
   return before == null ? null : run.items[before].index;
 }

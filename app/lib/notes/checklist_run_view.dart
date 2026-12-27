@@ -1,7 +1,8 @@
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'checklist_edit.dart';
 import 'checklist_editor.dart';
 import 'markdown_tasks.dart';
 
@@ -9,6 +10,8 @@ import 'markdown_tasks.dart';
 /// order, then the ticked ones folded into a "✓ N checked" group, greyed and
 /// struck through, as in Keep. Ticked sub-items fold too, under their parent's
 /// name. Only the view changes; the text keeps its order.
+///
+/// A sliver, so that dragging an item near an edge scrolls the whole note.
 class ChecklistRunView extends StatefulWidget {
   const ChecklistRunView({
     super.key,
@@ -32,12 +35,47 @@ class ChecklistRunView extends StatefulWidget {
 class _ChecklistRunViewState extends State<ChecklistRunView> {
   bool _showChecked = false;
 
+  final _list = GlobalKey<SliverReorderableListState>();
+
+  /// The open row being dragged. Its sub-items are hidden meanwhile, but still
+  /// built: the list drops the drag if its number of rows changes.
+  int? _dragging;
+
+  @override
+  void didUpdateWidget(ChecklistRunView old) {
+    super.didUpdateWidget(old);
+    if (_dragging == null) return;
+    // Someone else's save, say: the dragged row may now be another item.
+    final (before, now) = (old.run, widget.run);
+    if (before.items.first.index != now.items.first.index ||
+        !listEquals(before.lines, now.lines)) {
+      _list.currentState?.cancelReorder();
+      _dragging = null;
+    }
+  }
+
+  void _dropped(int row) {
+    // Dropped in place, nothing more is called. Otherwise the sub-items stay
+    // hidden until the row has settled and `_moved` is called.
+    if (row == _dragging || row == _dragging! + 1) {
+      setState(() => _dragging = null);
+    }
+  }
+
+  /// Called for a drag, and for a screen reader's move actions.
+  void _moved(int from, int to) {
+    final run = widget.run;
+    final before = landingBefore(run, from, to, dragged: _dragging != null);
+    setState(() => _dragging = null);
+    widget.editor.move(run.items[run.open[from]].index, before: before);
+  }
+
   static const _indent = 24.0;
 
   /// The width of a row's box and the gap after it.
   static const _boxWidth = 32.0;
 
-  Widget _row(int at, TextStyle? style, {Key? key}) {
+  Widget _row(int at, TextStyle? style, {Key? key, Widget? handle}) {
     final item = widget.run.items[at];
     return Padding(
       key: key,
@@ -63,10 +101,40 @@ class _ChecklistRunViewState extends State<ChecklistRunView> {
                     ),
                   ),
           ),
+          ?handle,
         ],
       ),
     );
   }
+
+  /// The list doesn't say when a drag is cancelled: the phone took over the
+  /// touch, or a second finger pressed a handle.
+  void _cancelled() {
+    if (_dragging != null) setState(() => _dragging = null);
+  }
+
+  Widget _handle(int row, Color color) => Listener(
+    onPointerDown: (_) => _cancelled(),
+    onPointerCancel: (_) => _cancelled(),
+    child: ReorderableDragStartListener(
+      index: row,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        excludeFromSemantics: true,
+        // Elsewhere on the page, a tap opens the text.
+        onTap: () {},
+        child: Tooltip(
+          message: 'Reorder',
+          // Not on a long press, which would stop a drag that starts slowly.
+          triggerMode: TooltipTriggerMode.manual,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            child: Icon(Icons.drag_handle, color: color),
+          ),
+        ),
+      ),
+    ),
+  );
 
   /// The item being edited. The guard space at its start stands in for the
   /// gap after the box.
@@ -155,11 +223,25 @@ class _ChecklistRunViewState extends State<ChecklistRunView> {
       decoration: TextDecoration.lineThrough,
       decorationColor: muted,
     );
-    return Column(
+    final open = run.open;
+    final dragged = _dragging == null ? null : open[_dragging!];
+    Widget openRow(BuildContext context, int row) {
+      final at = open[row];
+      final key = ValueKey(row);
+      if (dragged != null && at > dragged && at < run.groupEnd(dragged)) {
+        return SizedBox.shrink(key: key);
+      }
+      return _row(
+        at,
+        run.items[at].checked ? checkedStyle : openStyle,
+        key: key,
+        handle: _handle(row, muted),
+      );
+    }
+
+    final below = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        for (final at in run.open)
-          _row(at, run.items[at].checked ? checkedStyle : openStyle),
         _addItem(labelStyle),
         if (folded.isNotEmpty)
           Tooltip(
@@ -191,6 +273,29 @@ class _ChecklistRunViewState extends State<ChecklistRunView> {
             row.label
                 ? _label(row.at, labelStyle)
                 : _row(row.at, checkedStyle, key: ValueKey('checked-item-$i')),
+      ],
+    );
+    return SliverMainAxisGroup(
+      slivers: [
+        SliverReorderableList(
+          key: _list,
+          itemCount: open.length,
+          itemBuilder: openRow,
+          onReorderStart: (row) {
+            widget.editor.hideHandles();
+            setState(() => _dragging = row);
+          },
+          onReorderEnd: _dropped,
+          onReorderItem: _moved,
+          // The dragged row is drawn above the page, away from its Material.
+          proxyDecorator: (child, _, _) => Material(
+            // A shadow alone doesn't show in dark mode.
+            color: theme.colorScheme.surfaceContainerHighest,
+            elevation: 4,
+            child: child,
+          ),
+        ),
+        SliverToBoxAdapter(child: below),
       ],
     );
   }
