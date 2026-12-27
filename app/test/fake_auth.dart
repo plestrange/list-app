@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lists/home/collapsed_sections.dart';
+import 'package:lists/home/home_tab.dart';
 import 'package:lists/auth/auth_service.dart';
 import 'package:lists/data/firestore.dart';
 import 'package:lists/data/pending_deletes.dart';
@@ -89,6 +90,7 @@ Future<void> pumpApp(
   DraftStore? drafts,
   CollapsedStore? collapsed,
   FilterStore? filter,
+  TabStore? tab,
   bool settle = true,
   bool aisleRules = true,
 }) async {
@@ -110,6 +112,7 @@ Future<void> pumpApp(
         collapsedStoreProvider.overrideWithValue(
           collapsed ?? MemoryCollapsedStore(),
         ),
+        tabStoreProvider.overrideWithValue(tab ?? MemoryTabStore()),
         filterStoreProvider.overrideWithValue(filter ?? MemoryFilterStore()),
         // Assets never load under `flutter test --platform chrome`.
         aisleRulesProvider.overrideWith((ref) => aisleRules ? testRules : null),

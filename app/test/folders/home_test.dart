@@ -10,9 +10,12 @@ import 'package:lists/data/models.dart';
 import 'package:lists/data/page_repository.dart';
 import 'package:lists/folders/folder_list.dart';
 import 'package:lists/home/collapsed_sections.dart';
+import 'package:lists/home/home_tab.dart';
+import 'package:lists/shopping/shopping_list_screen.dart';
 
 import '../fake_auth.dart';
 
+import '../shopping/helpers.dart' show seedList;
 import 'helpers.dart';
 
 /// Drags in small steps, as a finger does, so the list reorders one slot at a
@@ -56,6 +59,14 @@ class _SlowStore extends MemoryCollapsedStore {
     return super.read();
   }
 }
+
+/// The scrolling list of sections (the side rail scrolls too).
+final _pageList = find
+    .descendant(
+      of: find.byType(CustomScrollView),
+      matching: find.byType(Scrollable),
+    )
+    .first;
 
 Finder _section(String id) => find.byKey(ValueKey('section-$id'));
 
@@ -382,8 +393,7 @@ void main() {
       if (where == 'menu') {
         await _menu(tester, 'a', 'New note');
       } else {
-        await tester.tap(find.byTooltip('New note').first);
-        await tester.pumpAndSettle();
+        await tapNew(tester, 'New note');
       }
       final created = (await db.collection('pages').get()).docs.singleWhere(
         (d) => d.id != 'p1' && d.id != 'hidden',
@@ -399,8 +409,7 @@ void main() {
     final db = await memberDb();
     await seedPage(db, 'p1', 'Loose', folderId: null, position: 1024);
     await pumpHome(tester, db);
-    await tester.tap(find.byTooltip('New note').first);
-    await tester.pumpAndSettle();
+    await tapNew(tester, 'New note');
     final created = (await db.collection('pages').get()).docs.singleWhere(
       (d) => d.id != 'p1',
     );
@@ -525,13 +534,13 @@ void main() {
       );
     }
     await pumpHome(tester, db);
-    final scroll = tester.state<ScrollableState>(find.byType(Scrollable).first);
+    final scroll = tester.state<ScrollableState>(_pageList);
     expect(scroll.position.pixels, 0);
     final gesture = await tester.startGesture(
       tester.getCenter(find.text('Card 0')),
     );
     await tester.pump(kLongPressTimeout + const Duration(milliseconds: 100));
-    final bottom = tester.getBottomLeft(find.byType(Scrollable).first).dy;
+    final bottom = tester.getBottomLeft(_pageList).dy;
     await gesture.moveTo(Offset(200, bottom - 4));
     for (var i = 0; i < 200; i++) {
       await tester.pump(const Duration(milliseconds: 50));
@@ -590,7 +599,7 @@ void main() {
       );
     }
     await pumpHome(tester, db);
-    final list = find.byType(Scrollable).first;
+    final list = _pageList;
     final gesture = await tester.startGesture(
       tester.getCenter(find.text('Card 0')),
     );
@@ -677,5 +686,253 @@ void main() {
     await reorderFolders(repo, ordered, 1, 0);
     expect((await db.doc('folders/b').get())['position'], 0);
     expect((await db.doc('folders/a').get())['position'], 1024);
+  });
+
+  group('tabs', () {
+    late FakeFirebaseFirestore db;
+    setUp(() async => db = await memberDb());
+
+    /// Home holds a note and a list, Work a note, Empty nothing, Unfiled a note.
+    Future<void> seedMixed() async {
+      await seedFolder(db, 'a', 'Home', 1024);
+      await seedFolder(db, 'b', 'Work', 2048);
+      await seedFolder(db, 'c', 'Empty', 3072);
+      await seedPage(db, 'plans', 'Plans', folderId: 'a', position: 1024);
+      await seedList(db, folderId: 'a', position: 2048);
+      await seedPage(db, 'minutes', 'Minutes', folderId: 'b', position: 1024);
+      await seedPage(db, 'loose', 'Loose', position: 1024);
+    }
+
+    Finder inSection(String id, String text) =>
+        find.descendant(of: _section(id), matching: find.text(text));
+
+    /// The pages in [folderId], in order, with their positions.
+    Future<List<(String, num)>> placed(String? folderId) async => [
+      for (final d in (await db.collection('pages').get()).docs)
+        if (((d['folderPos'] as Map)[uid] as Map) case final at
+            when at['folderId'] == folderId)
+          (d.id, at['position'] as num),
+    ]..sort((a, b) => a.$2.compareTo(b.$2));
+
+    Future<void> dragCard(WidgetTester t, String from, String to) async {
+      final gesture = await t.startGesture(t.getCenter(find.text(from)));
+      await t.pump(kLongPressTimeout + const Duration(milliseconds: 100));
+      await gesture.moveTo(t.getCenter(find.text(to).first));
+      await t.pump();
+      await gesture.up();
+      await t.pumpAndSettle();
+    }
+
+    testWidgets('Everything shows every folder and both kinds', (t) async {
+      await seedMixed();
+      await pumpHome(t, db);
+      for (final id in ['a', 'b', 'c', 'unfiled']) {
+        expect(_section(id), findsOneWidget, reason: id);
+      }
+      expect(inSection('a', '2 pages'), findsOneWidget);
+      expect(find.text('Plans'), findsOneWidget);
+      expect(find.text('Groceries'), findsOneWidget);
+    });
+
+    testWidgets('Notes shows notes only, and hides folders without one', (
+      t,
+    ) async {
+      await seedMixed();
+      await pumpHome(t, db);
+      await pickTab(t, 'Notes');
+      expect(find.widgetWithText(AppBar, 'Notes'), findsOneWidget);
+      expect(inSection('a', '1 page'), findsOneWidget);
+      expect(_section('b'), findsOneWidget);
+      expect(_section('unfiled'), findsOneWidget);
+      expect(_section('c'), findsNothing);
+      expect(find.text('Plans'), findsOneWidget);
+      expect(find.text('Groceries'), findsNothing);
+    });
+
+    testWidgets('Lists shows lists only, and hides folders without one', (
+      t,
+    ) async {
+      await seedMixed();
+      await pumpHome(t, db);
+      await pickTab(t, 'Lists');
+      expect(inSection('a', '1 page'), findsOneWidget);
+      for (final id in ['b', 'c', 'unfiled']) {
+        expect(_section(id), findsNothing, reason: id);
+      }
+      expect(find.text('Groceries'), findsOneWidget);
+      expect(find.text('Plans'), findsNothing);
+    });
+
+    testWidgets('a tab with nothing says so', (t) async {
+      await seedFolder(db, 'a', 'Home', 1024);
+      await pumpHome(t, db);
+      await pickTab(t, 'Notes');
+      expect(find.text('No notes yet'), findsOneWidget);
+      await pickTab(t, 'Lists');
+      expect(find.text('No shopping lists yet'), findsOneWidget);
+    });
+
+    testWidgets('the tab is remembered', (t) async {
+      await seedMixed();
+      final tab = MemoryTabStore();
+      await pumpApp(t, signedIn(), db: db, tab: tab);
+      await pickTab(t, 'Lists');
+      await t.pumpWidget(const SizedBox());
+      await pumpApp(t, signedIn(), db: db, tab: tab);
+      expect(find.widgetWithText(AppBar, 'Lists'), findsOneWidget);
+      expect(find.text('Plans'), findsNothing);
+    });
+
+    testWidgets('a folder collapsed on one tab is collapsed on the others', (
+      t,
+    ) async {
+      await seedMixed();
+      await pumpHome(t, db);
+      await pickTab(t, 'Notes');
+      await t.tap(find.text('Home'));
+      await t.pumpAndSettle();
+      expect(find.text('Plans'), findsNothing);
+      await pickTab(t, 'Lists');
+      expect(find.text('Groceries'), findsNothing);
+    });
+
+    testWidgets('each tab keeps its place', (t) async {
+      for (var i = 0; i < 30; i++) {
+        await seedPage(db, 'n$i', 'Note $i', position: 1024.0 * (i + 1));
+      }
+      await pumpHome(t, db);
+      await pickTab(t, 'Notes');
+      double offset() => t.state<ScrollableState>(_pageList).position.pixels;
+      await t.drag(find.byType(CustomScrollView), const Offset(0, -500));
+      await t.pumpAndSettle();
+      final at = offset();
+      expect(at, greaterThan(300));
+      await pickTab(t, 'Everything');
+      expect(offset(), 0);
+      await pickTab(t, 'Notes');
+      expect(offset(), at);
+    });
+
+    testWidgets('+ on Everything asks which', (t) async {
+      await pumpHome(t, db);
+      await tapNew(t, 'New note');
+      expect(find.byTooltip('Done'), findsOneWidget);
+      await t.tap(find.byType(BackButton));
+      await t.pumpAndSettle();
+      await tapNew(t, 'New shopping list');
+      await t.enterText(find.byType(TextField), 'Hardware');
+      await t.pumpAndSettle();
+      await t.tap(find.text('Create'));
+      await t.pumpAndSettle();
+      expect(find.byType(ShoppingListScreen), findsOneWidget);
+      final places = await placed(null);
+      expect([for (final (_, at) in places) at], [1024, 2048]);
+    });
+
+    testWidgets('+ on Notes makes a note', (t) async {
+      await seedMixed();
+      await pumpHome(t, db);
+      await pickTab(t, 'Notes');
+      await t.tap(find.byTooltip('New note'));
+      await t.pumpAndSettle();
+      expect(find.byTooltip('Done'), findsOneWidget);
+      expect(await placed(null), hasLength(2));
+    });
+
+    testWidgets("+ on Lists asks for a new list's name", (t) async {
+      await seedMixed();
+      await pumpHome(t, db);
+      await pickTab(t, 'Lists');
+      await t.tap(find.byTooltip('New shopping list'));
+      await t.pumpAndSettle();
+      await t.enterText(find.byType(TextField), 'Hardware');
+      await t.pumpAndSettle();
+      await t.tap(find.text('Create'));
+      await t.pumpAndSettle();
+      expect(find.byType(ShoppingListScreen), findsOneWidget);
+      expect(await placed(null), hasLength(2));
+    });
+
+    testWidgets("a folder's menu offers only the tab's kind", (t) async {
+      await seedMixed();
+      await pumpHome(t, db);
+      for (final (tab, note, list) in [
+        ('Everything', true, true),
+        ('Notes', true, false),
+        ('Lists', false, true),
+      ]) {
+        await pickTab(t, tab);
+        await t.tap(_menuOf('a'));
+        await t.pumpAndSettle();
+        expect(
+          (
+            find.text('New note').evaluate().isNotEmpty,
+            find.text('New shopping list').evaluate().isNotEmpty,
+          ),
+          (note, list),
+          reason: tab,
+        );
+        await t.tapAt(const Offset(400, 590));
+        await t.pumpAndSettle();
+      }
+    });
+
+    testWidgets('New folder is offered on Everything only', (t) async {
+      await pumpHome(t, db);
+      expect(find.byTooltip('New folder'), findsOneWidget);
+      for (final tab in ['Notes', 'Lists']) {
+        await pickTab(t, tab);
+        expect(find.byTooltip('New folder'), findsNothing, reason: tab);
+      }
+    });
+
+    testWidgets('dragging a note past a hidden list puts it next to the note '
+        'it was dropped on', (t) async {
+      await seedFolder(db, 'a', 'Home', 1024);
+      await seedPage(db, 'n1', 'One', folderId: 'a', position: 1024);
+      await seedList(db, folderId: 'a', position: 2048);
+      await seedPage(db, 'n2', 'Two', folderId: 'a', position: 3072);
+      await pumpHome(t, db);
+      await pickTab(t, 'Notes');
+      await dragCard(t, 'One', 'Two');
+      expect(await placed('a'), [
+        ('groceries', 2048),
+        ('n2', 3072),
+        ('n1', 4096),
+      ]);
+    });
+
+    testWidgets('with no room left, hidden lists are respaced too', (t) async {
+      await seedFolder(db, 'a', 'Home', 1024);
+      await seedPage(db, 'n1', 'One', folderId: 'a', position: 1);
+      await seedList(db, folderId: 'a', position: 1 + 1e-10);
+      await seedPage(db, 'n2', 'Two', folderId: 'a', position: 1 + 2e-10);
+      await seedPage(db, 'n3', 'Three', folderId: 'a', position: 2048);
+      await pumpHome(t, db);
+      await pickTab(t, 'Notes');
+      await dragCard(t, 'Three', 'Two');
+      expect(await placed('a'), [
+        ('n1', 1024),
+        ('groceries', 2048),
+        ('n3', 3072),
+        ('n2', 4096),
+      ]);
+    });
+
+    testWidgets('deleting a folder on Lists moves its notes too, with Undo', (
+      t,
+    ) async {
+      await seedMixed();
+      await pumpHome(t, db);
+      await pickTab(t, 'Lists');
+      await _menu(t, 'a', 'Delete');
+      await t.tap(find.widgetWithText(FilledButton, 'Delete'));
+      await t.pumpAndSettle();
+      expect(await placed('a'), isEmpty);
+      expect(await placed(null), hasLength(3));
+      await t.tap(find.text('Undo'));
+      await t.pumpAndSettle();
+      expect(await placed('a'), [('plans', 1024), ('groceries', 2048)]);
+    });
   });
 }

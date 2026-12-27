@@ -57,4 +57,40 @@ void main() {
     );
     expect(button.width, lessThanOrEqualTo(400));
   });
+
+  testWidgets('a phone has the tabs along the bottom', (t) async {
+    await pumpAt(
+      t,
+      const Size(400, 800),
+      FakeAuth(user: FakeAuth.signedInUser),
+    );
+    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.byType(NavigationRail), findsNothing);
+  });
+
+  testWidgets('a wide window has them down the side', (t) async {
+    await pumpAt(
+      t,
+      const Size(1400, 900),
+      FakeAuth(user: FakeAuth.signedInUser),
+    );
+    expect(find.byType(NavigationRail), findsOneWidget);
+    expect(find.byType(NavigationBar), findsNothing);
+    expect(
+      t.getRect(find.byType(Scaffold).first).width,
+      ListsApp.maxContentWidth,
+    );
+  }, variant: TargetPlatformVariant.desktop());
+
+  testWidgets('a small phone turned sideways fits the tabs', (t) async {
+    t.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+    await pumpAt(
+      t,
+      const Size(640, 320),
+      FakeAuth(user: FakeAuth.signedInUser),
+    );
+    expect(find.byType(NavigationRail), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
 }

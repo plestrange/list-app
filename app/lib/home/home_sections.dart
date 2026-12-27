@@ -19,6 +19,7 @@ import '../shopping/list_bar.dart' show barTime;
 import '../shopping/list_providers.dart';
 import '../shopping/new_list_dialog.dart';
 import 'collapsed_sections.dart';
+import 'home_tab.dart';
 import 'page_card.dart';
 import 'reorder_folders_dialog.dart';
 
@@ -83,9 +84,12 @@ Placement _placementAfter(List<Page> inFolder, String uid, String? folderId) {
 }
 
 /// The home body: each folder as a collapsible section of preview cards, in
-/// folder order, then Unfiled.
+/// folder order, then Unfiled. Only pages of [tab]'s kind show, and except on
+/// Everything only folders holding one.
 class HomeSections extends ConsumerWidget {
-  const HomeSections({super.key});
+  const HomeSections({super.key, required this.tab});
+
+  final HomeTab tab;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -108,7 +112,12 @@ class HomeSections extends ConsumerWidget {
     final slivers = <Widget>[];
     void section(Folder? folder) {
       final id = folder?.id ?? unfiledId;
-      final inIt = pagesIn(all, uid, ids, folder?.id);
+      final everyKind = pagesIn(all, uid, ids, folder?.id);
+      final inIt = [
+        for (final p in everyKind)
+          if (tab.shows(p.kind)) p,
+      ];
+      if (inIt.isEmpty && tab != HomeTab.everything) return;
       final mode = folder?.sortMode ?? unfiledSort;
       final open = !shut.contains(id);
       slivers.add(
@@ -116,6 +125,7 @@ class HomeSections extends ConsumerWidget {
           child: _SectionHeader(
             key: ValueKey('section-$id'),
             folder: folder,
+            tab: tab,
             count: inIt.length,
             open: open,
             mode: mode,
@@ -152,16 +162,21 @@ class HomeSections extends ConsumerWidget {
                 key: ValueKey(sorted[i].id),
                 pageId: sorted[i].id,
                 onDroppedOn: (targetId) {
-                  final to = sorted.indexWhere((p) => p.id == targetId);
-                  if (to < 0 || to == i) return; // another section, or itself
+                  // Among all the folder's pages, so that one this tab hides
+                  // keeps its place.
+                  final order = sortPages(everyKind, mode, uid);
+                  final from = order.indexWhere((p) => p.id == sorted[i].id);
+                  final to = order.indexWhere((p) => p.id == targetId);
+                  // Another section, or itself.
+                  if (to < 0 || to == from) return;
                   unawaited(
                     reorderPages(
                       ref.read(pageRepositoryProvider),
                       uid,
-                      sorted,
-                      i,
+                      order,
+                      from,
                       // This card takes the target's place.
-                      to > i ? to + 1 : to,
+                      to > from ? to + 1 : to,
                     ),
                   );
                 },
@@ -177,9 +192,24 @@ class HomeSections extends ConsumerWidget {
       section(f);
     }
     section(null);
-    // Room under the last section for the New note button.
+    if (slivers.isEmpty) {
+      final theme = Theme.of(context);
+      return Center(
+        child: Text(
+          tab == HomeTab.lists ? 'No shopping lists yet' : 'No notes yet',
+          style: theme.textTheme.bodyLarge?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      );
+    }
+    // Room under the last section for the + button.
     slivers.add(const SliverToBoxAdapter(child: SizedBox(height: 88)));
-    return CustomScrollView(slivers: slivers);
+    return CustomScrollView(
+      // Each tab keeps its own place.
+      key: PageStorageKey('home-${tab.name}'),
+      slivers: slivers,
+    );
   }
 }
 
@@ -351,6 +381,7 @@ class _SectionHeader extends ConsumerWidget {
   const _SectionHeader({
     super.key,
     required this.folder,
+    required this.tab,
     required this.count,
     required this.open,
     required this.mode,
@@ -360,6 +391,7 @@ class _SectionHeader extends ConsumerWidget {
 
   /// Null for Unfiled.
   final Folder? folder;
+  final HomeTab tab;
   final int count;
   final bool open;
   final SortMode mode;
@@ -455,11 +487,13 @@ class _SectionHeader extends ConsumerWidget {
                 _ => delete(),
               }),
               itemBuilder: (context) => [
-                const PopupMenuItem(value: 'new', child: Text('New note')),
-                const PopupMenuItem(
-                  value: 'list',
-                  child: Text('New shopping list'),
-                ),
+                if (tab.shows(PageKind.note))
+                  const PopupMenuItem(value: 'new', child: Text('New note')),
+                if (tab.shows(PageKind.shopping))
+                  const PopupMenuItem(
+                    value: 'list',
+                    child: Text('New shopping list'),
+                  ),
                 if (f != null)
                   const PopupMenuItem(value: 'rename', child: Text('Rename')),
                 const PopupMenuItem(value: 'sort', child: Text('Sort')),
