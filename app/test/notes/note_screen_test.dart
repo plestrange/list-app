@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -806,6 +807,75 @@ void main() {
       expect(_editorText(tester), '- apple\n- [ ] pears');
       await _waitForSave(tester);
       expect(await saved(), '- apple\n- [ ] pears');
+    });
+
+    testWidgets("undo never puts one item's text in another", (tester) async {
+      await openNote(tester, '- [ ] Milk\n- [ ] Eggs');
+      await tapText(tester, 'Milk');
+      await tester.pump(const Duration(seconds: 1));
+      await tapText(tester, 'Eggs');
+      await tester.pump(const Duration(seconds: 1));
+      for (final modifier in [
+        LogicalKeyboardKey.controlLeft,
+        LogicalKeyboardKey.metaLeft,
+      ]) {
+        await tester.sendKeyDownEvent(modifier);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+        await tester.sendKeyUpEvent(modifier);
+        await tester.pumpAndSettle();
+      }
+      expect(field(tester), ' Eggs');
+      await _waitForSave(tester);
+      expect(await saved(), '- [ ] Milk\n- [ ] Eggs');
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    testWidgets("undo never puts one item's text in another, on a Mac", (
+      tester,
+    ) async {
+      await openNote(tester, '- [ ] Milk\n- [ ] Eggs');
+      await tapText(tester, 'Milk');
+      await tester.pump(const Duration(seconds: 1));
+      await tapText(tester, 'Eggs');
+      await tester.pump(const Duration(seconds: 1));
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await _waitForSave(tester);
+      expect(await saved(), '- [ ] Milk\n- [ ] Eggs');
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+    testWidgets('Checklist on a ticked line shows the item in the fold', (
+      tester,
+    ) async {
+      await openNote(tester, '- [ ] a\n- [x] b');
+      await _edit(tester);
+      await tester.enterText(_body, '- [ ] a\n- [x] bb');
+      await tapText(tester, 'Checklist');
+      expect(field(tester), ' bb');
+    });
+
+    testWidgets('closing the fold ends editing inside it', (tester) async {
+      await openNote(tester, '- [ ] a\n- [x] b');
+      await tester.tap(find.byTooltip('Show checked'));
+      await tester.pumpAndSettle();
+      await tapText(tester, 'b');
+      await tester.tap(find.byTooltip('Hide checked'));
+      await tester.pumpAndSettle();
+      expect(item(), findsNothing);
+      expect(find.text('Done'), findsNothing);
+      expect(find.byTooltip('Show checked'), findsOneWidget);
+    });
+
+    testWidgets('the field takes several pasted lines on the web', (
+      tester,
+    ) async {
+      await openNote(tester, '- [ ] a');
+      await tapText(tester, 'a');
+      // The web gives other types a one-line input, which joins pasted lines.
+      expect(
+        tester.widget<TextField>(item()).keyboardType,
+        kIsWeb ? TextInputType.multiline : TextInputType.text,
+      );
     });
 
     testWidgets('a new item is scrolled into view', (tester) async {

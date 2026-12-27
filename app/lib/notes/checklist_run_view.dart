@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -78,24 +79,33 @@ class _ChecklistRunViewState extends State<ChecklistRunView> {
         const SingleActivator(LogicalKeyboardKey.tab, shift: true):
             editor.outdent,
       },
-      child: TextField(
-        key: editor.fieldKey,
-        controller: editor.field,
-        focusNode: editor.focus,
-        style: style,
-        // Wraps, but Enter is an action rather than a new line.
-        maxLines: null,
-        keyboardType: TextInputType.text,
-        textInputAction: TextInputAction.next,
-        textCapitalization: TextCapitalization.sentences,
-        onEditingComplete: editor.enter,
-        // The note decides what a tap outside does; by default the web would
-        // end editing before the tap arrived.
-        onTapOutside: (_) {},
-        decoration: const InputDecoration(
-          isCollapsed: true,
-          contentPadding: EdgeInsets.symmetric(vertical: 6),
-          border: InputBorder.none,
+      // The field is shared between items, and so is its undo history: undoing
+      // would put one item's text in another.
+      child: Actions(
+        actions: {
+          UndoTextIntent: DoNothingAction(),
+          RedoTextIntent: DoNothingAction(),
+        },
+        child: TextField(
+          key: editor.fieldKey,
+          controller: editor.field,
+          focusNode: editor.focus,
+          style: style,
+          // Wraps, but Enter is an action rather than a new line.
+          maxLines: null,
+          // The web's input for plain text is one line, which joins pasted lines.
+          keyboardType: kIsWeb ? TextInputType.multiline : TextInputType.text,
+          textInputAction: TextInputAction.next,
+          textCapitalization: TextCapitalization.sentences,
+          onEditingComplete: editor.enter,
+          // The note decides what a tap outside does; by default the web would
+          // end editing before the tap arrived.
+          onTapOutside: (_) {},
+          decoration: const InputDecoration(
+            isCollapsed: true,
+            contentPadding: EdgeInsets.symmetric(vertical: 6),
+            border: InputBorder.none,
+          ),
         ),
       ),
     );
@@ -133,6 +143,10 @@ class _ChecklistRunViewState extends State<ChecklistRunView> {
     final muted = theme.colorScheme.onSurfaceVariant;
     final run = widget.run;
     final folded = run.folded;
+    final editsFolded = folded.any(
+      (row) => !row.label && run.items[row.at].index == widget.editor.editing,
+    );
+    final expanded = _showChecked || editsFolded;
     final openStyle = theme.textTheme.bodyMedium;
     final labelStyle = openStyle?.copyWith(color: muted);
     final checkedStyle = labelStyle?.copyWith(
@@ -147,15 +161,19 @@ class _ChecklistRunViewState extends State<ChecklistRunView> {
         _addItem(labelStyle),
         if (folded.isNotEmpty)
           Tooltip(
-            message: _showChecked ? 'Hide checked' : 'Show checked',
+            message: expanded ? 'Hide checked' : 'Show checked',
             child: InkWell(
-              onTap: () => setState(() => _showChecked = !_showChecked),
+              onTap: () {
+                // Closing it would hide the field, not end the editing.
+                if (editsFolded) widget.editor.finish();
+                setState(() => _showChecked = !expanded);
+              },
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 child: Row(
                   children: [
                     Icon(
-                      _showChecked ? Icons.expand_more : Icons.chevron_right,
+                      expanded ? Icons.expand_more : Icons.chevron_right,
                       color: muted,
                       size: 20,
                     ),
@@ -166,7 +184,7 @@ class _ChecklistRunViewState extends State<ChecklistRunView> {
               ),
             ),
           ),
-        if (_showChecked)
+        if (expanded)
           for (final (i, row) in folded.indexed)
             row.label
                 ? _label(row.at, labelStyle)

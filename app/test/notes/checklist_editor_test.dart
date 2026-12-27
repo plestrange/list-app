@@ -238,6 +238,69 @@ void main() {
     expect(note.editor.field.text, ' cd');
   });
 
+  test('pasting a list with an empty box in it keeps every item', () {
+    final note = _Note('- [ ] a');
+    note.editor.add(0);
+    note.type('- [ ] milk\n- [ ] \n- [ ]\n- [ ] eggs');
+    expect(note.body, '- [ ] a\n- [ ] milk\n- [ ] eggs');
+  });
+
+  test('two lines pasted over a longer selection are a paste', () {
+    final note = _Note('- [ ] something quite long to replace');
+    note.editor.edit(0);
+    note.set(' - [ ] milk\n- [ ] eggs');
+    expect(note.body, '- [ ] milk\n- [ ] eggs');
+  });
+
+  test('Enter that also corrects the word is still Enter', () {
+    final note = _Note('- [ ] teh');
+    note.editor.edit(0);
+    note.set(' the best\n');
+    expect(note.editor.shown, '- [ ] the best\n- [ ] ');
+    expect(note.editor.editing, 1);
+  });
+
+  test('a line break on a blank sub-item moves it out and is gone', () {
+    final note = _Note('- [ ] a\n  - [ ] b');
+    note.editor.edit(1);
+    note.editor.enter();
+    note.type('\n');
+    expect(note.editor.field.text, ' ');
+    note.type('c');
+    expect(note.body, '- [ ] a\n  - [ ] b\n- [ ] c');
+    expect(note.editor.editing, 2);
+  });
+
+  test('opening a blank line already in the note edits that line', () {
+    for (final act in <void Function(_Note)>[
+      (note) => note.editor.tick(2),
+      (note) => note.editor.finish(),
+    ]) {
+      final note = _Note('- [ ] A\n- [ ] \n- [ ] B');
+      note.editor.open(note.body, 1);
+      act(note);
+      expect(
+        note.body,
+        note.body.contains('x') ? '- [ ] A\n- [x] B' : '- [ ] A\n- [ ] B',
+      );
+      expect(note.editor.editing, isNull);
+    }
+    final note = _Note('- [ ] A\n- [ ] \n- [ ] B');
+    note.editor.open(note.body, 1);
+    note.editor.edit(2);
+    expect(note.editor.field.text, ' B');
+    expect(note.editor.shown, '- [ ] A\n- [ ] B');
+  });
+
+  test('Add item works when the first item is the blank one', () {
+    final note = _Note('- [ ] a\n- [ ] b\n- [ ] c');
+    note.editor.edit(0);
+    note.set(' ');
+    note.editor.add(0);
+    expect(note.editor.shown, '- [ ] b\n- [ ] c\n- [ ] ');
+    expect(note.editor.editing, 2);
+  });
+
   test('indenting a blank new item writes nothing until typed', () {
     final note = _Note('- [ ] a');
     note.editor.add(0);

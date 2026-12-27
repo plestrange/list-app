@@ -71,6 +71,7 @@ ItemEdit splitItem(String body, int index, String before, String after) {
   final list = _Lines.of(body, index)!;
   final item = list.lines[list.at];
   if (before.isEmpty && after.isNotEmpty) {
+    item.text = after;
     final blank = item.blankLike(item.depth);
     list.lines.insert(list.at, blank);
     return list.write(blank);

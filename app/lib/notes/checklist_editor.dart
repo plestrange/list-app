@@ -6,7 +6,7 @@ import 'checklist_edit.dart';
 
 // What a pasted line may bring along: a bullet or number, a box, or both.
 final _pastedMark = RegExp(
-  r'^\s*(?:(?:[-*+•]|\d+[.)])\s+(?:\[[ xX]\]\s+)?|\[[ xX]\]\s+)',
+  r'^\s*(?:(?:[-*+•]|\d+[.)])\s+(?:\[[ xX]\](?:\s+|$))?|\[[ xX]\](?:\s+|$))',
 );
 
 /// Which checklist item of a note is being edited, and the field editing it.
@@ -72,10 +72,16 @@ class ChecklistEditor extends ChangeNotifier {
 
   /// Adds a blank item to the checklist holding item [index], and edits it.
   void add(int index) {
-    // The checklist is only the blank item: it's already what was asked for.
-    if (index == _editing && _isBlank) return;
+    var other = index;
+    if (index == _editing && _isBlank) {
+      // This line is about to go: name the checklist by another of its items.
+      final run = findInRun(shown, index)!.run;
+      // It's the only one, so it's already what was asked for.
+      if (run.items.length == 1) return;
+      other = run.items.firstWhere((item) => item.index != index).index;
+    }
     // Settling may change the note, so it comes before reading it.
-    final settled = _settle(index)!;
+    final settled = _settle(other)!;
     final added = addItem(_read(), settled);
     _overlay = added.body;
     _begin(added.index);
@@ -84,10 +90,14 @@ class ChecklistEditor extends ChangeNotifier {
   /// Edits item [index] of [body], a changed version of the note.
   void open(String body, int index) {
     _settle(null);
-    if (itemText(body, index).trim().isEmpty) {
-      _overlay = body;
-    } else if (body != _read()) {
-      _write(body, now: true);
+    // A blank line the note already has isn't kept back: it's removed from the
+    // note if it stays blank, like any item that was cleared.
+    if (body != _read()) {
+      if (itemText(body, index).trim().isEmpty) {
+        _overlay = body;
+      } else {
+        _write(body, now: true);
+      }
     }
     _begin(index);
   }
@@ -228,12 +238,22 @@ class ChecklistEditor extends ChangeNotifier {
     final breakAt = text.indexOf('\n');
     if (breakAt < 0) {
       _typed(text);
-    } else if (field.text.length <= before.length + 1 &&
-        text.indexOf('\n', breakAt + 1) < 0) {
-      _split(text.substring(0, breakAt), text.substring(breakAt + 1));
-    } else {
-      _paste(text, wasBlank: before.trim().isEmpty);
+      return;
     }
+    // Enter leaves what followed the cursor as it was. The keyboard may have
+    // corrected the word before it at the same time.
+    final (first, rest) = (
+      text.substring(0, breakAt),
+      text.substring(breakAt + 1),
+    );
+    // Whether the new text begins the item, rather than following some of it.
+    final old = before.substring(_guard.length);
+    final begins = old.trim().isEmpty || !first.startsWith(old[0]);
+    final isEnter =
+        !rest.contains('\n') &&
+        before.endsWith(rest) &&
+        !(begins && _pastedMark.hasMatch(first));
+    isEnter ? _split(first, rest) : _paste(text, begins: begins);
   }
 
   void _restoreGuard(TextEditingValue value) {
@@ -270,7 +290,10 @@ class ChecklistEditor extends ChangeNotifier {
       _typed(before + after);
       finish();
     } else if ((before + after).trim().isEmpty) {
-      canOutdent ? outdent() : finish();
+      if (!canOutdent) return finish();
+      outdent();
+      // Clears a line break the keyboard may have put in the field.
+      _begin(_editing!);
     } else if (before.trim().isEmpty || after.trim().isEmpty) {
       // One side is a new blank item, so the note only takes the text.
       final text = before + after;
@@ -293,14 +316,13 @@ class ChecklistEditor extends ChangeNotifier {
     }
   }
 
-  void _paste(String text, {required bool wasBlank}) {
+  void _paste(String text, {required bool begins}) {
     final lines = [
       for (final (i, line) in text.split('\n').indexed)
-        if (line.trim().isNotEmpty)
-          i == 0 && !wasBlank
-              ? line.trimRight()
-              : line.replaceFirst(_pastedMark, '').trim(),
-    ];
+        i == 0 && !begins
+            ? line.trimRight()
+            : line.trim().replaceFirst(_pastedMark, ''),
+    ].where((line) => line.trim().isNotEmpty).toList();
     if (lines.isEmpty) {
       _begin(_editing!);
       return;
