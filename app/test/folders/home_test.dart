@@ -11,11 +11,13 @@ import 'package:lists/data/page_repository.dart';
 import 'package:lists/folders/folder_list.dart';
 import 'package:lists/home/collapsed_sections.dart';
 import 'package:lists/home/home_tab.dart';
+import 'package:lists/home/page_card.dart';
+import 'package:lists/shopping/list_providers.dart';
 import 'package:lists/shopping/shopping_list_screen.dart';
 
 import '../fake_auth.dart';
 
-import '../shopping/helpers.dart' show seedList;
+import '../shopping/helpers.dart' show entriesOf, seedEntry, seedList;
 import 'helpers.dart';
 
 /// Drags in small steps, as a finger does, so the list reorders one slot at a
@@ -933,6 +935,102 @@ void main() {
       await t.tap(find.text('Undo'));
       await t.pumpAndSettle();
       expect(await placed('a'), [('plans', 1024), ('groceries', 2048)]);
+    });
+  });
+
+  group("a list's card", () {
+    late FakeFirebaseFirestore db;
+    setUp(() async {
+      db = await memberDb();
+      await seedList(db);
+    });
+
+    Finder card(String title) => find.widgetWithText(PageCard, title);
+
+    testWidgets("shows what's still to buy, and follows the list", (t) async {
+      await seedEntry(db, 'rags');
+      await seedEntry(db, 'milk', aisleId: 'dairy');
+      await seedEntry(db, 'eggs', aisleId: 'dairy', checkedAt: DateTime.now());
+      await seedEntry(db, 'apples', aisleId: 'produce');
+      await pumpHome(t, db);
+      final tops = [
+        for (final n in ['apples', 'milk', 'rags']) _y(t, '☐ $n'),
+      ];
+      expect(tops, [...tops]..sort());
+      expect(find.textContaining('eggs'), findsNothing);
+
+      await entriesOf(db).doc('milk').update({'checked': true});
+      await t.pumpAndSettle();
+      expect(find.text('☐ milk'), findsNothing);
+      expect(find.text('☐ rags'), findsOneWidget);
+    });
+
+    testWidgets('says how many more there are', (t) async {
+      for (final n in 'abcdefg'.split('')) {
+        await seedEntry(db, n);
+      }
+      await pumpHome(t, db);
+      expect(find.text('☐ e'), findsOneWidget);
+      expect(find.text('☐ f'), findsNothing);
+      expect(find.text('+ 2 more'), findsOneWidget);
+    });
+
+    testWidgets('with nothing to buy says so', (t) async {
+      await pumpHome(t, db);
+      expect(find.text('Nothing to buy'), findsOneWidget);
+    });
+
+    testWidgets("whose items can't load says so", (t) async {
+      await pumpApp(
+        t,
+        signedIn(),
+        db: db,
+        overrides: [
+          entriesProvider.overrideWith((ref, id) => Stream.error('refused')),
+        ],
+      );
+      expect(card('Groceries'), findsOneWidget);
+      expect(find.text("Couldn't load the items"), findsOneWidget);
+    });
+
+    testWidgets("whose aisles can't load still shows its items", (t) async {
+      await seedEntry(db, 'milk', aisleId: 'dairy');
+      await pumpApp(
+        t,
+        signedIn(),
+        db: db,
+        overrides: [
+          aislesProvider.overrideWith((ref, id) => Stream.error('refused')),
+        ],
+      );
+      expect(find.text('☐ milk'), findsOneWidget);
+    });
+
+    testWidgets('untitled says Untitled', (t) async {
+      await db.doc('pages/groceries').update({'title': ''});
+      await pumpHome(t, db);
+      expect(card('Untitled'), findsOneWidget);
+    });
+
+    testWidgets("has a cart, unlike a note's", (t) async {
+      await seedPage(db, 'plans', 'Plans', position: 2048);
+      await pumpHome(t, db);
+      Finder cart(String title) => find.descendant(
+        of: card(title),
+        matching: find.byIcon(Icons.shopping_cart_outlined),
+      );
+      expect(t.widget<Icon>(cart('Groceries')).semanticLabel, 'Shopping list');
+      expect(cart('Plans'), findsNothing);
+    });
+
+    testWidgets('keeps a long name on one line, and its own height', (t) async {
+      await seedEntry(db, 'a very long name for one item ' * 6);
+      await seedEntry(db, 'zucchini');
+      await pumpHome(t, db);
+      expect(t.takeException(), isNull);
+      expect(t.getSize(card('Groceries')).height, cardHeight);
+      final long = find.textContaining('a very long name');
+      expect(t.getSize(long).height, t.getSize(find.text('☐ zucchini')).height);
     });
   });
 }
