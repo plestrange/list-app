@@ -49,4 +49,22 @@ void main() {
     expect(notePreview('[ ] maybe'), '[ ] maybe');
     expect(notePreview('[x](https://example.com)'), '[x](https://example.com)');
   });
+
+  group('bare links are shortened', () {
+    const long = 'https://www.homedepot.com/p/DEWALT-20V-Drill/305691122';
+    const short = 'homedepot.com/p/DEWALT-20V-Dri…';
+
+    test('in text and headings', () {
+      expect(notePreview('see $long\n# $long'), 'see $short\n$short');
+    });
+
+    test('in checklist items and numbered tasks', () {
+      expect(notePreview('- [ ] $long\n- [x] b'), '☐ $short\n+ 1 checked');
+      expect(notePreview('1. [ ] $long'), '1. ☐ $short');
+    });
+
+    test('but not in fenced code', () {
+      expect(notePreview('```\n$long\n```\n$long'), '```\n$long\n```\n$short');
+    });
+  });
 }

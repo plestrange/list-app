@@ -45,6 +45,20 @@ void main() {
     });
   });
 
+  group('shortenLinks', () {
+    test('shortens each bare link and nothing around it', () {
+      expect(
+        shortenLinks('**Buy** $_long, or (www.example.com/a).'),
+        '**Buy** $_short, or (example.com/a).',
+      );
+    });
+
+    test('leaves named links, code and email addresses', () {
+      const line = '[drill]($_long) `$_long` me@example.com';
+      expect(shortenLinks(line), line);
+    });
+  });
+
   group('in the note view', () {
     final opened = <String?>[];
     Future<void> show(WidgetTester tester, String text) {

@@ -32,6 +32,26 @@ String shortLinkLabel(String url) {
   return '${label.substring(0, cut)}…';
 }
 
+final _maybeLink = RegExp(r'://|www\.', caseSensitive: false);
+
+/// [line] of Markdown, still as raw text, with its bare links shortened. The
+/// links are the ones the note view finds.
+String shortenLinks(String line) {
+  // Home rebuilds its cards often, and few lines have a link.
+  if (!_maybeLink.hasMatch(line)) return line;
+  final links = ShortLinkSyntax();
+  md.Document(
+    inlineSyntaxes: [links],
+    extensionSet: md.ExtensionSet.gitHubFlavored,
+    encodeHtml: false,
+  ).parseInline(line);
+  var short = line;
+  for (final (:start, :end, :url) in links.found.reversed) {
+    short = short.replaceRange(start, end, shortLinkLabel(url));
+  }
+  return short;
+}
+
 /// Shows bare links by their [shortLinkLabel]; they still open the full
 /// address. For the `inlineSyntaxes` of a Markdown widget.
 List<md.InlineSyntax> shortLinkSyntaxes() => [
