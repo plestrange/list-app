@@ -320,6 +320,19 @@ test("a converted 100-line note's list is created in one batch", async () => {
   await assertSucceeds(batch.commit());
 });
 
+test('a 250-item list is created in a full batch, then the rest', async () => {
+  const db = alice();
+  const first = writeBatch(db);
+  first.set(doc(db, 'pages/p'), list());
+  for (let i = 0; i < 10; i++) first.set(doc(db, `pages/p/aisles/a${i}`), aisle({ ruleAisle: `r${i}` }));
+  const inFirst = maxBatchWrites - 11;
+  for (let i = 0; i < inFirst; i++) first.set(doc(db, `pages/p/shoppingEntries/e${i}`), entry());
+  await assertSucceeds(first.commit());
+  const rest = writeBatch(db);
+  for (let i = inFirst; i < 250; i++) rest.set(doc(db, `pages/p/shoppingEntries/e${i}`), entry());
+  await assertSucceeds(rest.commit());
+});
+
 test('50 day-old checked items are deleted in one batch, 3 of them already gone', async () => {
   await seedList();
   await Promise.all(

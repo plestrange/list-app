@@ -68,6 +68,21 @@ void main() {
     expect(shown(s), ['Bread: b', 'Apples: a', 'mango: m', 'Zebra: z']);
   });
 
+  test('aisles missing from the order come in the order they were added', () {
+    Aisle added(String id, DateTime? at) =>
+        Aisle(id: id, name: id, ruleAisle: null, createdAt: at);
+    final shown = orderedAisles(
+      ['b'],
+      [
+        added('Mango', null), // still waiting for the server's time
+        added('Apples', DateTime(2026, 1, 2)),
+        added('Zebra', DateTime(2026)),
+        added('b', DateTime(2026, 1, 3)),
+      ],
+    );
+    expect([for (final a in shown) a.id], ['b', 'Zebra', 'Apples', 'Mango']);
+  });
+
   test("uses the store's own aisle order, else the list's", () {
     final page = _page(
       ['a', 'b'],

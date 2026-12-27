@@ -127,6 +127,9 @@ Which lines count is decided by the same task scan the note view uses (`scanTask
 - **Bottom tabs** like Dead Bug's (`../deadbug/app/lib/app_tabs.dart`): a NavigationBar on the phone, a NavigationRail when wide. The tabs are **Everything**, **Notes** and **Lists**.
 - **Lists** shows shopping lists only. Each tab shows the same collapsible folder sections as home today, holding only that tab's kind. Everything is today's home.
 - **Shopping-list cards** preview the items still to buy.
+- **+ on Everything asks which** to make, a note or a shopping list; on Notes and Lists it makes that tab's kind (owner, 2026-12-27).
+- **Notes and Lists hide folders with nothing of that kind,** Unfiled included; Everything shows every folder (owner, 2026-12-27). Turned down: every folder on every tab.
+- **The app opens on the tab last used,** remembered on each device (owner, 2026-12-27). Turned down: always Everything.
 - **Round 2:** the Recipes tab (no folders, tag filter).
 
 ### Order of work (owner, 2026-12-23)

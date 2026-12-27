@@ -7,7 +7,7 @@ typedef ListSection = ({Aisle? aisle, List<ShoppingEntry> entries});
 
 String _sortName(String name) => nameWords(name).join(' ');
 
-/// [aisles] in [order]; any missing from it after those, by name.
+/// [aisles] in [order]; any missing from it after those, oldest first, then by name.
 List<Aisle> orderedAisles(List<String> order, List<Aisle> aisles) {
   final place = {for (final (i, id) in order.indexed) id: i};
   return [...aisles]..sort((a, b) {
@@ -15,6 +15,12 @@ List<Aisle> orderedAisles(List<String> order, List<Aisle> aisles) {
     if (pa != null || pb != null) {
       return (pa ?? place.length).compareTo(pb ?? place.length);
     }
+    // One still waiting for the server's time was only just added.
+    final (at, bt) = (a.createdAt, b.createdAt);
+    final byAge = at == null || bt == null
+        ? (at == null ? 1 : 0) - (bt == null ? 1 : 0)
+        : at.compareTo(bt);
+    if (byAge != 0) return byAge;
     final byName = _sortName(a.name).compareTo(_sortName(b.name));
     return byName != 0 ? byName : a.id.compareTo(b.id);
   });

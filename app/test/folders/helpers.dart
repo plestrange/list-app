@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../fake_auth.dart';
@@ -64,3 +65,22 @@ FakeAuth signedIn() => FakeAuth(user: FakeAuth.signedInUser);
 
 Future<void> pumpHome(WidgetTester tester, FakeFirebaseFirestore db) =>
     pumpApp(tester, signedIn(), db: db);
+
+/// Home's tab called [name], along the bottom or down the side.
+Finder tabNamed(String name) => find.descendant(
+  of: find.byWidgetPredicate((w) => w is NavigationBar || w is NavigationRail),
+  matching: find.text(name),
+);
+
+Future<void> pickTab(WidgetTester t, String name) async {
+  await t.tap(tabNamed(name));
+  await t.pumpAndSettle();
+}
+
+/// Taps + on Everything and picks [item] ("New note" or "New shopping list").
+Future<void> tapNew(WidgetTester t, String item) async {
+  await t.tap(find.byTooltip('New'));
+  await t.pumpAndSettle();
+  await t.tap(find.text(item));
+  await t.pumpAndSettle();
+}

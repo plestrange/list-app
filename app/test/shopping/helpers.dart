@@ -19,6 +19,8 @@ Future<void> seedList(
   String id = 'groceries',
   String title = 'Groceries',
   List<(String, String, String)> aisles = listAisles,
+  String? folderId,
+  double position = 1024,
 }) async {
   final page = db.collection('pages').doc(id);
   final at = Timestamp.fromDate(DateTime(2026, 1, 1));
@@ -29,7 +31,7 @@ Future<void> seedList(
     'sharedWith': <String>[],
     'newFor': <String>[],
     'folderPos': {
-      uid: {'folderId': null, 'position': 1024},
+      uid: {'folderId': folderId, 'position': position},
     },
     'defaultAisleOrder': [for (final (id, _, _) in aisles) id],
     'createdAt': at,
