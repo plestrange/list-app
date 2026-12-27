@@ -634,10 +634,11 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
           : MarkdownStyleSheet.fromTheme(theme).copyWith(p: style),
     );
 
-    // Each part is a sliver. Checklists show as runs whose ticked items fold away; everything else
-    // is Markdown. Tasks inside blockquotes stay in the Markdown, where the
-    // widget builds their checkboxes in order, all in one go each parse:
-    // number them from 0 within each parse and map to their task index.
+    // Each part is a sliver. Checklists show as runs whose ticked items fold
+    // away; everything else is Markdown. Tasks inside blockquotes stay in the
+    // Markdown, where the widget builds their checkboxes in order, all in one
+    // go each parse: number them from 0 within each parse and map to their task
+    // index.
     Widget segment(int position, ViewSegment part) {
       switch (part) {
         case ChecklistRun():
