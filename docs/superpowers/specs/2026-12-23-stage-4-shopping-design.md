@@ -84,7 +84,7 @@ Builder's calls, approved by the owner the same day:
 
 ### Stores screens (owner, 2026-12-25)
 
-- **PR 12 is split:** stores first, then managing aisles, per-store aisle order and "items in Other" in PR 12b.
+- **PR 12 is split:** stores first, then managing aisles and per-store aisle order in PR 12b ("items in Other" was dropped on 2026-12-26, below).
 - **Adding an item the filter is hiding** tags the existing entry with the store too, and says so. An entry already showing, untagged ones included, is left alone. Turned down: a second entry, or only saying where it is.
 - **"Used on this list" means ever tagged here,** remembered items included, so the chips stay the same from week to week.
 - **Renaming an item** remembers its store tags under the new name; the old name's memory stays as it was.
@@ -100,7 +100,7 @@ Builder's calls: a store can go back to following the list's order; an aisle add
 
 ### Rule aisles on a list (builder's call, from the builder check)
 
-- **Each starter aisle records its rule aisle**, so a rule still finds it after a rename ("Produce" to "Veg"). This is a new optional field on `aisles`, `ruleAisle`: the rule aisle's key, set only on aisles made from the starter set, never changed. It goes in PR 11a with its rules tests and an entry in `docs/data-model.md`.
+- **Each starter aisle records its rule aisle**, so a rule still finds it after a rename ("Produce" to "Veg"). This is a new optional field on `aisles`, `ruleAisle`: the rule aisle's key, set only at creation, never changed. Aisles made from the starter set have it, and so does one added with a starter aisle's name (changed 2026-12-26, above). It goes in PR 11a with its rules tests and an entry in `docs/data-model.md`.
 - **A matched word whose rule aisle isn't on the list** (a list made with none, or the aisle was deleted) goes to Other.
 
 ### Convert to shopping list (owner, 2026-12-23)
