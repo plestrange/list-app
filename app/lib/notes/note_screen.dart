@@ -27,6 +27,7 @@ import 'markdown_tasks.dart';
 import 'move_to_folder.dart';
 import 'note_saver.dart';
 import 'raw_checklist.dart';
+import 'short_links.dart';
 
 /// One note: its title and its Markdown body, shown formatted or as raw text
 /// to edit. Typing saves after a pause, and when the screen closes.
@@ -723,6 +724,7 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
     }) => MarkdownBody(
       data: data,
       softLineBreak: true,
+      inlineSyntaxes: shortLinkSyntaxes(),
       checkboxBuilder: checkboxBuilder,
       onTapLink: onTapLink,
       imageBuilder: image,

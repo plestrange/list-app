@@ -530,6 +530,25 @@ void main() {
     expect(boxes(tester), [false]);
   });
 
+  testWidgets('a long link shows short in text and in checklist items', (
+    tester,
+  ) async {
+    const link = 'https://www.homedepot.com/p/DEWALT-20V-Drill/305691122';
+    const body = '$link\n\n- [ ] $link\n- [x] $link';
+    await openNote(tester, body);
+    final short = find.text('homedepot.com/p/DEWALT-20V-Dri…');
+    expect(short, findsNWidgets(2));
+    await tester.tap(find.byTooltip('Show checked'));
+    await tester.pumpAndSettle();
+    expect(short, findsNWidgets(3));
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    final doc = await _doc(_lastDb!, 'p1');
+    expect(doc['body'], body);
+    expect(doc['saveId'], 's0');
+  });
+
   group('editing a checklist in place', () {
     Finder item() => find.descendant(
       of: find.byKey(NoteScreen.itemFieldKey),
@@ -684,6 +703,16 @@ void main() {
       await tapText(tester, 'shop');
       expect(item(), findsNothing);
       expect(await saved(), '- [ ] [shop](nowhere:x)');
+    });
+
+    testWidgets('an item being edited shows its whole link', (tester) async {
+      const link = 'https://www.homedepot.com/p/DEWALT-20V-Drill/305691122';
+      await openNote(tester, '- [ ] $link');
+      final row = find.text('homedepot.com/p/DEWALT-20V-Dri…');
+      // Beside the link: a tap on it would open it.
+      await tester.tapAt(tester.getTopLeft(row) - const Offset(2, 2));
+      await tester.pumpAndSettle();
+      expect(field(tester).trim(), link);
     });
 
     testWidgets('clearing an item and closing the note leaves no blank '

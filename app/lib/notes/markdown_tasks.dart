@@ -3,6 +3,29 @@
 final _task = RegExp(r'^(\s*>)*\s*([-*+]|\d+[.)])\s+\[( |x|X)\](?=[ \t])');
 final _fence = RegExp(r'^ {0,3}(`{3,}|~{3,})');
 
+/// Follows a text's lines, in order, in and out of fenced code blocks.
+class FenceTracker {
+  String? _open;
+
+  /// Whether [line], the next one, is in a fenced block or opens or closes it.
+  bool covers(String line) {
+    final mark = _fence.firstMatch(line)?.group(1);
+    final open = _open;
+    if (open == null) {
+      _open = mark;
+      return mark != null;
+    }
+    // A fence closes with the same character, at least as many times.
+    if (mark != null &&
+        mark[0] == open[0] &&
+        mark.length >= open.length &&
+        line.trim() == mark) {
+      _open = null;
+    }
+    return true;
+  }
+}
+
 /// One task line: its line number in the body, its number among the boxes the
 /// formatted view draws, whether it's ticked or inside a blockquote, and the
 /// text after its box.
@@ -27,24 +50,10 @@ class TaskLine {
 List<TaskLine> scanTasks(String body) {
   final lines = body.split('\n');
   final tasks = <TaskLine>[];
-  String? fence;
+  final fences = FenceTracker();
   for (var i = 0; i < lines.length; i++) {
     final line = lines[i];
-    final opening = _fence.firstMatch(line)?.group(1);
-    if (fence != null) {
-      // A fence closes with the same character, at least as many times.
-      if (opening != null &&
-          opening[0] == fence[0] &&
-          opening.length >= fence.length &&
-          line.trim() == opening) {
-        fence = null;
-      }
-      continue;
-    }
-    if (opening != null) {
-      fence = opening;
-      continue;
-    }
+    if (fences.covers(line)) continue;
     final match = _task.firstMatch(line);
     if (match == null) continue;
     tasks.add(
