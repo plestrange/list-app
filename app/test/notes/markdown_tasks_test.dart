@@ -116,8 +116,47 @@ void main() {
       expect((parts.single as MarkdownSegment).taskIndexes, indexes);
     }
 
-    test('a checklist with a sub-task stays Markdown', () {
-      staysMarkdown('- [ ] a\n  - [x] b\n- [ ] c', [0, 1, 2]);
+    test('sub-items join the run at the depth Markdown draws', () {
+      for (final (body, depths) in [
+        ('- [ ] a\n  - [x] b\n- [ ] c', [0, 1, 0]),
+        ('- [ ] a\n - [ ] b', [0, 0]),
+        ('- [ ] a\n    - [ ] b\n  - [ ] c', [0, 1, 1]),
+        ('- [ ] a\n\t- [ ] b\n\t\t- [ ] c', [0, 1, 2]),
+        ('-   [ ] a\n  - [ ] b', [0, 0]),
+        ('- [ ] a\n   - [ ] b\n    - [ ] c', [0, 1, 1]),
+      ]) {
+        expect(
+          (splitForView(body).single as ChecklistRun).depths,
+          depths,
+          reason: body,
+        );
+      }
+    });
+
+    test('a sub-item indented too far to be drawn keeps the block '
+        'Markdown', () {
+      staysMarkdown('- [ ] a\n      - [ ] b', [0, 1]);
+    });
+
+    test('an indented first line keeps the block Markdown', () {
+      staysMarkdown('  - [ ] a\n  - [ ] b', [0, 1]);
+    });
+
+    test('open and folded rows', () {
+      final run =
+          splitForView(
+                '- [ ] a\n  - [x] b\n  - [ ] c\n- [x] d\n  - [x] e\n'
+                '- [x] f\n  - [ ] g',
+              ).single
+              as ChecklistRun;
+      expect(run.open, [0, 2, 5, 6]);
+      expect(run.folded, [
+        (at: 0, label: true),
+        (at: 1, label: false),
+        (at: 3, label: false),
+        (at: 4, label: false),
+      ]);
+      expect(run.checkedCount, 3);
     });
 
     test('a numbered checklist stays Markdown', () {

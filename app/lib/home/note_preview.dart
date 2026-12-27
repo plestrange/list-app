@@ -1,8 +1,8 @@
 import '../notes/markdown_tasks.dart';
 
 /// A note's Markdown as plain text for its card, matching the note view: each
-/// checklist that folds shows its unticked items as ☐ lines then "+ N
-/// checked"; other tasks show as ☐/☑ in place. Heading, bullet and quote marks
+/// checklist that folds shows its open items as ☐ lines (☑ for a ticked one
+/// with an open one under it) then "+ N checked"; other tasks show as ☐/☑ in place. Heading, bullet and quote marks
 /// dropped, numbered lines kept, blank runs collapsed.
 String notePreview(String body) {
   // A list item with a box, as the view's task pattern: a marker, then a
@@ -17,12 +17,11 @@ String notePreview(String body) {
 
   for (final part in splitForView(body.replaceAll('\r\n', '\n'))) {
     switch (part) {
-      case ChecklistRun(:final items):
-        for (final t in items) {
-          if (!t.checked) add('☐ ${t.text}');
+      case ChecklistRun(:final items, :final open, :final checkedCount):
+        for (final at in open) {
+          add('${items[at].checked ? '☑' : '☐'} ${items[at].text}');
         }
-        final checked = items.where((t) => t.checked).length;
-        if (checked > 0) add('+ $checked checked');
+        if (checkedCount > 0) add('+ $checkedCount checked');
       case MarkdownSegment(:final text):
         for (final raw in text.split('\n')) {
           var line = raw.trimLeft();

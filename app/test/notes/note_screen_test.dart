@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lists/data/page_repository.dart';
 import 'package:lists/notes/draft_store.dart';
@@ -110,6 +112,23 @@ String _editorText(WidgetTester tester) =>
 Future<void> _edit(WidgetTester tester) async {
   await tester.tap(find.byTooltip('Edit'));
   await tester.pumpAndSettle();
+}
+
+/// The style [word] is drawn in inside [text]: Text.rich puts an item's own
+/// span under a root span carrying the ambient style.
+TextStyle? _drawnStyle(WidgetTester tester, Finder text, String word) {
+  final rich = tester.widget<RichText>(
+    find.descendant(of: text, matching: find.byType(RichText)).first,
+  );
+  TextStyle? drawn;
+  rich.text.visitChildren((span) {
+    if (span is TextSpan && span.text == word) {
+      drawn = span.style;
+      return false;
+    }
+    return true;
+  });
+  return drawn;
 }
 
 void main() {
@@ -467,17 +486,472 @@ void main() {
     );
   });
 
-  testWidgets('a checklist with a sub-task keeps its shape and ticks its '
-      'lines', (tester) async {
+  testWidgets("a ticked sub-item folds under its parent's name", (
+    tester,
+  ) async {
     await openNote(tester, '- [ ] Party\n  - [x] cake\n- [ ] games');
-    expect(find.textContaining('checked'), findsNothing);
-    expect(boxes(tester), [false, true, false]);
-    await tester.tap(find.byType(Checkbox).at(2));
+    expect(boxes(tester), [false, false]);
+    expect(find.text('✓ 1 checked'), findsOneWidget);
+    expect(find.text('cake'), findsNothing);
+
+    await tester.tap(find.byTooltip('Show checked'));
+    await tester.pumpAndSettle();
+    // Party's second row is only a name: no box.
+    expect(boxes(tester), [false, false, true]);
+    expect(find.text('Party'), findsNWidgets(2));
+    final label = _drawnStyle(tester, find.text('Party').last, 'Party');
+    final muted = Theme.of(tester.element(find.text('games')))
+        .colorScheme
+        .onSurfaceVariant;
+    expect(label?.color, muted);
+    expect(label?.decoration, isNot(TextDecoration.lineThrough));
+  });
+
+  testWidgets('a sub-item is drawn further right than its parent', (
+    tester,
+  ) async {
+    await openNote(tester, '- [ ] Party\n  - [ ] cake');
+    expect(
+      tester.getTopLeft(find.text('cake')).dx,
+      tester.getTopLeft(find.text('Party')).dx + 24,
+    );
+  });
+
+  testWidgets('ticking a parent folds the whole group', (tester) async {
+    await openNote(tester, '- [ ] Party\n  - [ ] cake\n- [ ] games');
+    await tester.tap(find.byType(Checkbox).first);
     await tester.pumpAndSettle();
     expect(
       (await _doc(_lastDb!, 'p1'))['body'],
-      '- [ ] Party\n  - [x] cake\n- [x] games',
+      '- [x] Party\n  - [x] cake\n- [ ] games',
     );
+    expect(find.text('✓ 2 checked'), findsOneWidget);
+    expect(boxes(tester), [false]);
+  });
+
+  group('editing a checklist in place', () {
+    Finder item() => find.descendant(
+      of: find.byKey(NoteScreen.itemFieldKey),
+      matching: find.byType(TextField),
+    );
+    String field(WidgetTester tester) =>
+        tester.widget<TextField>(item()).controller!.text;
+    Future<String> saved() async =>
+        (await _doc(_lastDb!, 'p1'))['body']! as String;
+    Future<void> tapText(WidgetTester tester, String text) async {
+      await tester.tap(find.text(text));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> enter(WidgetTester tester) async {
+      await tester.testTextInput.receiveAction(TextInputAction.next);
+      await tester.pumpAndSettle();
+    }
+
+    bool enabled(WidgetTester tester, String label) => tester
+        .widget<ButtonStyleButton>(
+          find.ancestor(
+            of: find.text(label),
+            matching: find.bySubtype<ButtonStyleButton>(),
+          ),
+        )
+        .enabled;
+
+    testWidgets('+ Add item: typing and Enter add items one after another', (
+      tester,
+    ) async {
+      await openNote(tester, '- [ ] a');
+      await tapText(tester, 'Add item');
+      await tester.enterText(item(), ' b');
+      await enter(tester);
+      expect(field(tester), ' ');
+      await tester.enterText(item(), ' c');
+      await tapText(tester, 'Done');
+      await _waitForSave(tester);
+      expect(await saved(), '- [ ] a\n- [ ] b\n- [ ] c');
+      expect(item(), findsNothing);
+      expect(_body, findsNothing);
+    });
+
+    testWidgets('+ Add item shows above the fold on a list that is all '
+        'ticked', (tester) async {
+      await openNote(tester, '- [x] a');
+      expect(
+        tester.getTopLeft(find.text('Add item')).dy,
+        lessThan(tester.getTopLeft(find.text('✓ 1 checked')).dy),
+      );
+      await tapText(tester, 'Add item');
+      await tester.enterText(item(), ' b');
+      await _waitForSave(tester);
+      expect(await saved(), '- [x] a\n- [ ] b');
+    });
+
+    testWidgets('tapping an item edits it in place', (tester) async {
+      await openNote(tester, '- [ ] **milk**\n- [ ] eggs');
+      await tapText(tester, 'milk');
+      expect(field(tester), ' **milk**');
+      expect(_body, findsNothing);
+      await tester.enterText(item(), ' oat milk');
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(await saved(), '- [ ] **milk**\n- [ ] eggs');
+      await _waitForSave(tester);
+      expect(await saved(), '- [ ] oat milk\n- [ ] eggs');
+      expect(field(tester), ' oat milk');
+    });
+
+    testWidgets('Indent and Outdent save at once and keep editing', (
+      tester,
+    ) async {
+      await openNote(tester, '- [ ] a\n- [ ] b');
+      await tapText(tester, 'a');
+      expect(enabled(tester, 'Indent'), isFalse);
+      expect(enabled(tester, 'Outdent'), isFalse);
+      await tapText(tester, 'b');
+      expect(enabled(tester, 'Indent'), isTrue);
+      final before = tester.getTopLeft(item()).dx;
+      await tapText(tester, 'Indent');
+      expect(await saved(), '- [ ] a\n  - [ ] b');
+      expect(tester.getTopLeft(item()).dx, before + 24);
+      expect(enabled(tester, 'Indent'), isFalse);
+      await tapText(tester, 'Outdent');
+      expect(await saved(), '- [ ] a\n- [ ] b');
+      expect(field(tester), ' b');
+    });
+
+    testWidgets('Tab and Shift+Tab indent and outdent', (tester) async {
+      await openNote(tester, '- [ ] a\n- [ ] b');
+      await tapText(tester, 'b');
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      expect(await saved(), '- [ ] a\n  - [ ] b');
+      // There's nowhere further in, and the focus stays.
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      expect(field(tester), ' b');
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pumpAndSettle();
+      expect(await saved(), '- [ ] a\n- [ ] b');
+      expect(field(tester), ' b');
+    });
+
+    testWidgets('tapping outside while editing only stops editing', (
+      tester,
+    ) async {
+      await openNote(tester, '- [ ] a\n\nPlan');
+      await tapText(tester, 'a');
+      final plan = find.descendant(
+        of: find.byType(SingleChildScrollView),
+        matching: find.text('Plan'),
+      );
+      await tester.tap(plan);
+      await tester.pumpAndSettle();
+      expect(item(), findsNothing);
+      expect(_body, findsNothing);
+      await tester.tap(plan);
+      await tester.pumpAndSettle();
+      expect(_body, findsOneWidget);
+    });
+
+    testWidgets('ticking another item while editing keeps both changes', (
+      tester,
+    ) async {
+      await openNote(tester, '- [ ] a\n- [ ] b');
+      await tapText(tester, 'a');
+      await tester.enterText(item(), ' z');
+      await tester.pump();
+      await tester.tap(find.byType(Checkbox).last);
+      await _waitForSave(tester);
+      expect(await saved(), '- [ ] z\n- [x] b');
+    });
+
+    testWidgets('an item inside the fold can be edited', (tester) async {
+      await openNote(tester, '- [x] a\n- [ ] b');
+      await tester.tap(find.byTooltip('Show checked'));
+      await tester.pumpAndSettle();
+      await tapText(tester, 'a');
+      await tester.enterText(item(), ' z');
+      await enter(tester);
+      expect(item(), findsNothing);
+      await _waitForSave(tester);
+      expect(await saved(), '- [x] z\n- [ ] b');
+    });
+
+    testWidgets('a link in an item opens without editing it', (tester) async {
+      await openNote(tester, '- [ ] [shop](nowhere:x)');
+      await tapText(tester, 'shop');
+      expect(item(), findsNothing);
+      expect(await saved(), '- [ ] [shop](nowhere:x)');
+    });
+
+    testWidgets('clearing an item and closing the note leaves no blank '
+        'line', (tester) async {
+      await openNote(tester, '- [ ] a\n- [ ] b');
+      await tapText(tester, 'b');
+      await tester.enterText(item(), ' ');
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(await saved(), '- [ ] a');
+    });
+
+    testWidgets('the pencil shows the raw text without the blank item', (
+      tester,
+    ) async {
+      await openNote(tester, '- [ ] a');
+      await tapText(tester, 'Add item');
+      await _edit(tester);
+      expect(_editorText(tester), '- [ ] a');
+    });
+
+    testWidgets('a remote save with nothing unsaved ends editing', (
+      tester,
+    ) async {
+      await openNote(tester, '- [ ] a');
+      await tapText(tester, 'a');
+      await _lastDb!.collection('pages').doc('p1').update({
+        'body': '- [ ] theirs\n- [ ] a',
+        'saveId': 'r1',
+        'baseSaveId': 's0',
+      });
+      await tester.pumpAndSettle();
+      expect(item(), findsNothing);
+      expect(find.text('theirs'), findsOneWidget);
+      expect(await saved(), '- [ ] theirs\n- [ ] a');
+    });
+
+    testWidgets('typing refused for a remote save is kept as a copy', (
+      tester,
+    ) async {
+      final env = _Refusing(await memberDb());
+      await env.pump(tester);
+      await env.db.collection('pages').doc('p1').update({'body': '- [ ] a'});
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Plan'));
+      await tester.pumpAndSettle();
+      await tapText(tester, 'a');
+      await tester.enterText(item(), ' mine');
+      await _waitForSave(tester);
+      expect((await env.copies()).single['body'], '- [ ] mine');
+      expect(item(), findsNothing);
+      expect(find.text('theirs'), findsOneWidget);
+    });
+
+    testWidgets('a waiting draft loaded mid-edit ends editing', (tester) async {
+      final env = _Refusing(await memberDb())..online = false;
+      env.pages.onSave = null;
+      await env.pump(tester);
+      await env.db.collection('pages').doc('p1').update({'body': '- [ ] a'});
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Plan'));
+      await tester.pumpAndSettle();
+      await tapText(tester, 'a');
+      await env.drafts.write(
+        const NoteDraft(
+          pageId: 'p1',
+          body: 'waiting text',
+          baseSaveId: 's0',
+          saveId: 'w1',
+        ),
+      );
+      await tester.enterText(item(), ' mine');
+      await _waitForSave(tester);
+      expect(item(), findsNothing);
+      expect(find.text('waiting text'), findsOneWidget);
+      expect((await env.copies()).single['body'], '- [ ] mine');
+    });
+
+    testWidgets('Checklist on a new note opens a blank item with no '
+        'Markdown showing', (tester) async {
+      await openNote(tester, '');
+      await tapText(tester, 'Tap to write');
+      await tapText(tester, 'Checklist');
+      expect(_body, findsNothing);
+      expect(field(tester), ' ');
+      await tester.enterText(item(), ' milk');
+      await enter(tester);
+      await tester.enterText(item(), ' eggs');
+      await tapText(tester, 'Done');
+      await _waitForSave(tester);
+      expect(await saved(), '- [ ] milk\n- [ ] eggs');
+    });
+
+    testWidgets('Checklist then leaving it blank changes nothing', (
+      tester,
+    ) async {
+      await openNote(tester, '');
+      await tapText(tester, 'Tap to write');
+      await tapText(tester, 'Checklist');
+      await tapText(tester, 'Done');
+      await _waitForSave(tester);
+      expect((await _doc(_lastDb!, 'p1'))['saveId'], 's0');
+      expect(find.text('Tap to write'), findsOneWidget);
+    });
+
+    testWidgets('Checklist keeps text typed just before it', (tester) async {
+      await openNote(tester, 'Plan');
+      await _edit(tester);
+      await tester.enterText(_body, 'Plan\nmilk');
+      await tapText(tester, 'Checklist');
+      expect(field(tester), ' milk');
+      expect(await saved(), 'Plan\n- [ ] milk');
+    });
+
+    testWidgets('Checklist in a mixed list adds the box and stays in the raw '
+        'text', (tester) async {
+      await openNote(tester, '- apple\n- pear');
+      await _edit(tester);
+      await tester.enterText(_body, '- apple\n- pears');
+      await tapText(tester, 'Checklist');
+      expect(_editorText(tester), '- apple\n- [ ] pears');
+      await _waitForSave(tester);
+      expect(await saved(), '- apple\n- [ ] pears');
+    });
+
+    testWidgets("undo never puts one item's text in another", (tester) async {
+      await openNote(tester, '- [ ] Milk\n- [ ] Eggs');
+      await tapText(tester, 'Milk');
+      await tester.pump(const Duration(seconds: 1));
+      await tapText(tester, 'Eggs');
+      await tester.pump(const Duration(seconds: 1));
+      for (final modifier in [
+        LogicalKeyboardKey.controlLeft,
+        LogicalKeyboardKey.metaLeft,
+      ]) {
+        await tester.sendKeyDownEvent(modifier);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+        await tester.sendKeyUpEvent(modifier);
+        await tester.pumpAndSettle();
+      }
+      expect(field(tester), ' Eggs');
+      await _waitForSave(tester);
+      expect(await saved(), '- [ ] Milk\n- [ ] Eggs');
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    testWidgets("undo never puts one item's text in another, on a Mac", (
+      tester,
+    ) async {
+      await openNote(tester, '- [ ] Milk\n- [ ] Eggs');
+      await tapText(tester, 'Milk');
+      await tester.pump(const Duration(seconds: 1));
+      await tapText(tester, 'Eggs');
+      await tester.pump(const Duration(seconds: 1));
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await _waitForSave(tester);
+      expect(await saved(), '- [ ] Milk\n- [ ] Eggs');
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+    testWidgets('Checklist on a ticked line shows the item in the fold', (
+      tester,
+    ) async {
+      await openNote(tester, '- [ ] a\n- [x] b');
+      await _edit(tester);
+      await tester.enterText(_body, '- [ ] a\n- [x] bb');
+      await tapText(tester, 'Checklist');
+      expect(field(tester), ' bb');
+    });
+
+    testWidgets('closing the fold ends editing inside it', (tester) async {
+      await openNote(tester, '- [ ] a\n- [x] b');
+      await tester.tap(find.byTooltip('Show checked'));
+      await tester.pumpAndSettle();
+      await tapText(tester, 'b');
+      await tester.tap(find.byTooltip('Hide checked'));
+      await tester.pumpAndSettle();
+      expect(item(), findsNothing);
+      expect(find.text('Done'), findsNothing);
+      expect(find.byTooltip('Show checked'), findsOneWidget);
+    });
+
+    testWidgets(
+      'an item\'s text stays put when editing starts',
+      (tester) async {
+        await openNote(tester, '- [ ] milk\n- [ ] eggs');
+        final before = tester.getTopLeft(find.text('milk')).dy;
+        final next = tester.getTopLeft(find.text('eggs')).dy;
+        await tapText(tester, 'milk');
+        final editable = find.descendant(
+          of: item(),
+          matching: find.byType(EditableText),
+        );
+        expect(tester.getTopLeft(editable).dy, moreOrLessEquals(before));
+        expect(tester.getTopLeft(find.text('eggs')).dy, moreOrLessEquals(next));
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.android,
+        TargetPlatform.macOS,
+      }),
+    );
+
+    testWidgets('a hidden keyboard comes back for the next item', (
+      tester,
+    ) async {
+      await openNote(tester, '- [ ] milk\n- [ ] eggs');
+      await tapText(tester, 'milk');
+      for (final next in ['Add item', 'eggs']) {
+        // Back on Android hides the keyboard but leaves the field focused.
+        tester.testTextInput.hide();
+        expect(tester.testTextInput.isVisible, isFalse);
+        await tapText(tester, next);
+        expect(tester.testTextInput.isVisible, isTrue, reason: next);
+      }
+    });
+
+    testWidgets('the field takes several pasted lines on the web', (
+      tester,
+    ) async {
+      await openNote(tester, '- [ ] a');
+      await tapText(tester, 'a');
+      // The web gives other types a one-line input, which joins pasted lines.
+      expect(
+        tester.widget<TextField>(item()).keyboardType,
+        kIsWeb ? TextInputType.multiline : TextInputType.text,
+      );
+    });
+
+    testWidgets('a new item is scrolled into view', (tester) async {
+      await openNote(
+        tester,
+        [for (var i = 0; i < 60; i++) '- [ ] item $i'].join('\n'),
+      );
+      await tester.ensureVisible(find.text('Add item'));
+      await tester.pumpAndSettle();
+      await tapText(tester, 'Add item');
+      for (var i = 0; i < 5; i++) {
+        await tester.enterText(item(), ' more $i');
+        await enter(tester);
+      }
+      expect(
+        tester.getBottomLeft(item()).dy,
+        lessThanOrEqualTo(tester.getTopLeft(find.text('Done')).dy),
+      );
+    });
+
+    testWidgets('a long item wraps at double text size, shown and edited', (
+      tester,
+    ) async {
+      final long = ('long item ' * 12).trim();
+      await openNote(tester, '- [ ] a\n  - [ ] $long');
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final shown = tester.getSize(find.text(long)).height;
+      expect(shown, greaterThan(100));
+      // Its middle is below the screen.
+      await tester.tapAt(
+        tester.getTopLeft(find.text(long)) + const Offset(20, 10),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(tester.getSize(item()).height, closeTo(shown, 60));
+    });
   });
 
   testWidgets('a remote save arriving during unsaved typing does not change '
