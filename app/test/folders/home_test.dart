@@ -5,12 +5,14 @@ import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart' hide Page;
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lists/data/folder_repository.dart';
 import 'package:lists/data/models.dart';
 import 'package:lists/data/page_repository.dart';
 import 'package:lists/folders/folder_list.dart';
 import 'package:lists/home/collapsed_sections.dart';
+import 'package:lists/home/home_sections.dart';
 import 'package:lists/home/home_tab.dart';
 import 'package:lists/home/page_card.dart';
 import 'package:lists/shopping/list_providers.dart';
@@ -843,32 +845,57 @@ void main() {
       expect(find.text('Plans'), findsOneWidget, reason: 'still expanded');
     });
 
-    testWidgets('Back closes the + menu, not the app', (t) async {
-      final platform = <String>[];
-      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        SystemChannels.platform,
-        (call) async {
+    group('Back', () {
+      late List<String> platform;
+
+      Future<void> back(WidgetTester t) async {
+        await t.binding.handlePopRoute();
+        await t.pumpAndSettle();
+      }
+
+      /// Home with the + menu open, recording what the app asks of the system.
+      Future<void> openMenu(WidgetTester t) async {
+        platform = [];
+        final messenger = t.binding.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(SystemChannels.platform, (
+          call,
+        ) async {
           platform.add(call.method);
           return null;
-        },
-      );
-      addTearDown(
-        () => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-          SystemChannels.platform,
-          null,
-        ),
-      );
-      await pumpHome(t, db);
-      await t.tap(find.byTooltip('New'));
-      await t.pumpAndSettle();
-      await t.binding.handlePopRoute();
-      await t.pumpAndSettle();
-      expect(find.text('New shopping list'), findsNothing);
-      expect(platform, isNot(contains('SystemNavigator.pop')));
-      // With the menu closed, Back leaves as before.
-      await t.binding.handlePopRoute();
-      await t.pumpAndSettle();
-      expect(platform, contains('SystemNavigator.pop'));
+        });
+        addTearDown(
+          () =>
+              messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+        );
+        await pumpHome(t, db);
+        await t.tap(find.byTooltip('New'));
+        await t.pumpAndSettle();
+      }
+
+      testWidgets('closes the + menu, not the app', (t) async {
+        await openMenu(t);
+        await back(t);
+        expect(find.text('New shopping list'), findsNothing);
+        expect(platform, isNot(contains('SystemNavigator.pop')));
+        // With the menu closed, Back leaves as before.
+        await back(t);
+        expect(platform, contains('SystemNavigator.pop'));
+      });
+
+      testWidgets('still works when the tab changed under the + menu', (
+        t,
+      ) async {
+        await openMenu(t);
+        // As a screen reader does: its taps don't close the menu first.
+        final home = t.element(find.byType(HomeSections));
+        await ProviderScope.containerOf(home)
+            .read(homeTabProvider.notifier)
+            .pick(HomeTab.lists);
+        await t.pumpAndSettle();
+        expect(find.text('New note'), findsNothing);
+        await back(t);
+        expect(platform, contains('SystemNavigator.pop'));
+      });
     });
 
     testWidgets('turning the phone while renaming a folder keeps the name', (

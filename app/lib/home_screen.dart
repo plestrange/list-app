@@ -33,14 +33,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   /// dialog opened from one still has to act when it closes.
   final _sectionsKey = GlobalKey();
 
-  /// The menu + opens on Everything.
-  final _menu = MenuController();
-  bool _menuOpen = false;
-
-  void _menuChanged({required bool open}) {
-    if (mounted) setState(() => _menuOpen = open);
-  }
-
   static const _icons = {
     HomeTab.everything: (Icons.dashboard_outlined, Icons.dashboard),
     HomeTab.notes: (Icons.description_outlined, Icons.description),
@@ -54,55 +46,48 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     void pick(int i) =>
         unawaited(ref.read(homeTabProvider.notifier).pick(HomeTab.values[i]));
     final sections = HomeSections(key: _sectionsKey, tab: tab);
-    // Back closes the + menu first, as it does the app's other menus.
-    return PopScope(
-      canPop: !_menuOpen,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _menu.close();
-      },
-      // The width home gets, which a wide window caps.
-      child: LayoutBuilder(
-        builder: (context, constraints) => constraints.maxWidth < _railWidth
-            ? _scaffold(
-                tab,
-                body: sections,
-                bottom: NavigationBar(
-                  selectedIndex: tab.index,
-                  onDestinationSelected: pick,
-                  destinations: [
-                    for (final t in HomeTab.values)
-                      NavigationDestination(
-                        icon: Icon(_icons[t]!.$1),
-                        selectedIcon: Icon(_icons[t]!.$2),
-                        label: t.label,
-                      ),
-                  ],
-                ),
-              )
-            : _scaffold(
-                tab,
-                body: Row(
-                  children: [
-                    NavigationRail(
-                      scrollable: true,
-                      labelType: NavigationRailLabelType.all,
-                      selectedIndex: tab.index,
-                      onDestinationSelected: pick,
-                      destinations: [
-                        for (final t in HomeTab.values)
-                          NavigationRailDestination(
-                            icon: Icon(_icons[t]!.$1),
-                            selectedIcon: Icon(_icons[t]!.$2),
-                            label: Text(t.label),
-                          ),
-                      ],
+    // The width home gets, which a wide window caps.
+    return LayoutBuilder(
+      builder: (context, constraints) => constraints.maxWidth < _railWidth
+          ? _scaffold(
+              tab,
+              body: sections,
+              bottom: NavigationBar(
+                selectedIndex: tab.index,
+                onDestinationSelected: pick,
+                destinations: [
+                  for (final t in HomeTab.values)
+                    NavigationDestination(
+                      icon: Icon(_icons[t]!.$1),
+                      selectedIcon: Icon(_icons[t]!.$2),
+                      label: t.label,
                     ),
-                    const VerticalDivider(width: 1),
-                    Expanded(child: sections),
-                  ],
-                ),
+                ],
               ),
-      ),
+            )
+          : _scaffold(
+              tab,
+              body: Row(
+                children: [
+                  NavigationRail(
+                    scrollable: true,
+                    labelType: NavigationRailLabelType.all,
+                    selectedIndex: tab.index,
+                    onDestinationSelected: pick,
+                    destinations: [
+                      for (final t in HomeTab.values)
+                        NavigationRailDestination(
+                          icon: Icon(_icons[t]!.$1),
+                          selectedIcon: Icon(_icons[t]!.$2),
+                          label: Text(t.label),
+                        ),
+                    ],
+                  ),
+                  const VerticalDivider(width: 1),
+                  Expanded(child: sections),
+                ],
+              ),
+            ),
     );
   }
 
@@ -127,12 +112,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     return switch (tab) {
       HomeTab.notes => button('New note', note),
       HomeTab.lists => button('New shopping list', list),
-      HomeTab.everything => MenuAnchor(
-        controller: _menu,
-        onOpen: () => _menuChanged(open: true),
-        onClose: () => _menuChanged(open: false),
-        consumeOutsideTap: true,
-        menuChildren: [
+      HomeTab.everything => _NewMenu(
+        items: [
           MenuItemButton(
             leadingIcon: Icon(_icons[HomeTab.notes]!.$1),
             onPressed: note,
@@ -144,8 +125,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             child: const Text('New shopping list'),
           ),
         ],
-        builder: (_, menu, _) =>
-            button('New', () => menu.isOpen ? menu.close() : menu.open()),
+        button: (onPressed) => button('New', onPressed),
       ),
     };
   }
@@ -214,4 +194,43 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       body: body,
     );
   }
+}
+
+/// A button that opens a menu of [items]. Back closes the menu, as it does the
+/// app's other menus. A widget of its own, so that nothing is left holding Back
+/// when it goes away with the menu open.
+class _NewMenu extends StatefulWidget {
+  const _NewMenu({required this.items, required this.button});
+
+  final List<Widget> items;
+  final Widget Function(VoidCallback onPressed) button;
+
+  @override
+  State<_NewMenu> createState() => _NewMenuState();
+}
+
+class _NewMenuState extends State<_NewMenu> {
+  final _menu = MenuController();
+  bool _open = false;
+
+  void _changed({required bool open}) {
+    if (mounted) setState(() => _open = open);
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_open,
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop) _menu.close();
+    },
+    child: MenuAnchor(
+      controller: _menu,
+      onOpen: () => _changed(open: true),
+      onClose: () => _changed(open: false),
+      // The tap that closes it does nothing else.
+      consumeOutsideTap: true,
+      menuChildren: widget.items,
+      child: widget.button(() => _menu.isOpen ? _menu.close() : _menu.open()),
+    ),
+  );
 }
