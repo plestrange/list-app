@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart' hide Page;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,6 +12,7 @@ import 'item_key.dart';
 import 'list_bar.dart';
 import 'list_providers.dart';
 import 'list_sections.dart';
+import 'new_aisle.dart';
 import 'store_filter.dart';
 
 /// Opens [entry] of the list [page] for editing.
@@ -67,6 +70,14 @@ class _EntrySheetState extends ConsumerState<EntrySheet> {
 
   /// The aisle picked here; null while it hasn't been touched.
   String? _aisleId;
+
+  /// The picker's New aisle… line: a value no aisle has.
+  static const _newAisle = '/new';
+
+  /// Makes a fresh picker when it changes, showing the aisle as it is here. The
+  /// picker itself keeps what was tapped, New aisle… included, and any way of
+  /// changing that from outside counts as choosing an aisle.
+  var _pickers = 0;
   bool _deleted = false;
 
   /// Its tags as shown, those of deleted stores among them.
@@ -165,6 +176,23 @@ class _EntrySheetState extends ConsumerState<EntrySheet> {
     );
   }
 
+  void _pickAisle(String? id) {
+    if (id == _newAisle) {
+      unawaited(_makeAisle());
+    } else {
+      _aisleId = id;
+    }
+  }
+
+  Future<void> _makeAisle() async {
+    final made = await showNewAisleDialog(context, ref, widget.listId);
+    if (!mounted) return;
+    setState(() {
+      _pickers++;
+      if (made != null) _aisleId = made.id;
+    });
+  }
+
   void _delete() {
     _deleted = true;
     final (repo, listId) = (_repo, widget.listId);
@@ -244,17 +272,24 @@ class _EntrySheetState extends ConsumerState<EntrySheet> {
             controller: _note,
             decoration: const InputDecoration(labelText: 'Note'),
           ),
-          DropdownButtonFormField<String>(
-            key: EntrySheet.aisleFieldKey,
-            isExpanded: true,
-            initialValue: aisles.any((a) => a.id == now) ? now : '',
-            decoration: const InputDecoration(labelText: 'Aisle'),
-            items: [
-              for (final a in aisles)
-                DropdownMenuItem(value: a.id, child: Text(a.name)),
-              const DropdownMenuItem(value: '', child: Text('Other')),
-            ],
-            onChanged: (id) => _aisleId = id,
+          KeyedSubtree(
+            key: ValueKey(_pickers),
+            child: DropdownButtonFormField<String>(
+              key: EntrySheet.aisleFieldKey,
+              isExpanded: true,
+              initialValue: aisles.any((a) => a.id == now) ? now : '',
+              decoration: const InputDecoration(labelText: 'Aisle'),
+              items: [
+                for (final a in aisles)
+                  DropdownMenuItem(value: a.id, child: Text(a.name)),
+                const DropdownMenuItem(value: '', child: Text('Other')),
+                const DropdownMenuItem(
+                  value: _newAisle,
+                  child: Text('New aisle…'),
+                ),
+              ],
+              onChanged: _pickAisle,
+            ),
           ),
           if (ref.watch(storesProvider).value case final stores?
               when stores.isNotEmpty)

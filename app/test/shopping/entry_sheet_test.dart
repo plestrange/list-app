@@ -1,5 +1,5 @@
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
-import 'package:flutter/material.dart' show FilterChip;
+import 'package:flutter/material.dart' show FilterChip, TextField;
 import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lists/shopping/add_box.dart';
@@ -193,6 +193,98 @@ void main() {
       'gone',
       reason: 'not touched',
     );
+  });
+
+  group('New aisle…', () {
+    Future<List<Map<String, Object?>>> aisles() async => [
+      for (final d
+          in (await db.collection('pages/groceries/aisles').get()).docs)
+        {...d.data(), 'id': d.id},
+    ];
+
+    /// Chooses New aisle… and gives it [name], or cancels.
+    Future<void> newAisle(WidgetTester t, String? name) async {
+      await pickAisle(t, 'New aisle…');
+      if (name != null) await t.enterText(find.byType(TextField).last, name);
+      await t.tap(find.text(name == null ? 'Cancel' : 'Create'));
+      await t.pumpAndSettle();
+    }
+
+    /// What the closed picker shows.
+    void picked(String aisle) => expect(
+      find.descendant(
+        of: find.byKey(EntrySheet.aisleFieldKey),
+        matching: find.text(aisle).hitTestable(),
+      ),
+      findsOneWidget,
+    );
+
+    testWidgets('is last in the picker', (t) async {
+      await openSheet(t);
+      await t.tap(find.byKey(EntrySheet.aisleFieldKey));
+      await t.pumpAndSettle();
+      final tops = [
+        for (final name in ['Pantry', 'Other', 'New aisle…'])
+          t.getTopLeft(find.text(name).last).dy,
+      ];
+      expect(tops, [...tops]..sort());
+    });
+
+    testWidgets('makes the aisle and picks it', (t) async {
+      await openSheet(t);
+      await newAisle(t, 'Deli');
+      picked('Deli');
+      await done(t);
+      final deli = (await aisles()).singleWhere((a) => a['name'] == 'Deli');
+      expect((await milk())['aisleId'], deli['id']);
+      expect((await remembered('milk'))!['aisleId'], deli['id']);
+      expect(topOf(t, 'Deli'), lessThan(topOf(t, 'milk')));
+    });
+
+    for (final (typed, name, id) in [
+      ('pantry ', 'Pantry', 'pantry'),
+      ('other', 'Other', ''),
+    ]) {
+      testWidgets('"$typed" picks the one there is', (t) async {
+        await openSheet(t);
+        await newAisle(t, typed);
+        picked(name);
+        await done(t);
+        expect(await aisles(), hasLength(3));
+        expect((await milk())['aisleId'], id);
+      });
+    }
+
+    testWidgets('cancelled keeps the aisle picked before', (t) async {
+      await openSheet(t);
+      await pickAisle(t, 'Pantry');
+      await newAisle(t, null);
+      picked('Pantry');
+      await done(t);
+      expect((await milk())['aisleId'], 'pantry');
+    });
+
+    testWidgets('cancelled on an item whose aisle is gone writes nothing', (
+      t,
+    ) async {
+      await seedEntry(db, 'rags', aisleId: 'gone');
+      await openSheet(t, 'rags');
+      await newAisle(t, null);
+      picked('Other');
+      await done(t);
+      expect((await entriesOf(db).doc('rags').get())['aisleId'], 'gone');
+      expect(await remembered('rags'), isNull);
+    });
+
+    testWidgets('makes the first aisle of a list without any', (t) async {
+      db = await memberDb();
+      await seedList(db, aisles: const []);
+      await seedEntry(db, 'milk');
+      await openSheet(t);
+      await newAisle(t, 'Dairy');
+      await done(t);
+      expect((await milk())['aisleId'], (await aisles()).single['id']);
+    });
   });
 
   testWidgets('moving pepper leaves peppers alone', (t) async {
