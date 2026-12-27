@@ -213,7 +213,7 @@ Each list has its own aisles, so Hardware's Lumber never shows on Grocery. A new
 | Field | Type | Notes |
 |---|---|---|
 | `name` | string | e.g. Produce, Lumber |
-| `ruleAisle` | string | The starter aisle it was made from, e.g. `produce`, so the aisle rules still find it after a rename. Set only at creation, never changed; absent on aisles you add |
+| `ruleAisle` | string | The starter aisle it was made from, e.g. `produce`, so the aisle rules still find it after a rename. Set only at creation, never changed. An aisle you add gets it only when it has a starter aisle's name and no other aisle on the list has that key *(changed 2026-12-26)* |
 
 ### `pages/{pageId}/rememberedItems/{key}`
 

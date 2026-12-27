@@ -62,10 +62,16 @@ class HouseholdRepository {
   }, SetOptions(merge: true));
 
   /// The household's stores in order, ties by ID.
-  Stream<List<Store>> watchStores(String hid) => _stores(hid).snapshots().map(
-    (snap) => [for (final d in snap.docs) Store.fromSnapshot(d)]
-      ..sort((a, b) => comparePositioned(a.position, a.id, b.position, b.id)),
-  );
+  Stream<List<Store>> watchStores(String hid) =>
+      _stores(hid).snapshots().map(_read);
+
+  /// The stores the server has, in order. Throws when it can't be reached.
+  Future<List<Store>> fetchStores(String hid) async =>
+      _read(await _stores(hid).get(const GetOptions(source: Source.server)));
+
+  static List<Store> _read(QuerySnapshot<Map<String, Object?>> snap) =>
+      [for (final d in snap.docs) Store.fromSnapshot(d)]
+        ..sort((a, b) => comparePositioned(a.position, a.id, b.position, b.id));
 
   /// Makes a store and returns its ID.
   String createStore(String hid, String name, {required double position}) {
