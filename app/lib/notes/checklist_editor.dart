@@ -170,8 +170,21 @@ class ChecklistEditor extends ChangeNotifier {
         selection: TextSelection.collapsed(offset: atStart ? 1 : text.length),
       ),
     );
+    final hadFocus = focus.hasFocus;
     focus.requestFocus();
     notifyListeners();
+    if (hadFocus) _showKeyboard();
+  }
+
+  /// Asks for the keyboard once the field is in its new row. Focusing a field
+  /// that already has the focus doesn't, and Android's Back may have hidden it.
+  void _showKeyboard() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_editing == null) return;
+      focus.context
+          ?.findAncestorStateOfType<EditableTextState>()
+          ?.requestKeyboard();
+    });
   }
 
   void _stop() {

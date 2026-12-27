@@ -886,6 +886,20 @@ void main() {
       }),
     );
 
+    testWidgets('a hidden keyboard comes back for the next item', (
+      tester,
+    ) async {
+      await openNote(tester, '- [ ] milk\n- [ ] eggs');
+      await tapText(tester, 'milk');
+      for (final next in ['Add item', 'eggs']) {
+        // Back on Android hides the keyboard but leaves the field focused.
+        tester.testTextInput.hide();
+        expect(tester.testTextInput.isVisible, isFalse);
+        await tapText(tester, next);
+        expect(tester.testTextInput.isVisible, isTrue, reason: next);
+      }
+    });
+
     testWidgets('the field takes several pasted lines on the web', (
       tester,
     ) async {
