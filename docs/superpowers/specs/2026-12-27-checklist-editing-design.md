@@ -71,7 +71,7 @@ Numbered, quoted and mixed lists, and items with continuation lines, look and ed
 - **Indent** puts an item under the one above it, one level at a time. It's disabled on the first item and on one already a level below the item above. **Outdent** moves it out one level, and it becomes the next item after its old parent's group, so it doesn't adopt the siblings below it. Either way its own sub-items come along.
 - "Above" means the open item above on screen; the text is changed so the result matches the screen even when ticked items sit between them.
 - On a hardware keyboard, Tab and Shift+Tab do the same *(my call)*.
-- New sub-items are written with two spaces per level. Existing lines keep their own spacing unless they move.
+- A new level is written two spaces deeper than its parent's own indent, and a new item at an existing level copies its siblings' indent. Existing lines keep their own spacing unless they move.
 
 ### Ticking
 
@@ -85,7 +85,7 @@ Numbered, quoted and mixed lists, and items with continuation lines, look and ed
 ### Reordering
 
 - Every open item has a ⠿ handle; pressing it starts the drag at once. The item moves with all its sub-items, ticked ones included. Open sub-items tuck away during the drag.
-- **Where it lands:** it takes the level of the item just below the drop spot, or the top level at the end of the list. To make it the last sub-item of a group, drop it after the group and press Indent.
+- **Where it lands:** it takes the level of the item just below the drop spot, or the top level at the end of the list. To make it the last sub-item of a group, drop it after the group and press Indent. Dropping an item back where it started changes nothing, its level included.
 - In the stored text it goes directly before the item it landed above, or at the end of the checklist. Ticked items elsewhere don't move.
 - Dragging near the top or bottom edge scrolls the note.
 - Screen readers get move up and move down actions on the handle.
@@ -103,7 +103,7 @@ Numbered, quoted and mixed lists, and items with continuation lines, look and ed
 - Every change is an edit to the note's one body text, saved by the existing path in `note_screen.dart`: typing after the usual pause; ticks, indents, moves and removals at once. Drafts, refused saves, conflicted copies and the length limit work as now.
 - All other lines stay exactly as they were, character for character.
 - A new item isn't written to the note until it has text.
-- When the server's text replaces the editor's (only ever with nothing unsaved), item editing or a drag in progress ends. It never carries on by line number in the new text.
+- Whenever the editor's text is replaced (by the server's, or by a waiting draft, which can happen with unsaved typing that is kept as a copy), item editing or a drag in progress ends. It never carries on by line number in the new text.
 
 ## Knock-on effects
 
