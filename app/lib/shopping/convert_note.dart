@@ -26,3 +26,24 @@ import 'item_key.dart';
     leftBehind: written.length - tasks.length,
   );
 }
+
+/// Says what converting will do with a note's lines, as [readChecklist] counts them.
+String convertDetails({
+  required int toBuy,
+  required int remembered,
+  required int leftBehind,
+}) => [
+  switch (toBuy) {
+    0 => 'No items to buy.',
+    1 => '1 item to buy.',
+    _ => '$toBuy items to buy.',
+  },
+  if (remembered == 1)
+    '1 ticked item comes back as a suggestion.'
+  else if (remembered > 1)
+    '$remembered ticked items come back as suggestions.',
+  if (leftBehind == 1)
+    '1 other line stays in the note.'
+  else if (leftBehind > 1)
+    '$leftBehind other lines stay in the note.',
+].join(' ');

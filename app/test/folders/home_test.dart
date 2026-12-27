@@ -831,6 +831,17 @@ void main() {
       expect([for (final (_, at) in places) at], [1024, 2048]);
     });
 
+    testWidgets('tapping outside the + menu only closes it', (t) async {
+      await seedMixed();
+      await pumpHome(t, db);
+      await t.tap(find.byTooltip('New'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Home'), warnIfMissed: false);
+      await t.pumpAndSettle();
+      expect(find.text('New shopping list'), findsNothing);
+      expect(find.text('Plans'), findsOneWidget, reason: 'still expanded');
+    });
+
     testWidgets('+ on Notes makes a note', (t) async {
       await seedMixed();
       await pumpHome(t, db);

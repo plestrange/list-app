@@ -108,6 +108,7 @@ class HomeScreen extends ConsumerWidget {
       HomeTab.notes => button('New note', note),
       HomeTab.lists => button('New shopping list', list),
       HomeTab.everything => MenuAnchor(
+        consumeOutsideTap: true,
         menuChildren: [
           MenuItemButton(
             leadingIcon: Icon(_icons[HomeTab.notes]!.$1),

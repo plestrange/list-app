@@ -46,7 +46,7 @@ Future<void> newNoteIn(
   final uid = currentUid(ref);
   final id = await ref
       .read(pageRepositoryProvider)
-      .createNote(uid, placement: _placementAfter(inFolder, uid, folderId));
+      .createNote(uid, placement: placementAfter(inFolder, uid, folderId));
   if (context.mounted) await context.push('/note/$id?edit=1');
 }
 
@@ -66,7 +66,7 @@ Future<void> newListIn(
   if (made == null) return;
   final id = lists.createList(
     uid,
-    placement: _placementAfter(inFolder, uid, folderId),
+    placement: placementAfter(inFolder, uid, folderId),
     title: made.name,
     starterAisles: made.groceryAisles ? rules?.aisles ?? const [] : const [],
   );
@@ -74,7 +74,7 @@ Future<void> newListIn(
 }
 
 /// The end of [folderId], which holds [inFolder].
-Placement _placementAfter(List<Page> inFolder, String uid, String? folderId) {
+Placement placementAfter(List<Page> inFolder, String uid, String? folderId) {
   double? last;
   for (final p in inFolder) {
     final at = p.placementFor(uid)?.position;

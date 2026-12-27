@@ -1,26 +1,47 @@
 import 'package:flutter/material.dart';
 
 /// Asks for a new list's name and whether it starts with the grocery aisles, which
-/// [hasRules] false makes unavailable. Null when cancelled.
+/// [hasRules] false makes unavailable. [details] is a line of text under the name.
+/// Null when cancelled.
 Future<({String name, bool groceryAisles})?> showNewListDialog(
   BuildContext context, {
   required bool hasRules,
+  String title = 'New shopping list',
+  String action = 'Create',
+  String initialName = '',
+  String? details,
 }) => showDialog(
   context: context,
-  builder: (_) => _NewListDialog(hasRules: hasRules),
+  builder: (_) => _NewListDialog(
+    hasRules: hasRules,
+    title: title,
+    action: action,
+    initialName: initialName,
+    details: details,
+  ),
 );
 
 class _NewListDialog extends StatefulWidget {
-  const _NewListDialog({required this.hasRules});
+  const _NewListDialog({
+    required this.hasRules,
+    required this.title,
+    required this.action,
+    required this.initialName,
+    required this.details,
+  });
 
   final bool hasRules;
+  final String title;
+  final String action;
+  final String initialName;
+  final String? details;
 
   @override
   State<_NewListDialog> createState() => _NewListDialogState();
 }
 
 class _NewListDialogState extends State<_NewListDialog> {
-  final _name = TextEditingController();
+  late final _name = TextEditingController(text: widget.initialName);
   late bool _grocery = widget.hasRules;
 
   @override
@@ -43,7 +64,7 @@ class _NewListDialogState extends State<_NewListDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('New shopping list'),
+    title: Text(widget.title),
     scrollable: true,
     content: RadioGroup<bool>(
       groupValue: _grocery,
@@ -53,11 +74,17 @@ class _NewListDialogState extends State<_NewListDialog> {
         children: [
           TextField(
             controller: _name,
-            autofocus: true,
+            // With a name already, the keyboard would only be in the way.
+            autofocus: widget.initialName.isEmpty,
             textCapitalization: TextCapitalization.sentences,
             decoration: const InputDecoration(labelText: 'Name'),
             onEditingComplete: _create,
           ),
+          if (widget.details case final details?)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Text(details),
+            ),
           const SizedBox(height: 8),
           RadioListTile(
             contentPadding: EdgeInsets.zero,
@@ -85,7 +112,7 @@ class _NewListDialogState extends State<_NewListDialog> {
       ),
       FilledButton(
         onPressed: _name.text.trim().isEmpty ? null : _create,
-        child: const Text('Create'),
+        child: Text(widget.action),
       ),
     ],
   );

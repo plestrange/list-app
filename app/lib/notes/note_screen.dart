@@ -5,11 +5,20 @@ import 'package:flutter/material.dart' hide Page;
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../data/folder_repository.dart';
 import '../data/models.dart';
 import '../data/page_repository.dart';
+import '../data/shopping_repository.dart';
+import '../folders/folder_list.dart' show currentUid;
 import '../folders/trash_undo.dart';
+import '../home/home_sections.dart' show pagesIn, placementAfter;
+import '../shopping/convert_note.dart';
+import '../shopping/list_bar.dart';
+import '../shopping/list_providers.dart' show aisleRulesProvider;
+import '../shopping/new_list_dialog.dart';
 import 'draft_store.dart';
 import 'checklist_editor.dart';
 import 'checklist_run_view.dart';
@@ -482,6 +491,89 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
     await trashAndLeave(context, _pages, page.id);
   }
 
+  /// Whether there is anything for [_convert] to put on a list. Not while the
+  /// note is too long to save: what was typed would be lost.
+  bool get _canConvert {
+    if (_tooLong) return false;
+    final (:toBuy, :remembered, leftBehind: _) = readChecklist(_body.text);
+    return toBuy.isNotEmpty || remembered.isNotEmpty;
+  }
+
+  /// Makes a shopping list of this note's checklist, in its place, moves the
+  /// note to Trash and opens the list. The note itself doesn't change: a page's
+  /// kind never does.
+  Future<void> _convert() async {
+    final rules = await ref.read(aisleRulesProvider.future);
+    if (!mounted) return;
+    final offered = readChecklist(_body.text);
+    final made = await showNewListDialog(
+      context,
+      hasRules: rules != null,
+      title: 'Convert to shopping list',
+      action: 'Convert',
+      initialName: _title.text.trim(),
+      details: convertDetails(
+        toBuy: offered.toBuy.length,
+        remembered: offered.remembered.length,
+        leftBehind: offered.leftBehind,
+      ),
+    );
+    final page = _page;
+    if (made == null || page == null || !mounted) return;
+    // As for Delete: the page is gone from the lists after this.
+    _checklist.finish();
+    _saveBody();
+    _saveTitle();
+
+    final uid = currentUid(ref);
+    final folders = ref.read(foldersProvider).value ?? const <Folder>[];
+    final mine = ref.read(allMyPagesProvider).value ?? const <Page>[];
+    // Read again: the text may have changed under the dialog.
+    final read = readChecklist(_body.text);
+    final aisles = made.groceryAisles ? rules : null;
+    final listId = ref
+        .read(shoppingRepositoryProvider)
+        .createList(
+          uid,
+          placement:
+              page.placementFor(uid) ??
+              placementAfter(
+                pagesIn(mine, uid, {for (final f in folders) f.id}, null),
+                uid,
+                null,
+              ),
+          title: made.name,
+          starterAisles: aisles?.aisles ?? const [],
+          toBuy: [
+            for (final name in read.toBuy)
+              (name: name, ruleAisle: aisles?.match(name)),
+          ],
+          remembered: read.remembered,
+        );
+    // Only now that the list is on its way. Never waited for: offline, these
+    // writes don't complete.
+    void write(Future<void> written) => unawaited(
+      written.catchError((Object e) => debugPrint('Could not convert: $e')),
+    );
+    final pages = _pages;
+    write(pages.trashPage(page.id));
+
+    // The bar outlives this screen.
+    final router = GoRouter.of(context);
+    unawaited(router.pushReplacement('/list/$listId'));
+    showListBar(
+      _messenger,
+      'Converted. The note is in Trash',
+      onUndo: () {
+        write(pages.restorePage(page.id));
+        write(pages.trashPage(listId));
+        if (router.state.uri.path == '/list/$listId') {
+          unawaited(router.pushReplacement('/note/${page.id}'));
+        }
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -521,6 +613,11 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
                 onTap: () => unawaited(_move()),
                 child: const Text('Move to folder'),
               ),
+              if (_canConvert)
+                PopupMenuItem<void>(
+                  onTap: () => unawaited(_convert()),
+                  child: const Text('Convert to shopping list'),
+                ),
               PopupMenuItem<void>(
                 onTap: () => unawaited(_delete()),
                 child: const Text('Delete'),
