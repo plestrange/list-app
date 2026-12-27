@@ -103,6 +103,8 @@ class _ChecklistRunViewState extends State<ChecklistRunView> {
           onTapOutside: (_) {},
           decoration: const InputDecoration(
             isCollapsed: true,
+            // Laptops use a tighter density, which would shift the text up.
+            visualDensity: VisualDensity.standard,
             contentPadding: EdgeInsets.symmetric(vertical: 6),
             border: InputBorder.none,
           ),

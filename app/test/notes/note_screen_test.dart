@@ -866,6 +866,26 @@ void main() {
       expect(find.byTooltip('Show checked'), findsOneWidget);
     });
 
+    testWidgets(
+      'an item\'s text stays put when editing starts',
+      (tester) async {
+        await openNote(tester, '- [ ] milk\n- [ ] eggs');
+        final before = tester.getTopLeft(find.text('milk')).dy;
+        final next = tester.getTopLeft(find.text('eggs')).dy;
+        await tapText(tester, 'milk');
+        final editable = find.descendant(
+          of: item(),
+          matching: find.byType(EditableText),
+        );
+        expect(tester.getTopLeft(editable).dy, moreOrLessEquals(before));
+        expect(tester.getTopLeft(find.text('eggs')).dy, moreOrLessEquals(next));
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.android,
+        TargetPlatform.macOS,
+      }),
+    );
+
     testWidgets('the field takes several pasted lines on the web', (
       tester,
     ) async {
