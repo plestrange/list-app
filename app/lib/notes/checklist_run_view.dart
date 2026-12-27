@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
+import 'checklist_editor.dart';
 import 'markdown_tasks.dart';
 
 /// One checklist in a note's formatted view: unticked items in their written
@@ -10,12 +12,14 @@ class ChecklistRunView extends StatefulWidget {
   const ChecklistRunView({
     super.key,
     required this.run,
-    required this.onToggle,
+    required this.editor,
     required this.markdownBuilder,
   });
 
+  static const itemFieldKey = ValueKey('note-item');
+
   final ChecklistRun run;
-  final void Function(int taskIndex) onToggle;
+  final ChecklistEditor editor;
 
   /// Renders an item's text (it may hold links or bold) in [style].
   final Widget Function(String text, TextStyle? style) markdownBuilder;
@@ -44,19 +48,75 @@ class _ChecklistRunViewState extends State<ChecklistRunView> {
             value: item.checked,
             visualDensity: VisualDensity.compact,
             materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            onChanged: (_) => widget.onToggle(item.index),
+            onChanged: (_) => widget.editor.tick(item.index),
           ),
-          const SizedBox(width: 4),
           Expanded(
-            child: Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: widget.markdownBuilder(item.text, style),
-            ),
+            child: item.index == widget.editor.editing
+                ? _field(style)
+                : GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => widget.editor.edit(item.index),
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 4, top: 6),
+                      child: widget.markdownBuilder(item.text, style),
+                    ),
+                  ),
           ),
         ],
       ),
     );
   }
+
+  /// The item being edited. The guard space at its start stands in for the
+  /// gap after the box.
+  Widget _field(TextStyle? style) {
+    final editor = widget.editor;
+    return CallbackShortcuts(
+      key: ChecklistRunView.itemFieldKey,
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.tab): editor.indent,
+        const SingleActivator(LogicalKeyboardKey.tab, shift: true):
+            editor.outdent,
+      },
+      child: TextField(
+        key: editor.fieldKey,
+        controller: editor.field,
+        focusNode: editor.focus,
+        style: style,
+        // Wraps, but Enter is an action rather than a new line.
+        maxLines: null,
+        keyboardType: TextInputType.text,
+        textInputAction: TextInputAction.next,
+        textCapitalization: TextCapitalization.sentences,
+        onEditingComplete: editor.enter,
+        // The note decides what a tap outside does; by default the web would
+        // end editing before the tap arrived.
+        onTapOutside: (_) {},
+        decoration: const InputDecoration(
+          isCollapsed: true,
+          contentPadding: EdgeInsets.symmetric(vertical: 6),
+          border: InputBorder.none,
+        ),
+      ),
+    );
+  }
+
+  Widget _addItem(TextStyle? style) => InkWell(
+    onTap: () => widget.editor.add(widget.run.items.first.index),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        children: [
+          SizedBox(
+            width: _boxWidth,
+            child: Icon(Icons.add, color: style?.color, size: 20),
+          ),
+          const SizedBox(width: 4),
+          Expanded(child: Text('Add item', style: style)),
+        ],
+      ),
+    ),
+  );
 
   /// The name of an open item, above the ticked ones under it.
   Widget _label(int at, TextStyle? style) => Padding(
@@ -84,6 +144,7 @@ class _ChecklistRunViewState extends State<ChecklistRunView> {
       children: [
         for (final at in run.open)
           _row(at, run.items[at].checked ? checkedStyle : openStyle),
+        _addItem(labelStyle),
         if (folded.isNotEmpty)
           Tooltip(
             message: _showChecked ? 'Hide checked' : 'Show checked',

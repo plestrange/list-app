@@ -10,8 +10,9 @@ import '../data/models.dart';
 import '../data/page_repository.dart';
 import '../folders/trash_undo.dart';
 import 'draft_store.dart';
-import 'checklist_edit.dart';
+import 'checklist_editor.dart';
 import 'checklist_run_view.dart';
+import 'item_bar.dart';
 import 'markdown_tasks.dart';
 import 'move_to_folder.dart';
 import 'note_saver.dart';
@@ -32,6 +33,7 @@ class NoteScreen extends ConsumerStatefulWidget {
 
   static const titleFieldKey = ValueKey('note-title');
   static const bodyFieldKey = ValueKey('note-body');
+  static const itemFieldKey = ChecklistRunView.itemFieldKey;
   static const titlePause = Duration(milliseconds: 600);
   static const bodyPause = Duration(milliseconds: 800);
 
@@ -42,6 +44,13 @@ class NoteScreen extends ConsumerStatefulWidget {
 class _NoteScreenState extends ConsumerState<NoteScreen> {
   final _title = TextEditingController();
   final _body = TextEditingController();
+  late final _checklist = ChecklistEditor(
+    read: () => _body.text,
+    write: (body, {required now}) {
+      _body.text = body;
+      if (now) _saveBody();
+    },
+  );
   late final NoteSaver _saver;
   late final PageRepository _pages;
   late ScaffoldMessengerState _messenger;
@@ -133,6 +142,7 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
     );
     _body.addListener(_bodyChanged);
     _title.addListener(_titleChanged);
+    _checklist.addListener(_checklistChanged);
     _lifecycle = AppLifecycleListener(
       onHide: _saveNow,
       onPause: _saveNow,
@@ -160,9 +170,13 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
   @override
   void dispose() {
     _lifecycle.dispose();
+    _checklist
+      ..removeListener(_checklistChanged)
+      ..finish();
     _saveNow();
     unawaited(_copies.cancel());
     unawaited(_landed.cancel());
+    _checklist.dispose();
     _title.dispose();
     _body.dispose();
     super.dispose();
@@ -228,6 +242,7 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
     _mySaveIds.add(draft.saveId);
     _tooLong = false;
     _body.text = draft.body;
+    _checklist.reset();
     _refused = _page?.saveId != draft.saveId;
     unawaited(
       _saver.reconcile().catchError(
@@ -242,6 +257,7 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
     _baseSaveId = page.saveId;
     _tooLong = false;
     _body.text = page.body;
+    _checklist.reset();
   }
 
   void _bodyChanged() {
@@ -404,16 +420,30 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
   }
 
   void _setEditing(bool editing) {
+    _checklist.finish();
     if (!editing) _saveBody();
     setState(() => _editing = editing);
   }
 
-  void _toggleTask(int index) {
-    final next = tickItem(_body.text, index);
-    if (next == _body.text) return;
-    _body.text = next;
-    _saveBody();
+  int? _shownItem;
+
+  void _checklistChanged() {
+    if (!mounted) return;
     setState(() {});
+    // The field moves between rows without the scrolling that typing gets.
+    if (_checklist.editing == _shownItem) return;
+    _shownItem = _checklist.editing;
+    if (_shownItem == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final field = _checklist.fieldKey.currentContext;
+      if (field == null || !field.mounted) return;
+      for (final policy in [
+        ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+        ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+      ]) {
+        unawaited(Scrollable.ensureVisible(field, alignmentPolicy: policy));
+      }
+    });
   }
 
   Future<void> _move() async {
@@ -425,6 +455,7 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
     final page = _page;
     if (page == null) return;
     // Save what was typed first; the page is gone from the lists after this.
+    _checklist.finish();
     _saveBody();
     _saveTitle();
     await trashAndLeave(context, _pages, page.id);
@@ -504,6 +535,7 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
               ),
             ),
           Expanded(child: _editing ? _editor() : _formatted(theme)),
+          if (_checklist.editing != null) ItemBar(editor: _checklist),
         ],
       ),
     );
@@ -570,7 +602,7 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
         case ChecklistRun():
           return ChecklistRunView(
             run: part,
-            onToggle: _toggleTask,
+            editor: _checklist,
             markdownBuilder: (text, style) => markdown(text, style: style),
           );
         case MarkdownSegment(:final text, :final taskIndexes):
@@ -589,7 +621,7 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
               value: value,
               visualDensity: VisualDensity.compact,
               materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              onChanged: (_) => _toggleTask(index),
+              onChanged: (_) => _checklist.tick(index),
             );
           }
 
@@ -605,10 +637,11 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: () => _setEditing(true),
+      onTap: () =>
+          _checklist.editing == null ? _setEditing(true) : _checklist.finish(),
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-        child: _body.text.isEmpty
+        child: _checklist.shown.isEmpty
             ? Text(
                 'Tap to write',
                 style: theme.textTheme.bodyLarge?.copyWith(
@@ -618,7 +651,9 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  for (final (i, part) in splitForView(_body.text).indexed)
+                  for (final (i, part) in splitForView(
+                    _checklist.shown,
+                  ).indexed)
                     segment(i, part),
                 ],
               ),

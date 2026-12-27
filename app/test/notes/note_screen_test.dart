@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lists/data/page_repository.dart';
 import 'package:lists/notes/draft_store.dart';
@@ -525,6 +526,281 @@ void main() {
     );
     expect(find.text('✓ 2 checked'), findsOneWidget);
     expect(boxes(tester), [false]);
+  });
+
+  group('editing a checklist in place', () {
+    Finder item() => find.descendant(
+      of: find.byKey(NoteScreen.itemFieldKey),
+      matching: find.byType(TextField),
+    );
+    String field(WidgetTester tester) =>
+        tester.widget<TextField>(item()).controller!.text;
+    Future<String> saved() async =>
+        (await _doc(_lastDb!, 'p1'))['body']! as String;
+    Future<void> tapText(WidgetTester tester, String text) async {
+      await tester.tap(find.text(text));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> enter(WidgetTester tester) async {
+      await tester.testTextInput.receiveAction(TextInputAction.next);
+      await tester.pumpAndSettle();
+    }
+
+    bool enabled(WidgetTester tester, String label) => tester
+        .widget<ButtonStyleButton>(
+          find.ancestor(
+            of: find.text(label),
+            matching: find.bySubtype<ButtonStyleButton>(),
+          ),
+        )
+        .enabled;
+
+    testWidgets('+ Add item: typing and Enter add items one after another', (
+      tester,
+    ) async {
+      await openNote(tester, '- [ ] a');
+      await tapText(tester, 'Add item');
+      await tester.enterText(item(), ' b');
+      await enter(tester);
+      expect(field(tester), ' ');
+      await tester.enterText(item(), ' c');
+      await tapText(tester, 'Done');
+      await _waitForSave(tester);
+      expect(await saved(), '- [ ] a\n- [ ] b\n- [ ] c');
+      expect(item(), findsNothing);
+      expect(_body, findsNothing);
+    });
+
+    testWidgets('+ Add item shows above the fold on a list that is all '
+        'ticked', (tester) async {
+      await openNote(tester, '- [x] a');
+      expect(
+        tester.getTopLeft(find.text('Add item')).dy,
+        lessThan(tester.getTopLeft(find.text('✓ 1 checked')).dy),
+      );
+      await tapText(tester, 'Add item');
+      await tester.enterText(item(), ' b');
+      await _waitForSave(tester);
+      expect(await saved(), '- [x] a\n- [ ] b');
+    });
+
+    testWidgets('tapping an item edits it in place', (tester) async {
+      await openNote(tester, '- [ ] **milk**\n- [ ] eggs');
+      await tapText(tester, 'milk');
+      expect(field(tester), ' **milk**');
+      expect(_body, findsNothing);
+      await tester.enterText(item(), ' oat milk');
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(await saved(), '- [ ] **milk**\n- [ ] eggs');
+      await _waitForSave(tester);
+      expect(await saved(), '- [ ] oat milk\n- [ ] eggs');
+      expect(field(tester), ' oat milk');
+    });
+
+    testWidgets('Indent and Outdent save at once and keep editing', (
+      tester,
+    ) async {
+      await openNote(tester, '- [ ] a\n- [ ] b');
+      await tapText(tester, 'a');
+      expect(enabled(tester, 'Indent'), isFalse);
+      expect(enabled(tester, 'Outdent'), isFalse);
+      await tapText(tester, 'b');
+      expect(enabled(tester, 'Indent'), isTrue);
+      final before = tester.getTopLeft(item()).dx;
+      await tapText(tester, 'Indent');
+      expect(await saved(), '- [ ] a\n  - [ ] b');
+      expect(tester.getTopLeft(item()).dx, before + 24);
+      expect(enabled(tester, 'Indent'), isFalse);
+      await tapText(tester, 'Outdent');
+      expect(await saved(), '- [ ] a\n- [ ] b');
+      expect(field(tester), ' b');
+    });
+
+    testWidgets('Tab and Shift+Tab indent and outdent', (tester) async {
+      await openNote(tester, '- [ ] a\n- [ ] b');
+      await tapText(tester, 'b');
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      expect(await saved(), '- [ ] a\n  - [ ] b');
+      // There's nowhere further in, and the focus stays.
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      expect(field(tester), ' b');
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pumpAndSettle();
+      expect(await saved(), '- [ ] a\n- [ ] b');
+      expect(field(tester), ' b');
+    });
+
+    testWidgets('tapping outside while editing only stops editing', (
+      tester,
+    ) async {
+      await openNote(tester, '- [ ] a\n\nPlan');
+      await tapText(tester, 'a');
+      final plan = find.descendant(
+        of: find.byType(SingleChildScrollView),
+        matching: find.text('Plan'),
+      );
+      await tester.tap(plan);
+      await tester.pumpAndSettle();
+      expect(item(), findsNothing);
+      expect(_body, findsNothing);
+      await tester.tap(plan);
+      await tester.pumpAndSettle();
+      expect(_body, findsOneWidget);
+    });
+
+    testWidgets('ticking another item while editing keeps both changes', (
+      tester,
+    ) async {
+      await openNote(tester, '- [ ] a\n- [ ] b');
+      await tapText(tester, 'a');
+      await tester.enterText(item(), ' z');
+      await tester.pump();
+      await tester.tap(find.byType(Checkbox).last);
+      await _waitForSave(tester);
+      expect(await saved(), '- [ ] z\n- [x] b');
+    });
+
+    testWidgets('an item inside the fold can be edited', (tester) async {
+      await openNote(tester, '- [x] a\n- [ ] b');
+      await tester.tap(find.byTooltip('Show checked'));
+      await tester.pumpAndSettle();
+      await tapText(tester, 'a');
+      await tester.enterText(item(), ' z');
+      await enter(tester);
+      expect(item(), findsNothing);
+      await _waitForSave(tester);
+      expect(await saved(), '- [x] z\n- [ ] b');
+    });
+
+    testWidgets('a link in an item opens without editing it', (tester) async {
+      await openNote(tester, '- [ ] [shop](nowhere:x)');
+      await tapText(tester, 'shop');
+      expect(item(), findsNothing);
+      expect(await saved(), '- [ ] [shop](nowhere:x)');
+    });
+
+    testWidgets('clearing an item and closing the note leaves no blank '
+        'line', (tester) async {
+      await openNote(tester, '- [ ] a\n- [ ] b');
+      await tapText(tester, 'b');
+      await tester.enterText(item(), ' ');
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(await saved(), '- [ ] a');
+    });
+
+    testWidgets('the pencil shows the raw text without the blank item', (
+      tester,
+    ) async {
+      await openNote(tester, '- [ ] a');
+      await tapText(tester, 'Add item');
+      await _edit(tester);
+      expect(_editorText(tester), '- [ ] a');
+    });
+
+    testWidgets('a remote save with nothing unsaved ends editing', (
+      tester,
+    ) async {
+      await openNote(tester, '- [ ] a');
+      await tapText(tester, 'a');
+      await _lastDb!.collection('pages').doc('p1').update({
+        'body': '- [ ] theirs\n- [ ] a',
+        'saveId': 'r1',
+        'baseSaveId': 's0',
+      });
+      await tester.pumpAndSettle();
+      expect(item(), findsNothing);
+      expect(find.text('theirs'), findsOneWidget);
+      expect(await saved(), '- [ ] theirs\n- [ ] a');
+    });
+
+    testWidgets('typing refused for a remote save is kept as a copy', (
+      tester,
+    ) async {
+      final env = _Refusing(await memberDb());
+      await env.pump(tester);
+      await env.db.collection('pages').doc('p1').update({'body': '- [ ] a'});
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Plan'));
+      await tester.pumpAndSettle();
+      await tapText(tester, 'a');
+      await tester.enterText(item(), ' mine');
+      await _waitForSave(tester);
+      expect((await env.copies()).single['body'], '- [ ] mine');
+      expect(item(), findsNothing);
+      expect(find.text('theirs'), findsOneWidget);
+    });
+
+    testWidgets('a waiting draft loaded mid-edit ends editing', (tester) async {
+      final env = _Refusing(await memberDb())..online = false;
+      env.pages.onSave = null;
+      await env.pump(tester);
+      await env.db.collection('pages').doc('p1').update({'body': '- [ ] a'});
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Plan'));
+      await tester.pumpAndSettle();
+      await tapText(tester, 'a');
+      await env.drafts.write(
+        const NoteDraft(
+          pageId: 'p1',
+          body: 'waiting text',
+          baseSaveId: 's0',
+          saveId: 'w1',
+        ),
+      );
+      await tester.enterText(item(), ' mine');
+      await _waitForSave(tester);
+      expect(item(), findsNothing);
+      expect(find.text('waiting text'), findsOneWidget);
+      expect((await env.copies()).single['body'], '- [ ] mine');
+    });
+
+    testWidgets('a new item is scrolled into view', (tester) async {
+      await openNote(
+        tester,
+        [for (var i = 0; i < 60; i++) '- [ ] item $i'].join('\n'),
+      );
+      await tester.ensureVisible(find.text('Add item'));
+      await tester.pumpAndSettle();
+      await tapText(tester, 'Add item');
+      for (var i = 0; i < 5; i++) {
+        await tester.enterText(item(), ' more $i');
+        await enter(tester);
+      }
+      expect(
+        tester.getBottomLeft(item()).dy,
+        lessThanOrEqualTo(tester.getTopLeft(find.text('Done')).dy),
+      );
+    });
+
+    testWidgets('a long item wraps at double text size, shown and edited', (
+      tester,
+    ) async {
+      final long = ('long item ' * 12).trim();
+      await openNote(tester, '- [ ] a\n  - [ ] $long');
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final shown = tester.getSize(find.text(long)).height;
+      expect(shown, greaterThan(100));
+      // Its middle is below the screen.
+      await tester.tapAt(
+        tester.getTopLeft(find.text(long)) + const Offset(20, 10),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(tester.getSize(item()).height, closeTo(shown, 60));
+    });
   });
 
   testWidgets('a remote save arriving during unsaved typing does not change '
