@@ -9,7 +9,7 @@ final _www = RegExp(r'^www\.(?=[^.]+\.)', caseSensitive: false);
 String shortLinkLabel(String url) {
   final scheme = _scheme.firstMatch(url)?.end ?? 0;
   final uri = Uri.tryParse(scheme == 0 ? 'http://$url' : url);
-  if (uri == null) return url;
+  if (uri == null || uri.host.isEmpty) return url;
 
   // Taken from the text: Uri would escape characters again.
   final address = url.substring(scheme);
@@ -34,8 +34,8 @@ String shortLinkLabel(String url) {
 
 final _maybeLink = RegExp(r'://|www\.', caseSensitive: false);
 
-/// [line] of Markdown, still as raw text, with its bare links shortened. The
-/// links are the ones the note view finds.
+/// [line] of Markdown, still as raw text, with its bare links shortened,
+/// as the note view shows them. Links in angle brackets stay as written.
 String shortenLinks(String line) {
   // Home rebuilds its cards often, and few lines have a link.
   if (!_maybeLink.hasMatch(line)) return line;

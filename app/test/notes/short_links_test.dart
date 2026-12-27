@@ -26,6 +26,7 @@ void main() {
       'https://www.com/': 'www.com',
       // Can't be read, or read two ways: left alone.
       'https://[bad': 'https://[bad',
+      'https://': 'https://',
       r'https://example.net\@homedepot.com/':
           r'https://example.net\@homedepot.com/',
     };
