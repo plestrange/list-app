@@ -129,6 +129,48 @@ ItemEdit? outdentItem(String body, int index) {
   return list.moveGroup(list.run.groupEnd(parent), depths[parent]);
 }
 
+/// Moves item [index], with everything under it, to just above the open item
+/// [before], at that item's level; null moves it to the end of the checklist,
+/// at the top level. Its old place keeps its old level.
+String moveItem(String body, int index, {required int? before}) {
+  final list = _Lines.of(body, index)!;
+  final run = list.run;
+  final to = before == null ? null : before - list.first;
+  final end = run.groupEnd(list.at);
+  final below = run.open.where((k) => k >= end).firstOrNull;
+  if (to == below || (to != null && to >= list.at && to < end)) return body;
+  return list
+      .moveGroup(to ?? run.items.length, to == null ? 0 : run.depths[to])
+      .body;
+}
+
+/// The open item that row [from] of [run]'s open rows lands above when moved to
+/// row [to] (counted with [from] taken out), or null for the end. A landing
+/// among the item's own sub-items is its old place when [dragged] there. Moved
+/// down a step by a screen reader, it goes past the next item instead.
+int? landingBefore(
+  ChecklistRun run,
+  int from,
+  int to, {
+  required bool dragged,
+}) {
+  final at = run.open[from];
+  final end = run.groupEnd(at);
+  final others = [...run.open]..removeAt(from);
+  int? before = to < others.length ? others[to] : null;
+  final below = others.where((k) => k >= end);
+  if (dragged) {
+    if (before != null && before > at && before < end) {
+      before = below.firstOrNull;
+    }
+  } else if (to > from &&
+      before != null &&
+      before <= (below.firstOrNull ?? end)) {
+    before = below.skip(1).firstOrNull;
+  }
+  return before == null ? null : run.items[before].index;
+}
+
 String _withoutReturn(String s) =>
     s.endsWith('\r') ? s.substring(0, s.length - 1) : s;
 

@@ -120,6 +120,33 @@ class ChecklistEditor extends ChangeNotifier {
     _stop();
   }
 
+  /// Moves item [index] to above the open item [before] (null: to the end of
+  /// its checklist), ending any editing.
+  void move(int index, {required int? before}) {
+    var target = before;
+    if (_editing case final edited? when _isBlank && target != null) {
+      if (target == edited) {
+        // The blank item is about to go: land above what follows it.
+        final (:run, :at) = findInRun(shown, edited)!;
+        final next = run.open.where((k) => k > at).firstOrNull;
+        target = next == null ? null : run.items[next].index;
+      }
+      if (target != null && target > edited) target--;
+    }
+    final settled = _settle(index);
+    if (settled != null) {
+      final next = moveItem(_read(), settled, before: target);
+      if (next != _read()) _write(next, now: true);
+    }
+    _stop();
+  }
+
+  /// Hides the cursor's handle and the copy and paste menu, which can't follow
+  /// an item being dragged.
+  void hideHandles() {
+    focus.context?.findAncestorStateOfType<EditableTextState>()?.hideToolbar();
+  }
+
   /// Ends editing, removing the item if it's blank.
   void finish() {
     if (_editing == null) return;

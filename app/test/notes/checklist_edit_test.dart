@@ -149,10 +149,23 @@ void main() {
         check('indent', indentItem(body, i)?.body, 0);
         check('outdent', outdentItem(body, i)?.body, 0);
 
+        final (:run, at: _) = findInRun(body, i)!;
+        for (final before in [
+          null,
+          for (final at in run.open) run.items[at].index,
+        ]) {
+          final moved = moveItem(body, i, before: before);
+          check('move above $before,', moved, 0);
+          // The first line is always at the top level.
+          expect([
+            for (final r in runs(moved)) r.depths.first,
+          ], everyElement(0));
+        }
+
         // The item's own depth moves by one, and its group's with it.
         List<int> depthsFrom(String text, int index) {
-          final (:run, :at) = findInRun(text, index)!;
-          return run.depths.sublist(at, run.groupEnd(at));
+          final (run: r, :at) = findInRun(text, index)!;
+          return r.depths.sublist(at, r.groupEnd(at));
         }
 
         final group = depthsFrom(body, i);
@@ -169,5 +182,69 @@ void main() {
         expect(depthsFrom(added.body, added.index), [0]);
       }
     }
+  });
+
+  test('moveItem takes the group and the level of what it lands above', () {
+    const body = '- [ ] a\n- [ ] b\n  - [x] b1\n- [ ] c\n  - [ ] c1';
+    expect(
+      moveItem(body, 1, before: 0),
+      '- [ ] b\n  - [x] b1\n- [ ] a\n- [ ] c\n  - [ ] c1',
+    );
+    expect(
+      moveItem(body, 1, before: 4),
+      '- [ ] a\n- [ ] c\n  - [ ] b\n    - [x] b1\n  - [ ] c1',
+    );
+    expect(
+      moveItem(body, 4, before: 0),
+      '- [ ] c1\n- [ ] a\n- [ ] b\n  - [x] b1\n- [ ] c',
+    );
+    expect(
+      moveItem(body, 0, before: null),
+      '- [ ] b\n  - [x] b1\n- [ ] c\n  - [ ] c1\n- [ ] a',
+    );
+  });
+
+  test('dropping an item where it was changes nothing, its level '
+      'included', () {
+    const body = '- [ ] a\n  - [ ] b\n- [x] x\n- [ ] c\n  - [ ] d';
+    expect(moveItem(body, 1, before: 3), body);
+    expect(moveItem(body, 4, before: null), body);
+    expect(moveItem(body, 0, before: 1), body);
+  });
+
+  test('ticked items elsewhere stay put', () {
+    expect(
+      moveItem('- [x] x\n- [ ] a\n- [x] y\n- [ ] b', 3, before: 1),
+      '- [x] x\n- [ ] b\n- [ ] a\n- [x] y',
+    );
+  });
+
+  test('landingBefore reads the row numbers a list reports', () {
+    // Rows: a, a1, a2, b, c. Task indexes match, bar the ticked one at 3.
+    final run =
+        splitForView(
+              '- [ ] a\n  - [ ] a1\n  - [ ] a2\n  - [x] a3\n- [ ] b\n- [ ] c',
+            ).single
+            as ChecklistRun;
+    final (b, c) = (4, 5);
+    // Among its own sub-items: its old place, or a step past b.
+    expect(landingBefore(run, 0, 1, dragged: true), b);
+    expect(landingBefore(run, 0, 0, dragged: true), b);
+    expect(landingBefore(run, 0, 1, dragged: false), c);
+    expect(landingBefore(run, 0, 3, dragged: true), c);
+    expect(landingBefore(run, 0, 4, dragged: true), null);
+    expect(landingBefore(run, 3, 1, dragged: true), 1);
+    expect(landingBefore(run, 4, 0, dragged: false), 0);
+  });
+
+  test('landingBefore goes a step past the next item with one sub-item', () {
+    final run =
+        splitForView('- [ ] a\n  - [ ] a1\n- [ ] b\n- [ ] c').single
+            as ChecklistRun;
+    expect(landingBefore(run, 0, 1, dragged: false), 3);
+    expect(landingBefore(run, 0, 1, dragged: true), 2);
+    expect(landingBefore(run, 0, 3, dragged: false), null);
+    expect(landingBefore(run, 2, 3, dragged: false), null);
+    expect(landingBefore(run, 3, 2, dragged: false), 2);
   });
 }
