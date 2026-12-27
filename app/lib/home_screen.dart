@@ -21,8 +21,25 @@ const _railWidth = 600.0;
 
 /// The home screen: its tabs, the folder sections of the one showing, and the
 /// top bar.
-class HomeScreen extends ConsumerWidget {
+class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
+
+  @override
+  ConsumerState<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends ConsumerState<HomeScreen> {
+  /// Keeps the sections when the phone is turned and they move beside the tabs: a
+  /// dialog opened from one still has to act when it closes.
+  final _sectionsKey = GlobalKey();
+
+  /// The menu + opens on Everything.
+  final _menu = MenuController();
+  bool _menuOpen = false;
+
+  void _menuChanged({required bool open}) {
+    if (mounted) setState(() => _menuOpen = open);
+  }
 
   static const _icons = {
     HomeTab.everything: (Icons.dashboard_outlined, Icons.dashboard),
@@ -31,64 +48,67 @@ class HomeScreen extends ConsumerWidget {
   };
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     // Not waited for: until the stored tab is read, this is Everything.
     final tab = ref.watch(homeTabProvider).value ?? HomeTab.everything;
     void pick(int i) =>
         unawaited(ref.read(homeTabProvider.notifier).pick(HomeTab.values[i]));
-    final sections = HomeSections(tab: tab);
-    // The width home gets, which a wide window caps.
-    return LayoutBuilder(
-      builder: (context, constraints) => constraints.maxWidth < _railWidth
-          ? _scaffold(
-              context,
-              ref,
-              tab,
-              body: sections,
-              bottom: NavigationBar(
-                selectedIndex: tab.index,
-                onDestinationSelected: pick,
-                destinations: [
-                  for (final t in HomeTab.values)
-                    NavigationDestination(
-                      icon: Icon(_icons[t]!.$1),
-                      selectedIcon: Icon(_icons[t]!.$2),
-                      label: t.label,
+    final sections = HomeSections(key: _sectionsKey, tab: tab);
+    // Back closes the + menu first, as it does the app's other menus.
+    return PopScope(
+      canPop: !_menuOpen,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _menu.close();
+      },
+      // The width home gets, which a wide window caps.
+      child: LayoutBuilder(
+        builder: (context, constraints) => constraints.maxWidth < _railWidth
+            ? _scaffold(
+                tab,
+                body: sections,
+                bottom: NavigationBar(
+                  selectedIndex: tab.index,
+                  onDestinationSelected: pick,
+                  destinations: [
+                    for (final t in HomeTab.values)
+                      NavigationDestination(
+                        icon: Icon(_icons[t]!.$1),
+                        selectedIcon: Icon(_icons[t]!.$2),
+                        label: t.label,
+                      ),
+                  ],
+                ),
+              )
+            : _scaffold(
+                tab,
+                body: Row(
+                  children: [
+                    NavigationRail(
+                      scrollable: true,
+                      labelType: NavigationRailLabelType.all,
+                      selectedIndex: tab.index,
+                      onDestinationSelected: pick,
+                      destinations: [
+                        for (final t in HomeTab.values)
+                          NavigationRailDestination(
+                            icon: Icon(_icons[t]!.$1),
+                            selectedIcon: Icon(_icons[t]!.$2),
+                            label: Text(t.label),
+                          ),
+                      ],
                     ),
-                ],
+                    const VerticalDivider(width: 1),
+                    Expanded(child: sections),
+                  ],
+                ),
               ),
-            )
-          : _scaffold(
-              context,
-              ref,
-              tab,
-              body: Row(
-                children: [
-                  NavigationRail(
-                    scrollable: true,
-                    labelType: NavigationRailLabelType.all,
-                    selectedIndex: tab.index,
-                    onDestinationSelected: pick,
-                    destinations: [
-                      for (final t in HomeTab.values)
-                        NavigationRailDestination(
-                          icon: Icon(_icons[t]!.$1),
-                          selectedIcon: Icon(_icons[t]!.$2),
-                          label: Text(t.label),
-                        ),
-                    ],
-                  ),
-                  const VerticalDivider(width: 1),
-                  Expanded(child: sections),
-                ],
-              ),
-            ),
+      ),
     );
   }
 
   /// The + button: makes [tab]'s kind of page in Unfiled, asking which on
   /// Everything.
-  Widget _add(BuildContext context, WidgetRef ref, HomeTab tab) {
+  Widget _add(HomeTab tab) {
     List<Page> unfiled() {
       final folders = ref.read(foldersProvider).value ?? const <Folder>[];
       final pages = ref.read(allMyPagesProvider).value ?? const <Page>[];
@@ -108,6 +128,9 @@ class HomeScreen extends ConsumerWidget {
       HomeTab.notes => button('New note', note),
       HomeTab.lists => button('New shopping list', list),
       HomeTab.everything => MenuAnchor(
+        controller: _menu,
+        onOpen: () => _menuChanged(open: true),
+        onClose: () => _menuChanged(open: false),
         consumeOutsideTap: true,
         menuChildren: [
           MenuItemButton(
@@ -121,24 +144,18 @@ class HomeScreen extends ConsumerWidget {
             child: const Text('New shopping list'),
           ),
         ],
-        builder: (context, menu, _) =>
+        builder: (_, menu, _) =>
             button('New', () => menu.isOpen ? menu.close() : menu.open()),
       ),
     };
   }
 
-  Widget _scaffold(
-    BuildContext context,
-    WidgetRef ref,
-    HomeTab tab, {
-    required Widget body,
-    Widget? bottom,
-  }) {
+  Widget _scaffold(HomeTab tab, {required Widget body, Widget? bottom}) {
     final user =
         ref.watch(currentUserProvider).value ??
         ref.read(authServiceProvider).current;
     return Scaffold(
-      floatingActionButton: _add(context, ref, tab),
+      floatingActionButton: _add(tab),
       bottomNavigationBar: bottom,
       appBar: AppBar(
         title: Text(tab.label),

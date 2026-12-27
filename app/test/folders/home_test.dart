@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart' hide Page;
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lists/data/folder_repository.dart';
 import 'package:lists/data/models.dart';
@@ -840,6 +841,52 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('New shopping list'), findsNothing);
       expect(find.text('Plans'), findsOneWidget, reason: 'still expanded');
+    });
+
+    testWidgets('Back closes the + menu, not the app', (t) async {
+      final platform = <String>[];
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          platform.add(call.method);
+          return null;
+        },
+      );
+      addTearDown(
+        () => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      await pumpHome(t, db);
+      await t.tap(find.byTooltip('New'));
+      await t.pumpAndSettle();
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(find.text('New shopping list'), findsNothing);
+      expect(platform, isNot(contains('SystemNavigator.pop')));
+      // With the menu closed, Back leaves as before.
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(platform, contains('SystemNavigator.pop'));
+    });
+
+    testWidgets('turning the phone while renaming a folder keeps the name', (
+      t,
+    ) async {
+      await seedMixed();
+      t.view.physicalSize = const Size(400, 800);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      await pumpHome(t, db);
+      await _menu(t, 'a', 'Rename');
+      t.view.physicalSize = const Size(800, 400);
+      await t.pumpAndSettle();
+      await t.enterText(find.byType(TextField), 'House');
+      await t.tap(find.widgetWithText(FilledButton, 'Save'));
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      expect((await db.doc('folders/a').get())['name'], 'House');
     });
 
     testWidgets('+ on Notes makes a note', (t) async {
