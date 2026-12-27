@@ -54,15 +54,23 @@ class _ChecklistRunViewState extends State<ChecklistRunView> {
     }
   }
 
+  /// Moves the dragged row to above [row]. Saved straight away: the list would
+  /// wait for the row to settle, and forget the drop if anything else was
+  /// touched meanwhile.
   void _dropped(int row) {
-    // Dropped in place, nothing more is called. Otherwise the sub-items stay
-    // hidden until the row has settled and `_moved` is called.
-    if (row == _dragging || row == _dragging! + 1) {
+    final from = _dragging;
+    // A quick flick has already called `_moved`.
+    if (from == null) return;
+    _list.currentState?.cancelReorder();
+    if (row == from || row == from + 1) {
       setState(() => _dragging = null);
+    } else {
+      _moved(from, row > from ? row - 1 : row);
     }
   }
 
-  /// Called for a drag, and for a screen reader's move actions.
+  /// Moves row [from] to row [to], counted with [from] taken out. The list
+  /// itself calls this for a screen reader's move actions.
   void _moved(int from, int to) {
     final run = widget.run;
     final before = landingBefore(run, from, to, dragged: _dragging != null);
@@ -110,7 +118,7 @@ class _ChecklistRunViewState extends State<ChecklistRunView> {
   /// The list doesn't say when a drag is cancelled: the phone took over the
   /// touch, or a second finger pressed a handle.
   void _cancelled() {
-    if (_dragging != null) setState(() => _dragging = null);
+    if (mounted && _dragging != null) setState(() => _dragging = null);
   }
 
   Widget _handle(int row, Color color) => Listener(

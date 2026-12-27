@@ -1052,6 +1052,52 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('a drop is kept whatever is touched straight after it', (
+      tester,
+    ) async {
+      for (final (next, expected) in [
+        (handle('d'), '- [ ] b\n- [ ] a\n- [ ] c\n- [ ] d'),
+        (find.byType(Checkbox).last, '- [ ] b\n- [ ] a\n- [ ] c\n- [x] d'),
+        (find.text('Add item'), '- [ ] b\n- [ ] a\n- [ ] c\n- [ ] d'),
+      ]) {
+        await openNote(tester, '- [ ] a\n- [ ] b\n- [ ] c\n- [ ] d');
+        final gesture = await lift(tester, handle('a'), 38);
+        await gesture.up();
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.tap(next);
+        await tester.pumpAndSettle();
+        expect(await saved(), expected);
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets('a quick flick moves an item', (tester) async {
+      await openNote(tester, '- [ ] a\n- [ ] b\n- [ ] c');
+      final gesture = await tester.startGesture(tester.getCenter(handle('a')));
+      // The second move is after the drag has started, in the same frame.
+      await gesture.moveBy(const Offset(0, 19));
+      await gesture.moveBy(const Offset(0, 19));
+      await gesture.up();
+      expect(tester.takeException(), isNull);
+      await tester.pumpAndSettle();
+      expect(await saved(), '- [ ] b\n- [ ] a\n- [ ] c');
+    });
+
+    testWidgets('a touch cancelled after the list has gone does no harm', (
+      tester,
+    ) async {
+      await openNote(tester, '- [ ] a\n- [ ] b');
+      final gesture = await lift(tester, handle('a'), 20);
+      await tester.tap(find.byTooltip('Edit'), pointer: 77);
+      await tester.pumpAndSettle();
+      expect(_body, findsOneWidget);
+      await gesture.cancel();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('tapping a handle does nothing', (tester) async {
       await openNote(tester, '- [ ] a\n- [ ] b');
       await tester.tap(handle('a'));
