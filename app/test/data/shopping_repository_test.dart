@@ -25,6 +25,37 @@ const _entryKeys = {
   'updatedAt',
 };
 
+/// Records how many documents each batch writes, and to which collections.
+class _CountedBatches extends FakeFirebaseFirestore {
+  final batches = <List<String>>[];
+
+  @override
+  WriteBatch batch() {
+    final paths = <String>[];
+    batches.add(paths);
+    return _CountedBatch(super.batch(), paths);
+  }
+}
+
+class _CountedBatch implements WriteBatch {
+  _CountedBatch(this._batch, this._paths);
+
+  final WriteBatch _batch;
+  final List<String> _paths;
+
+  @override
+  void set<T>(DocumentReference<T> document, T data, [SetOptions? options]) {
+    _paths.add(document.parent.id);
+    _batch.set(document, data, options);
+  }
+
+  @override
+  Future<void> commit() => _batch.commit();
+
+  @override
+  Object? noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() {
   late FakeFirebaseFirestore db;
   late PendingDeletes pending;
@@ -92,6 +123,81 @@ void main() {
         'createdAt',
         'updatedAt',
       });
+    });
+
+    const aisles = [
+      RuleAisle(key: 'produce', name: 'Produce', phrases: []),
+      RuleAisle(key: 'dairy-eggs', name: 'Dairy & eggs', phrases: []),
+      RuleAisle(key: 'pantry', name: 'Pantry', phrases: []),
+    ];
+
+    test("with items puts each in its rule's aisle", () async {
+      final id = repo.createList(
+        uid,
+        placement: placement,
+        starterAisles: aisles,
+        toBuy: const [
+          (name: 'milk', ruleAisle: 'dairy-eggs'),
+          (name: 'rags', ruleAisle: null),
+        ],
+        remembered: const ['eggs'],
+      );
+      await pumpEventQueue();
+      final dairy = (await repo.watchAisles(id).first).singleWhere(
+        (a) => a.ruleAisle == 'dairy-eggs',
+      );
+      final entries = await repo.watchEntries(id).first;
+      expect(
+        {for (final e in entries) e.name: e.aisleId},
+        {'milk': dairy.id, 'rags': ''},
+      );
+      for (final e in entries) {
+        final written = (await data('pages/$id/shoppingEntries/${e.id}'))!;
+        expect(written.keys.toSet(), _entryKeys);
+        expect((written['checked'], written['addedBy']), (false, uid));
+      }
+      final remembered = await db.collection('pages/$id/rememberedItems').get();
+      expect([
+        for (final d in remembered.docs) d['name'],
+      ], unorderedEquals(['milk', 'rags', 'eggs']));
+      for (final d in remembered.docs) {
+        expect(d.data().keys.toSet(), {'name', 'lastUsed'});
+      }
+    });
+
+    test("a rule aisle the list doesn't have means Other", () async {
+      final id = repo.createList(
+        uid,
+        placement: placement,
+        toBuy: const [(name: 'milk', ruleAisle: 'dairy-eggs')],
+      );
+      await pumpEventQueue();
+      expect((await repo.watchEntries(id).first).single.aisleId, '');
+    });
+
+    test('450 items all arrive, in batches of at most 200', () async {
+      final counted = _CountedBatches();
+      final id = ShoppingRepository(counted).createList(
+        uid,
+        placement: placement,
+        starterAisles: aisles,
+        toBuy: [
+          for (var i = 0; i < 450; i++) (name: 'item $i', ruleAisle: null),
+        ],
+      );
+      await pumpEventQueue();
+      expect([for (final b in counted.batches) b.length], [200, 200, 54]);
+      expect(counted.batches.first.take(4), [
+        'pages',
+        'aisles',
+        'aisles',
+        'aisles',
+      ]);
+      final page = counted.doc('pages/$id');
+      for (final name in ['shoppingEntries', 'rememberedItems']) {
+        final docs = (await page.collection(name).get()).docs;
+        expect({for (final d in docs) d['name']}, hasLength(450), reason: name);
+      }
     });
 
     test('with no starter aisles has none', () async {

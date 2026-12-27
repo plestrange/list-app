@@ -40,17 +40,23 @@ class ShoppingRepository {
       _page(listId).collection('shoppingEntries');
 
   /// Makes a shopping list with [starterAisles] (or none) and returns its ID.
+  ///
+  /// It starts with the items [toBuy], each in the starter aisle whose key is its
+  /// `ruleAisle` (else in Other). Those and the names in [remembered] are remembered,
+  /// without an aisle: nobody chose one.
   String createList(
     String uid, {
     required Placement placement,
     String title = '',
     List<RuleAisle> starterAisles = const [],
+    List<({String name, String? ruleAisle})> toBuy = const [],
+    List<String> remembered = const [],
   }) {
     final page = _db.collection('pages').doc();
     final aisles = [
       for (final rule in starterAisles) (_aisles(page.id).doc(), rule),
     ];
-    final batch = _db.batch()
+    var batch = _db.batch()
       ..set(page, {
         'kind': PageKind.shopping.name,
         'title': title,
@@ -70,7 +76,31 @@ class ShoppingRepository {
         'updatedAt': FieldValue.serverTimestamp(),
       });
     }
+    // The page goes first: the rules refuse items under a page that isn't there.
+    var writes = 1 + aisles.length;
+    final aisleIds = {for (final (ref, rule) in aisles) rule.key: ref.id};
+    for (final item in toBuy) {
+      if (writes == maxBatchWrites) {
+        _pending.track(batch.commit());
+        batch = _db.batch();
+        writes = 0;
+      }
+      batch.set(
+        _entries(page.id).doc(),
+        _newEntry(
+          uid,
+          name: _cleanName(item.name),
+          // Items are shown alphabetically; nothing sorts by this.
+          position: positionGap,
+          aisleId: aisleIds[item.ruleAisle] ?? '',
+        ),
+      );
+      writes++;
+    }
     _pending.track(batch.commit());
+    for (final name in [for (final item in toBuy) item.name, ...remembered]) {
+      rememberItem(page.id, _cleanName(name));
+    }
     return page.id;
   }
 
@@ -130,22 +160,40 @@ class ShoppingRepository {
     final tags = {...storeIds, ?filterStoreId}.toList();
     final ref = _entries(listId).doc();
     _pending.track(
-      ref.set({
-        'name': clean,
-        'aisleId': aisleId,
-        'note': note,
-        'checked': false,
-        'position': position,
-        'addedBy': uid,
-        'checkedBy': '',
-        ..._storeIdsField(tags),
-        'createdAt': FieldValue.serverTimestamp(),
-        'updatedAt': FieldValue.serverTimestamp(),
-      }),
+      ref.set(
+        _newEntry(
+          uid,
+          name: clean,
+          position: position,
+          aisleId: aisleId,
+          note: note,
+          storeIds: tags,
+        ),
+      ),
     );
     rememberItem(listId, clean, addStoreIds: [?filterStoreId]);
     return ref.id;
   }
+
+  static Map<String, Object?> _newEntry(
+    String uid, {
+    required String name,
+    required double position,
+    String aisleId = '',
+    String note = '',
+    List<String> storeIds = const [],
+  }) => {
+    'name': name,
+    'aisleId': aisleId,
+    'note': note,
+    'checked': false,
+    'position': position,
+    'addedBy': uid,
+    'checkedBy': '',
+    ..._storeIdsField(storeIds),
+    'createdAt': FieldValue.serverTimestamp(),
+    'updatedAt': FieldValue.serverTimestamp(),
+  };
 
   /// Moves [entry] to [position] in the aisle [aisleId] (empty = Other), and
   /// remembers that aisle for next time, unless [remember] is false.
