@@ -11,6 +11,7 @@ import 'data/membership.dart';
 import 'home_screen.dart';
 import 'notes/note_screen.dart';
 import 'search/search_screen.dart';
+import 'shopping/aisles_screen.dart';
 import 'shopping/shopping_list_screen.dart';
 import 'stores/stores_screen.dart';
 import 'trash/trash_screen.dart';
@@ -53,6 +54,11 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/list/:pageId',
         builder: (context, state) =>
             ShoppingListScreen(pageId: state.pathParameters['pageId']!),
+      ),
+      GoRoute(
+        path: '/list/:pageId/aisles',
+        builder: (context, state) =>
+            AislesScreen(pageId: state.pathParameters['pageId']!),
       ),
       GoRoute(
         path: '/stores',

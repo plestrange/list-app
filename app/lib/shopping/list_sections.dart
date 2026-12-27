@@ -20,6 +20,25 @@ List<Aisle> orderedAisles(List<String> order, List<Aisle> aisles) {
   });
 }
 
+/// The order to store after moving the aisle at [from] in [shown] to [to] (its index
+/// once it is taken out, as onReorderItem gives it). IDs in [order] that aren't shown
+/// keep their index there: a deleted aisle may come back with Undo.
+List<String> reorderAisles(
+  List<String> order,
+  List<Aisle> shown,
+  int from,
+  int to,
+) {
+  final ids = [for (final a in shown) a.id];
+  final known = ids.toSet();
+  ids.insert(to, ids.removeAt(from));
+  var next = 0;
+  return [
+    for (final id in order.toSet()) known.contains(id) ? ids[next++] : id,
+    ...ids.skip(next),
+  ];
+}
+
 /// The list as shown: the aisles with something to buy, in the order used at
 /// [storeId] (null = All), then Other. Items are alphabetical
 /// within each, ignoring case and accents (owner, 2026-12-24).

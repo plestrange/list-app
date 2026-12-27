@@ -182,6 +182,10 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
               child: const Text('Rename'),
             ),
             PopupMenuItem<void>(
+              onTap: () => unawaited(context.push('/list/${page.id}/aisles')),
+              child: const Text('Aisles'),
+            ),
+            PopupMenuItem<void>(
               onTap: () => unawaited(context.push('/stores')),
               child: const Text('Stores'),
             ),
