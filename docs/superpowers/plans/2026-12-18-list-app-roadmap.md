@@ -33,6 +33,8 @@ Plan: [2026-12-22-stage-3-keep-import.md](2026-12-22-stage-3-keep-import.md) · 
 
 9b. **Home cards** (added 2026-12-23, after the import; design: [2026-12-23-home-cards-design.md](../specs/2026-12-23-home-cards-design.md), plan: [2026-12-23-home-cards.md](2026-12-23-home-cards.md)): home shows each folder as a collapsible section of two-column preview cards, replacing the separate folder screen. Display only.
 9c. **Checked items in notes** (added 2026-12-23): in a note's formatted view, ticked lines grey out and move into a collapsed "N checked" section at the end of their checklist; the stored text keeps its order. Cards preview unticked items plus "+ N checked".
+9d. **Checklist editing** (added 2026-12-27, before 11b; design: [2026-12-27-checklist-editing-design.md](../specs/2026-12-27-checklist-editing-design.md), plan: [2026-12-27-checklist-editing.md](2026-12-27-checklist-editing.md)): add, edit, indent and tick checklist items in the formatted view; a Checklist button starts one.
+9e. **Dragging checklist items** (added 2026-12-27, same design and plan).
 
 ## Stage 4: Shopping lists
 Design: [2026-12-23-stage-4-shopping-design.md](../specs/2026-12-23-stage-4-shopping-design.md) (order changed 2026-12-23: stores before tabs; data and screens split).

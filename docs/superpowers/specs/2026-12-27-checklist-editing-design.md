@@ -1,6 +1,6 @@
 # Editing checklists in place (design)
 
-Status: draft, waiting for the owner's approval. Date: 2026-12-27.
+Status: approved by the owner, 2026-12-27. Plan: [2026-12-27-checklist-editing.md](../plans/2026-12-27-checklist-editing.md).
 
 App code only: no change to stored data, sync or Firestore rules. Notes stay one Markdown text.
 
