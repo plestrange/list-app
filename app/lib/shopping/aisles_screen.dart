@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart' hide Page;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../data/household_repository.dart';
 import '../data/models.dart';
 import '../data/page_repository.dart';
 import '../data/shopping_models.dart';
@@ -12,8 +13,11 @@ import 'list_bar.dart';
 import 'list_providers.dart';
 import 'list_sections.dart';
 import 'new_aisle.dart';
+import 'store_chips.dart';
+import 'store_filter.dart';
 
-/// One list's aisles: add, rename, reorder and delete them.
+/// One list's aisles: add, rename, reorder and delete them. The order is the list's
+/// own under All, and that store's under its chip; the rest is always the whole list's.
 class AislesScreen extends ConsumerStatefulWidget {
   const AislesScreen({super.key, required this.pageId});
 
@@ -26,6 +30,10 @@ class AislesScreen extends ConsumerStatefulWidget {
 class _AislesScreenState extends ConsumerState<AislesScreen> {
   late final _repo = ref.read(shoppingRepositoryProvider);
 
+  /// The store chosen here (a null ID = All), apart from the list's own filter; null
+  /// until a chip is tapped, and the list's filter counts.
+  ({String? id})? _picked;
+
   String get _listId => widget.pageId;
 
   @override
@@ -35,6 +43,13 @@ class _AislesScreenState extends ConsumerState<AislesScreen> {
     // Watched so that deleting can count them.
     final entries = ref.watch(entriesProvider(_listId));
     final rules = ref.watch(aisleRulesProvider);
+    final filter = ref.watch(storeFilterProvider(_listId));
+    final stores = ref.watch(storesProvider);
+    // Waited for, so that no drag changes the wrong order.
+    final (ready: storesReady, :store) = pickedStore(switch (_picked) {
+      final picked? => AsyncData(picked.id),
+      null => filter,
+    }, stores);
 
     Page? page;
     for (final p in pages.value ?? const <Page>[]) {
@@ -46,13 +61,32 @@ class _AislesScreenState extends ConsumerState<AislesScreen> {
     if ([aisles, entries].any((s) => s.hasError && !s.hasValue)) {
       return _scaffold(_message("Couldn't load the aisles"));
     }
-    if (rules.isLoading || !aisles.hasValue || !entries.hasValue) {
+    if (rules.isLoading ||
+        !storesReady ||
+        !aisles.hasValue ||
+        !entries.hasValue) {
       return _scaffold(_spinner);
     }
-    final order = page.defaultAisleOrder;
+    final order = page.aisleOrderFor(store?.id);
     final shown = orderedAisles(order, aisles.value!);
     return _scaffold(
-      shown.isEmpty ? _message('No aisles yet') : _list(order, shown),
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          StoreChips(
+            listId: _listId,
+            selected: store,
+            onPick: (id) => setState(() => _picked = (id: id)),
+          ),
+          if (stores.value case final all? when all.isNotEmpty)
+            _whoseOrder(store, page.storeAisleOrders[store?.id]),
+          Expanded(
+            child: shown.isEmpty
+                ? _message('No aisles yet')
+                : _list(order, shown, store),
+          ),
+        ],
+      ),
       canAdd: true,
     );
   }
@@ -87,8 +121,51 @@ class _AislesScreenState extends ConsumerState<AislesScreen> {
     );
   }
 
-  /// [shown] are the aisles as [order] puts them.
-  Widget _list(List<String> order, List<Aisle> shown) {
+  /// Says whose order is showing. [own] is [store]'s, once it has one.
+  Widget _whoseOrder(Store? store, List<String>? own) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text(
+            store == null
+                ? "The list's order, for All and stores without their own"
+                : own == null
+                ? "Same as the list's order. Drag to change it for "
+                      '${store.name} only'
+                : "${store.name}'s own order",
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          if (store != null && own != null)
+            TextButton(
+              onPressed: () => _followList(store, own),
+              child: const Text("Use the list's order"),
+            ),
+        ],
+      ),
+    );
+  }
+
+  void _followList(Store store, List<String> own) {
+    final (repo, listId) = (_repo, _listId);
+    repo.clearStoreAisleOrder(listId, store.id);
+    _bar(
+      "${store.name} now uses the list's order",
+      onUndo: () => repo.setStoreAisleOrder(listId, store.id, own),
+    );
+  }
+
+  void _reorder(Store? store, List<String> order) => store == null
+      ? _repo.setAisleOrder(_listId, order)
+      : _repo.setStoreAisleOrder(_listId, store.id, order);
+
+  /// [shown] are the aisles as [order] puts them, which is [store]'s (null = All).
+  Widget _list(List<String> order, List<Aisle> shown, Store? store) {
     final muted = Theme.of(context).colorScheme.onSurfaceVariant;
     return ReorderableListView.builder(
       buildDefaultDragHandles: false,
@@ -96,7 +173,7 @@ class _AislesScreenState extends ConsumerState<AislesScreen> {
       padding: const EdgeInsets.only(bottom: 88),
       itemCount: shown.length,
       onReorderItem: (from, to) =>
-          _repo.setAisleOrder(_listId, reorderAisles(order, shown, from, to)),
+          _reorder(store, reorderAisles(order, shown, from, to)),
       itemBuilder: (context, i) {
         final aisle = shown[i];
         return ListTile(

@@ -34,6 +34,26 @@ List<Store> storesUsed(
   for (final r in remembered) ...r.storeIds,
 ], stores);
 
+/// The store [picked] names; null for All, or for one that is gone. Not ready while
+/// the pick loads, nor while a store is picked and the [stores] have neither loaded
+/// nor failed: with none cached, a poor signal can keep them for seconds, and what is
+/// done meanwhile would miss the store. With none picked nothing waits for them.
+({bool ready, Store? store}) pickedStore(
+  AsyncValue<String?> picked,
+  AsyncValue<List<Store>> stores,
+) {
+  final id = picked.value;
+  Store? store;
+  for (final s in stores.value ?? const <Store>[]) {
+    if (s.id == id) store = s;
+  }
+  return (
+    ready:
+        picked.hasValue && (id == null || stores.hasValue || stores.hasError),
+    store: store,
+  );
+}
+
 /// The store each list is filtered to. Kept on this device only.
 abstract class FilterStore {
   Future<String?> read(String listId);

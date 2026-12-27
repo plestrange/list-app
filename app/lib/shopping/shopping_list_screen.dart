@@ -139,19 +139,12 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
     if (streams.any((s) => s.hasError && !s.hasValue)) {
       return _message(const Text("Couldn't open this list"));
     }
-    // The stores are waited for only when one is picked, so that nothing is added
-    // without its tag: with none cached, a poor signal can keep them for seconds.
-    final storesReady =
-        picked.hasValue &&
-        (picked.value == null || stores.hasValue || stores.hasError);
+    // Waited for, so that nothing is added without its tag.
+    final (ready: storesReady, :store) = pickedStore(picked, stores);
     if (rules.isLoading || !storesReady || !streams.every((s) => s.hasValue)) {
       return _message(const CircularProgressIndicator());
     }
     final all = stores.value ?? const <Store>[];
-    Store? store;
-    for (final s in all) {
-      if (s.id == picked.value) store = s;
-    }
     final sections = sectionsOf(page, aisles.value!, [
       for (final e in entries.value!)
         if (showsAt(store?.id, e.storeIds, all)) e,
@@ -210,7 +203,11 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
     body: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        StoreChips(listId: page.id, selected: store),
+        StoreChips(
+          listId: page.id,
+          selected: store,
+          onPick: ref.read(storeFilterProvider(page.id).notifier).pick,
+        ),
         Expanded(
           child: AddBox(
             page: page,

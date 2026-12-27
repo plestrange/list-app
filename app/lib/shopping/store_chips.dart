@@ -9,15 +9,23 @@ import '../stores/new_store.dart';
 import 'list_providers.dart';
 import 'store_filter.dart';
 
-/// Filters the list to one store with one tap: All, the stores used on this list,
+/// Picks one of the list's stores with one tap: All, the stores used on this list,
 /// then + Store for the household's others. Nothing without a household.
 class StoreChips extends ConsumerWidget {
-  const StoreChips({super.key, required this.listId, required this.selected});
+  const StoreChips({
+    super.key,
+    required this.listId,
+    required this.selected,
+    required this.onPick,
+  });
 
   final String listId;
 
   /// Null = All.
   final Store? selected;
+
+  /// Given the ID of the store tapped, or null for All.
+  final void Function(String? storeId) onPick;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -36,8 +44,6 @@ class StoreChips extends ConsumerWidget {
         s.id,
       ?selected?.id,
     };
-    void pick(String? id) =>
-        ref.read(storeFilterProvider(listId).notifier).pick(id);
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -47,14 +53,14 @@ class StoreChips extends ConsumerWidget {
           ChoiceChip(
             label: const Text('All'),
             selected: selected == null,
-            onSelected: (_) => pick(null),
+            onSelected: (_) => onPick(null),
           ),
           for (final s in all)
             if (used.contains(s.id))
               ChoiceChip(
                 label: Text(s.name),
                 selected: s.id == selected?.id,
-                onSelected: (_) => pick(s.id),
+                onSelected: (_) => onPick(s.id),
               ),
           ActionChip(
             label: const Text('+ Store'),
@@ -63,7 +69,7 @@ class StoreChips extends ConsumerWidget {
                     _pickOther(context, ref, [
                       for (final s in all)
                         if (!used.contains(s.id)) s,
-                    ], pick),
+                    ]),
                   )
                 : null,
           ),
@@ -76,7 +82,6 @@ class StoreChips extends ConsumerWidget {
     BuildContext context,
     WidgetRef ref,
     List<Store> others,
-    void Function(String?) pick,
   ) async {
     const newStore = '';
     final chosen = await showModalBottomSheet<String>(
@@ -104,6 +109,6 @@ class StoreChips extends ConsumerWidget {
     final id = chosen == newStore
         ? (await showNewStoreDialog(context, ref))?.id
         : chosen;
-    if (id != null && context.mounted) pick(id);
+    if (id != null && context.mounted) onPick(id);
   }
 }

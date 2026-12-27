@@ -1,8 +1,14 @@
+import 'dart:async';
+
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:lists/data/household_repository.dart';
 import 'package:lists/shopping/add_box.dart';
+import 'package:lists/shopping/store_filter.dart';
 
+import '../fake_auth.dart';
 import '../folders/helpers.dart';
 import 'helpers.dart';
 
@@ -26,8 +32,8 @@ void main() {
   }
 
   /// The Aisles screen, over the list it was opened from.
-  Future<void> openAisles(WidgetTester t) async {
-    await pumpHome(t, db);
+  Future<void> openAisles(WidgetTester t, {FilterStore? filter}) async {
+    await pumpApp(t, signedIn(), db: db, filter: filter);
     await open(t, '/list/groceries');
     await tap(t, find.byTooltip('List menu'));
     await tap(t, find.text('Aisles'));
@@ -182,5 +188,179 @@ void main() {
     await open(t, '/list/nope/aisles');
     expect(find.text('List not found'), findsOneWidget);
     expect(find.text('Add an aisle'), findsNothing);
+  });
+
+  group('with stores', () {
+    setUp(() async {
+      await seedStore(db, 's1', 'Costco', 1024);
+      await seedStore(db, 's2', 'Safeway', 2048);
+      await seedEntry(db, 'apples', aisleId: 'produce', storeIds: ['s1']);
+      await seedEntry(db, 'rice', aisleId: 'pantry', storeIds: ['s1', 's2']);
+    });
+
+    const listOrder = "The list's order, for All and stores without their own";
+    const following =
+        "Same as the list's order. Drag to change it for Costco only";
+    const own = "Costco's own order";
+    const reset = "Use the list's order";
+    FilterStore costco() => MemoryFilterStore({'groceries': 's1'});
+
+    Future<void> giveCostcoItsOwn() => db.doc('pages/groceries').update({
+      'storeAisleOrders.s1': ['pantry', 'produce', 'dairy'],
+    });
+
+    testWidgets('it opens on All when the list is not filtered', (t) async {
+      await openAisles(t);
+      expect(chipSelected(t, 'All'), isTrue);
+      expect(find.text(listOrder), findsOneWidget);
+      expect(find.text(reset), findsNothing);
+    });
+
+    testWidgets('it opens on the store the list is filtered to', (t) async {
+      await openAisles(t, filter: costco());
+      expect(chipSelected(t, 'Costco'), isTrue);
+    });
+
+    testWidgets('the first drag gives the store its own order', (t) async {
+      await openAisles(t, filter: costco());
+      expect(find.text(following), findsOneWidget);
+      expect(find.text(reset), findsNothing);
+      await dragLastToTop(t);
+      final p = await page();
+      expect(p['storeAisleOrders'], {
+        's1': ['pantry', 'produce', 'dairy'],
+      });
+      expect(p['defaultAisleOrder'], ['produce', 'dairy', 'pantry']);
+      expect(find.text(own), findsOneWidget);
+      await tap(t, storeChip('Safeway'));
+      inOrder(t, ['Produce', 'Dairy & eggs', 'Pantry']);
+    });
+
+    testWidgets("the list shows the store's order when filtered to it", (
+      t,
+    ) async {
+      await openAisles(t, filter: costco());
+      await dragLastToTop(t);
+      await back(t);
+      inOrder(t, ['Pantry', 'rice', 'Produce', 'apples']);
+      await tap(t, storeChip('All'));
+      inOrder(t, ['Produce', 'apples', 'Pantry', 'rice']);
+    });
+
+    testWidgets("changing the list's order moves only stores that follow it", (
+      t,
+    ) async {
+      await db.doc('pages/groceries').update({
+        'storeAisleOrders.s1': ['dairy', 'produce', 'pantry'],
+      });
+      await openAisles(t);
+      await dragLastToTop(t);
+      await tap(t, storeChip('Safeway'));
+      inOrder(t, ['Pantry', 'Produce', 'Dairy & eggs']);
+      await tap(t, storeChip('Costco'));
+      inOrder(t, ['Dairy & eggs', 'Produce', 'Pantry']);
+    });
+
+    testWidgets("Use the list's order, with Undo", (t) async {
+      await giveCostcoItsOwn();
+      await openAisles(t, filter: costco());
+      inOrder(t, ['Pantry', 'Produce', 'Dairy & eggs']);
+      await tap(t, find.text(reset));
+      expect((await page())['storeAisleOrders'], isEmpty);
+      inOrder(t, ['Produce', 'Dairy & eggs', 'Pantry']);
+      expect(find.text("Costco now uses the list's order"), findsOneWidget);
+      await tap(t, find.text('Undo'));
+      expect((await page())['storeAisleOrders'], {
+        's1': ['pantry', 'produce', 'dairy'],
+      });
+    });
+
+    testWidgets("a new aisle comes last in a store's own order", (t) async {
+      await giveCostcoItsOwn();
+      await openAisles(t, filter: costco());
+      await addAisle(t, 'Bakery');
+      inOrder(t, ['Pantry', 'Produce', 'Dairy & eggs', 'Bakery']);
+    });
+
+    testWidgets("choosing a chip here leaves the list's filter alone", (
+      t,
+    ) async {
+      await openAisles(t, filter: costco());
+      await tap(t, storeChip('Safeway'));
+      expect(chipSelected(t, 'Safeway'), isTrue);
+      await tap(t, storeChip('All'));
+      expect(chipSelected(t, 'All'), isTrue);
+      await back(t);
+      expect(chipSelected(t, 'Costco'), isTrue);
+    });
+
+    testWidgets('it waits for the saved filter and its store', (t) async {
+      final stores = StreamController<List<Store>>();
+      addTearDown(() => unawaited(stores.close()));
+      await pumpApp(
+        t,
+        signedIn(),
+        db: db,
+        filter: costco(),
+        overrides: [storesProvider.overrideWith((ref) => stores.stream)],
+      );
+      GoRouter.of(t.element(find.byType(Scaffold).first))
+          .push('/list/groceries/aisles')
+          .ignore();
+      for (var i = 0; i < 10; i++) {
+        await t.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.byTooltip('Reorder'), findsNothing);
+      stores.add(const [
+        Store(id: 's1', name: 'Costco', position: 1, createdAt: null),
+      ]);
+      await t.pumpAndSettle();
+      expect(find.byTooltip('Reorder'), findsNWidgets(3));
+      expect(chipSelected(t, 'Costco'), isTrue);
+    });
+
+    testWidgets('it works when the stores fail to load', (t) async {
+      await pumpApp(
+        t,
+        signedIn(),
+        db: db,
+        filter: costco(),
+        overrides: [
+          storesProvider.overrideWith(
+            (ref) => Stream<List<Store>>.error(Exception('refused')),
+          ),
+        ],
+      );
+      await open(t, '/list/groceries/aisles');
+      await dragLastToTop(t);
+      expect((await page())['defaultAisleOrder'], [
+        'pantry',
+        'produce',
+        'dairy',
+      ]);
+      expect(find.text(listOrder), findsNothing);
+    });
+
+    testWidgets('the store showing is deleted: it goes to All', (t) async {
+      await openAisles(t, filter: costco());
+      await db.doc('households/home/stores/s1').delete();
+      await t.pumpAndSettle();
+      expect(chipSelected(t, 'All'), isTrue);
+      expect(find.text(listOrder), findsOneWidget);
+      await dragLastToTop(t);
+      final p = await page();
+      expect(p['defaultAisleOrder'], ['pantry', 'produce', 'dairy']);
+      expect(p.containsKey('storeAisleOrders'), isFalse);
+    });
+
+    testWidgets('without a household nothing is said about stores', (t) async {
+      await db.doc('members/$uid').set({'name': 'Test'});
+      await openAisles(t);
+      expect(find.byType(ChoiceChip), findsNothing);
+      expect(find.text(listOrder), findsNothing);
+      await dragLastToTop(t);
+      inOrder(t, ['Pantry', 'Produce', 'Dairy & eggs']);
+    });
   });
 }
