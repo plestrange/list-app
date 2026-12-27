@@ -332,6 +332,34 @@ void main() {
     expect(note.editor.canIndent, isFalse);
   });
 
+  test('moving saves at once, and not at all when nothing changes', () {
+    final note = _Note('- [ ] a\n- [ ] b\n- [ ] c');
+    note.editor.move(2, before: 0);
+    expect(note.writes, [('- [ ] c\n- [ ] a\n- [ ] b', true)]);
+    note.editor.move(0, before: 1);
+    expect(note.writes, hasLength(1));
+  });
+
+  test('moving while a blank item is open moves the right one', () {
+    _Note open() {
+      final note = _Note('- [ ] a\n- [ ] b\n- [ ] c');
+      note.editor.edit(0);
+      note.editor.enter();
+      expect(note.editor.shown, '- [ ] a\n- [ ] \n- [ ] b\n- [ ] c');
+      return note;
+    }
+
+    final up = open()..editor.move(3, before: 2);
+    expect(up.body, '- [ ] a\n- [ ] c\n- [ ] b');
+    expect(up.editor.editing, isNull);
+    // Landing above the blank item means above what follows it.
+    final onBlank = open()..editor.move(3, before: 1);
+    expect(onBlank.body, '- [ ] a\n- [ ] c\n- [ ] b');
+    final blank = open()..editor.move(1, before: 0);
+    expect(blank.writes, isEmpty);
+    expect(blank.editor.shown, '- [ ] a\n- [ ] b\n- [ ] c');
+  });
+
   test('reset stops without writing', () {
     final note = _Note('- [ ] a\n- [ ] b');
     note.editor.edit(1);
