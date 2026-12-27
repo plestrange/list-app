@@ -45,7 +45,7 @@ Design: [2026-12-23-stage-4-shopping-design.md](../specs/2026-12-23-stage-4-shop
 12. **Stores screens:** store tags on items (remembered too), the one-tap store filter (tagged + untagged, deleted stores ignored, remembered per list on the device; adding while filtered tags the item), store management. Plan: [2026-12-25-stores-screens.md](2026-12-25-stores-screens.md).
 12b. **Aisle screens** (split from 12 on 2026-12-25): aisle management, per-store aisle order (follows the default until rearranged), new aisles from the item sheet. The "items in Other" view was dropped on 2026-12-26. Plan: [2026-12-26-aisle-screens.md](2026-12-26-aisle-screens.md).
 **Milestone: a full grocery run here.**
-11b. **Tabs and converting** (added 2026-12-23): bottom tabs like Dead Bug's (Everything, Notes, Lists; Lists shows shopping lists only), each with collapsible folder sections; shopping-list cards preview items still to buy; **Convert to shopping list** makes a new list from a note's `- [ ]` lines (ticked lines become remembered items only) and moves the note to Trash. Round 2 adds the Recipes tab (no folders, tag filter).
+11b. **Tabs and converting** (added 2026-12-23): bottom tabs like Dead Bug's (Everything, Notes, Lists; Lists shows shopping lists only), each with collapsible folder sections; shopping-list cards preview items still to buy; **Convert to shopping list** makes a new list from a note's `- [ ]` lines (ticked lines become remembered items only) and moves the note to Trash. Round 2 adds the Recipes tab (no folders, tag filter). Plan: [2026-12-27-tabs-and-convert.md](2026-12-27-tabs-and-convert.md).
 **Milestone: your grocery and hardware lists live here.**
 
 ## Stage 5: Sharing

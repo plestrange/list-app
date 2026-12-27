@@ -163,6 +163,54 @@ void main() {
     expect(find.text('Other'), findsNothing);
   });
 
+  /// The showing bar's Undo, to tap even after the bar has gone.
+  VoidCallback undoOf(WidgetTester t) =>
+      t.widget<SnackBarAction>(find.byType(SnackBarAction)).onPressed;
+
+  testWidgets('Undo when the name is taken again moves the items there', (
+    t,
+  ) async {
+    await seedEntry(db, 'milk', aisleId: 'dairy', note: '2%');
+    await seedEntry(db, 'butter', aisleId: 'dairy', checkedAt: DateTime.now());
+    await openAisles(t);
+    await tap(t, find.byTooltip('Delete Dairy & eggs'));
+    final undo = undoOf(t);
+    await addAisle(t, 'dairy & eggs');
+    undo();
+    await t.pumpAndSettle();
+
+    final now = await aisles();
+    expect(now, hasLength(3));
+    final added = now.entries.singleWhere(
+      (a) => a.value['name'] == 'dairy & eggs',
+    );
+    final milk = (await entriesOf(db).doc('milk').get()).data()!;
+    expect((milk['aisleId'], milk['note']), (added.key, '2%'));
+    final butter = (await entriesOf(db).doc('butter').get()).data()!;
+    expect(butter['aisleId'], 'dairy');
+    final remembered = await db
+        .collection('pages/groceries/rememberedItems')
+        .get();
+    expect(remembered.docs, isEmpty);
+  });
+
+  testWidgets(
+    'Undo when another aisle was renamed to it moves the items there',
+    (t) async {
+      await seedEntry(db, 'rice', aisleId: 'pantry');
+      await openAisles(t);
+      await tap(t, find.byTooltip('Delete Pantry'));
+      final undo = undoOf(t);
+      await rename(t, 'Produce', 'Pantry');
+      undo();
+      await t.pumpAndSettle();
+
+      expect((await aisles()).keys, unorderedEquals(['produce', 'dairy']));
+      final rice = (await entriesOf(db).doc('rice').get()).data()!;
+      expect(rice['aisleId'], 'produce');
+    },
+  );
+
   testWidgets("dragging changes the list's order, and the list follows", (
     t,
   ) async {

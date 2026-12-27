@@ -252,11 +252,33 @@ class _AislesScreenState extends ConsumerState<AislesScreen> {
       1 => '. 1 item is now in Other',
       _ => '. $count items are now in Other',
     };
+    // The bar outlives this screen, and with it ref.
+    final container = ProviderScope.containerOf(context, listen: false);
     final (repo, listId) = (_repo, _listId);
     repo.deleteAisle(listId, aisle.id);
     _bar(
       'Deleted ${aisle.name}$moved',
-      onUndo: () => repo.restoreAisle(listId, aisle),
+      onUndo: () {
+        final now = container.read(aislesProvider(listId)).value;
+        final taken = aisleNamed(now ?? const [], aisle.name);
+        if (taken == null) {
+          repo.restoreAisle(listId, aisle);
+          return;
+        }
+        // Another aisle has the name by now: its items go there instead.
+        for (final e
+            in container.read(entriesProvider(listId)).value ??
+                const <ShoppingEntry>[]) {
+          if (e.checked || e.aisleId != aisle.id) continue;
+          repo.setEntryAisle(
+            listId,
+            e,
+            taken.id,
+            position: e.position,
+            remember: false,
+          );
+        }
+      },
     );
   }
 }
