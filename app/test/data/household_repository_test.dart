@@ -185,6 +185,162 @@ void main() {
     expect(names(), ['Costco']);
   });
 
+  group('watchOthers', () {
+    late List<List<(String, String)>> seen;
+
+    /// Records what watchOthers says to u1 from now on.
+    void watch() {
+      seen = [];
+      final sub = repo
+          .watchOthers(hid, 'u1')
+          .listen(
+            (people) => seen.add([for (final p in people) (p.uid, p.name)]),
+          );
+      addTearDown(sub.cancel);
+    }
+
+    Future<void> joined(List<Object?> uids) =>
+        db.doc('households/$hid').set({'memberUids': uids});
+
+    test('gives everyone who joined but me, with their names', () async {
+      await joined(['u1', 'u2']);
+      await db.doc('users/u1').set({'name': 'Pat', 'email': 'p@x'});
+      await db.doc('users/u2').set({'name': 'Sam', 'email': 's@x'});
+      watch();
+      await pumpEventQueue();
+      expect(seen, [
+        [('u2', 'Sam')],
+      ]);
+    });
+
+    test('comes in uid order, whatever order they joined in', () async {
+      await joined(['u3', 'u1', 'u2']);
+      await db.doc('users/u2').set({'name': 'Sam'});
+      await db.doc('users/u3').set({'name': 'Kim'});
+      watch();
+      await pumpEventQueue();
+      expect(seen.last, [('u2', 'Sam'), ('u3', 'Kim')]);
+    });
+
+    test(
+      'a person who joins or changes name shows without a restart',
+      () async {
+        await joined(['u1']);
+        watch();
+        await pumpEventQueue();
+        expect(seen.last, isEmpty);
+        await db.doc('users/u2').set({'name': 'Sam'});
+        await joined(['u1', 'u2']);
+        await pumpEventQueue();
+        expect(seen.last, [('u2', 'Sam')]);
+        await db.doc('users/u2').update({'name': 'Samantha'});
+        await pumpEventQueue();
+        expect(seen.last, [('u2', 'Samantha')]);
+      },
+    );
+
+    test('a person taken out goes, and is no longer listened to', () async {
+      await joined(['u1', 'u2']);
+      await db.doc('users/u2').set({'name': 'Sam'});
+      watch();
+      await pumpEventQueue();
+      await joined(['u1']);
+      await pumpEventQueue();
+      expect(seen.last, isEmpty);
+      final count = seen.length;
+      await db.doc('users/u2').update({'name': 'Samantha'});
+      await pumpEventQueue();
+      expect(seen.length, count);
+    });
+
+    test('a missing or blank name falls back to the email, then to '
+        'Someone', () async {
+      await joined(['u1', 'u2']);
+      watch();
+      await pumpEventQueue();
+      expect(seen.last, [('u2', 'Someone')]);
+      for (final (user, name) in [
+        ({'name': '', 'email': 's@x'}, 's@x'),
+        ({'name': '  ', 'email': 's@x'}, 's@x'),
+        ({'email': 's@x'}, 's@x'),
+        ({'name': 7, 'email': ' '}, 'Someone'),
+      ]) {
+        await db.doc('users/u2').set(user);
+        await pumpEventQueue();
+        expect(seen.last, [('u2', name)], reason: '$user');
+      }
+    });
+
+    test('is empty when nobody has joined, and skips an entry that is no '
+        'uid', () async {
+      watch();
+      await pumpEventQueue();
+      expect(seen.last, isEmpty);
+      await joined(['u1', '', 7, null]);
+      await pumpEventQueue();
+      expect(seen.last, isEmpty);
+    });
+  });
+
+  test("one person whose document can't be read doesn't hide the "
+      'rest', () async {
+    final names = {
+      'u2': StreamController<String>(),
+      'u3': StreamController<String>(),
+    };
+    final uids = StreamController<Set<String>>();
+    final seen = <List<(String, String)>>[];
+    final sub = peopleFrom(
+      uids.stream,
+      (uid) => names[uid]!.stream,
+    ).listen((people) => seen.add([for (final p in people) (p.uid, p.name)]));
+    uids.add({'u2', 'u3'});
+    names['u3']!.add('Kim');
+    await pumpEventQueue();
+    expect(seen, isEmpty, reason: "u2's name is still on its way");
+    names['u2']!.addError(Exception('refused'));
+    await pumpEventQueue();
+    expect(seen, [
+      [('u2', 'Someone'), ('u3', 'Kim')],
+    ]);
+    await sub.cancel();
+    expect(uids.hasListener, isFalse);
+    expect(names.values.any((c) => c.hasListener), isFalse);
+  });
+
+  test('nameOf is the name, or Someone when not among them', () {
+    const others = [Person(uid: 'u2', name: 'Sam')];
+    expect(nameOf(others, 'u2'), 'Sam');
+    expect(nameOf(others, 'u3'), 'Someone');
+    expect(nameOf(const [], 'u2'), 'Someone');
+  });
+
+  test('othersProvider is empty without a household', () async {
+    await db.doc('households/$hid').set({
+      'memberUids': ['u1', 'u2'],
+    });
+    await db.doc('users/u2').set({'name': 'Sam'});
+    await db.doc('members/u1').set({'name': 'Pat'});
+    final container = ProviderContainer(
+      overrides: [
+        authServiceProvider.overrideWithValue(
+          FakeAuth(user: FakeAuth.signedInUser),
+        ),
+        firestoreProvider.overrideWithValue(db),
+        pendingDeletesProvider.overrideWithValue(pending),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.listen(othersProvider, (_, _) {});
+    List<String>? names() =>
+        container.read(othersProvider).value?.map((p) => p.name).toList();
+    await pumpEventQueue();
+    expect(names(), isEmpty);
+    await db.doc('members/u1').update({'householdId': hid});
+    await pumpEventQueue();
+    expect(names(), ['Sam']);
+  });
+
   test('a members document missing from the offline cache only says '
       'nothing', () async {
     const found = (exists: true, fromCache: true, householdId: 'home');
