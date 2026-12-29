@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lists data model</title>
-<meta name="claude:search" content="The proposed Firestore data model for Lists, a household notes and shopping list app. A colour-coded diagram shows the collections in four zones and how they point at each other, followed by a spec card for each collection with its fields and who can read or write it, and a numbered list of design questions. Similar to an entity relationship diagram or database schema doc.">
+<meta name="claude:search" content="The proposed Firestore data model for Lists, a household notes and shopping list app. A colour-coded diagram shows the collections in four zones and how they point at each other, with a step-by-step example of sharing a page, followed by a spec card for each collection with its fields and who can read or write it, and a numbered list of design questions. Similar to an entity relationship diagram or database schema doc.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap">
@@ -77,6 +77,14 @@ td:nth-child(2){color:var(--muted);font-size:13px;white-space:nowrap}
 .log div{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:12px}
 .log time{color:var(--muted);font-family:var(--mono);font-size:13px}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:2px 0;padding-inline-start:6.5em;white-space:normal}.stack td::before{content:attr(data-l);float:inline-start;width:6em;margin-inline-start:-6.5em;color:var(--muted);font:600 12px Manrope,sans-serif}.stack td:empty{display:none}}
+.steps{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr))}
+.step{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;display:grid;gap:10px;align-content:start}
+.step h3{font-size:16px}
+.step dl{margin:0;display:grid;gap:6px}
+.step dt{font:500 13px var(--mono);color:var(--muted)}
+.step dd{margin:0;font:400 13px var(--mono);padding:3px 7px;border-radius:6px;overflow-wrap:anywhere}
+.step dd.ch{background:var(--t-pages);color:var(--z-pages);font-weight:500}
+.step p{font-size:14px;border-top:1px solid var(--line);padding-top:8px}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
@@ -84,8 +92,18 @@ td:nth-child(2){color:var(--muted);font-size:13px;white-space:nowrap}
 <div class="wrap">
   <header>
     <h1>Lists data model</h1>
-    <p class="lede">The Firestore layout, decided 2026-12-19: 11 collections in 4 zones (2 of them for recipes, in round 2). Built so far: members, users, folders, notes, shopping lists, and the household and its stores. Recipes come in round 2. The repo's record is docs/data-model.md.</p>
+    <p class="lede">The Firestore layout, decided 2026-12-19: 11 collections in 4 zones (2 of them for recipes, in round 2). Built so far: members, users, folders, notes, shopping lists, and the household and its stores. Sharing (stage 5) is decided and comes next; recipes come in round 2. The repo's record is docs/data-model.md.</p>
   </header>
+
+  <section id="stage-5">
+    <h2>Stage 5: what sharing writes</h2>
+    <p class="lede">Your Grocery list, from private to shared and back. No new collections or fields: sharing uses three fields every page already has. Highlighted values are the ones that step changes.</p>
+    <div class="steps" id="steps"></div>
+    <h3>Who can do what on a shared page</h3>
+    <div class="card"><table class="stack"><thead><tr><th>Action</th><th>Owner</th><th>The other person</th></tr></thead><tbody id="can"></tbody></table></div>
+    <h3>Details settled</h3>
+    <ul class="conv" id="s5"></ul>
+  </section>
 
   <section>
     <h2>How the collections connect</h2>
@@ -127,6 +145,10 @@ td:nth-child(2){color:var(--muted);font-size:13px;white-space:nowrap}
   <section>
     <h2>Change log</h2>
     <div class="log">
+      <div><time>2026-12-29</time><span>Q25 changed: the other person can leave a shared page, taking only themselves off it, after a confirmation. The five stage 5 details are settled too. No change to the layout.</span></div>
+      <div><time>2026-12-27</time><span>Q26 decided: an item's sheet shows who added it; the list's rows don't. No change to the layout.</span></div>
+      <div><time>2026-12-27</time><span>Q25 decided: only the owner can unshare a page; the other person can't remove it themselves. No change to the layout.</span></div>
+      <div><time>2026-12-27</time><span>Stage 5 (sharing) walkthrough starts: an example of what sharing writes, Q25 (can the other person remove a shared page?) and Q26 (showing who added an item) opened, with five proposed details.</span></div>
       <div><time>2026-12-26</time><span>For the aisle screens (PR 12b), with no change to the layout: an aisle you add gets <code>ruleAisle</code> when it has a starter aisle's name and no other aisle on the list has that key.</span></div>
       <div><time>2026-12-25</time><span>For the stores screens (PR 12), with no change to the layout: the app ignores a <code>householdId</code> with spaces around it, and renaming an item remembers its store tags under the new name.</span></div>
       <div><time>2026-12-24</time><span>Q24 decided: a store follows the list's aisle order until you first rearrange it there. Also settled: <code>storeIds</code> is optional (absent = any store); tags change one at a time; a deleted store's tags are ignored but no longer dropped (changes Q17); the <code>members</code> document, not <code>memberUids</code>, grants access to the household and its stores.</span></div>
@@ -189,11 +211,11 @@ const ZONES = [
       ["searchUrl", "string", "Round 2. e.g. https://www.homedepot.com/s/{item}"] ] },
   ]},
   { key: "pages", color: "pages", title: "Pages: common to every kind", blurb: "A page is anything you open from the home screen: a note, a shopping list or (round 2) a recipe. One owner each, and any kind can be shared with the other person (Q4). These fields are on every page; the groups below add their own.", cols: [
-    { name: "pages/{pageId}", status: "decided", who: ["The owner and anyone in sharedWith", "The same; only the owner can change sharedWith"], why: "One note, shopping list or recipe. ownerUid (set to the creator) and kind never change.", fields: [
+    { name: "pages/{pageId}", status: "decided", who: ["The owner and anyone in sharedWith", "The same; only the owner shares, and the other person can only take themselves off (Q25)"], why: "One note, shopping list or recipe. ownerUid (set to the creator) and kind never change.", fields: [
       ["kind", "string", "note | shopping | recipe (round 2)"],
       ["title", "string", "e.g. Grocery, Woodworking bench, Banana bread"],
       ["ownerUid", "string", "→ users"],
-      ["sharedWith", "array<string>", "→ users. Empty = private"],
+      ["sharedWith", "array<string>", "→ users. Empty = private. The owner adds and removes people, only ones who have joined the household; anyone in it may remove themselves (Q25)"],
       ["folderPos", "map", "{uid: {folderId, position}}. Where it sits for each person; no entry = Unfiled. Each person can change only their own entry (Q8). Notes and shopping lists only: recipes use tags (Q12)"],
       ["deletedAt", "timestamp", "Set when the owner moves it to Trash; absent otherwise. Only the owner trashes, restores or deletes a page"],
       ["newFor", "array<string>", "→ users. Shared with them but not opened yet: shows a \"new\" badge in Unfiled (or in Recipes, for a recipe). Added when the owner shares; each person can remove only themselves (Q8)"] ] },
@@ -277,6 +299,8 @@ const QUESTIONS = [
   ["Stage 4: what happens to a converted note's ticked lines and other text?", "Unticked lines (- [ ] milk) become items to buy, aisles from the rules. Proposed: ticked lines (- [x] eggs) become remembered items only, so they come back as suggestions but aren't on the list (in Keep they were usually already bought); headings and plain text aren't copied, and the convert dialog says how many lines stay behind in the trashed note. Like a new list, the dialog also asks for the grocery starter aisles or none (a hardware list wants none). Alternative: ticked lines come over as checked items, in the Checked group. Decided: remembered items only.", "decided"],
   ["Stage 4: does adding while filtered tag an item you had set to any store?", "Yes, always. Adding under the Costco filter tags the item Costco, and the list remembers it, even if you had set the item to any store before; it's then hidden when you filter to Safeway until you change its tags. So a remembered item with no storeIds and one with an empty list mean the same: any store. Turned down: leaving an item you had set to any store untagged.", "decided"],
   ["Stage 4: does a new store copy the list's aisle order, or follow it?", "Follow. A store without its own order on a list uses that list's own order, later changes included. The first time you rearrange a store's aisles on a list, it gets its own order there and keeps it. Turned down: copying the order when the store is added, which would mean writing to every list, your partner's private ones included.", "decided"],
+  ["Stage 5: can the other person remove a page you shared with them?", "Yes (changed 2026-12-29; first decided no on 2026-12-27). Anyone a page is shared with can leave it: they may remove themselves from sharedWith and newFor, never anyone else, and never add anyone. They can't undo it, since only the owner can share, so the app asks first: \"Only <owner> can share it with you again.\" The page and everything on it stay with the owner.", "decided"],
+  ["Stage 5: should a shopping list show who added an item?", "In the item's sheet only: tap an item on a shared list and it says who added it and when. The list itself stays clean for the store. addedBy is already stored (Q5), so only the screen changes. Turned down: initials on the list's rows.", "decided"],
 ];
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -297,6 +321,34 @@ document.getElementById("collections").insertAdjacentHTML("beforeend", ZONES.map
       </article>`).join("")}
     </div>
   </div>`).join(""));
+
+// Stage 5: one page's sharing fields, step by step. A * marks what the step changed.
+const STEPS = [
+  ["Private", ["[ ]", "[ ]", "Groceries", "no entry"], "Your partner doesn't see it."],
+  ["You share it", ["*[partner]", "*[partner]", "Groceries", "no entry"], "It's in their Unfiled, with a \"new\" badge."],
+  ["They open it", ["[partner]", "*[ ]", "Groceries", "no entry"], "The badge goes."],
+  ["They file it", ["[partner]", "[ ]", "Groceries", "*Weekly"], "It's in their Weekly folder. Yours hasn't moved."],
+  ["You unshare it, or they leave", ["*[ ]", "[ ]", "Groceries", "Weekly (kept, unused)"], "It's gone from their app. Everything on the list stays with you."],
+];
+const FIELDS = ["sharedWith", "newFor", "folderPos: you", "folderPos: partner"];
+document.getElementById("steps").innerHTML = STEPS.map(([t, vals, sees]) => `<article class="step"><h3>${esc(t)}</h3><dl>${vals.map((v, i) => `<div><dt>${esc(FIELDS[i])}</dt><dd${v[0] === "*" ? ' class="ch"' : ""}>${esc(v.replace("*", ""))}</dd></div>`).join("")}</dl><p>${esc(sees)}</p></article>`).join("");
+const CAN = [
+  ["Read and edit everything on it", "Yes", "Yes"],
+  ["File it in a folder", "Their own folders", "Their own folders"],
+  ["Share or unshare it", "Yes", "No, but they can leave it (Q25)"],
+  ["Trash, restore, delete for good", "Yes", "No. Sees it read-only while it's in Trash (Q19)"],
+  ["Convert a note to a list", "Yes", "No: converting puts the note in Trash"],
+  ["Undo a check-off", "Their own checks", "Their own checks"],
+];
+document.getElementById("can").innerHTML = CAN.map(r => `<tr>${r.map(c => `<td style="font:inherit;white-space:normal">${esc(c)}</td>`).join("")}</tr>`).join("");
+const S5 = [
+  ["Only people who have joined your household can be put in sharedWith.", "The rules check it against memberUids. That is also how the app finds your partner: memberUids, then their name from users."],
+  ["Sharing a page again puts it back where they had it.", "Their folderPos entry stays after you unshare, since only they may change it. It gets the \"new\" badge again."],
+  ["A page can be created already shared.", "Needed for the conflicted copy of a shared note. Converting a shared note uses it too: the new list is shared with the same person."],
+  ["Undoing a delete keeps who added the item.", "Today the rules refuse to bring back an item your partner added. They will accept addedBy naming either person on the page."],
+  ["The server checks the 30 days before a page is deleted for good.", "Today only the app does, by the phone's clock. Goes in its own small PR."],
+];
+document.getElementById("s5").innerHTML = S5.map(([b, t]) => `<li><span class="pill decided">Decided</span><div><b>${esc(b)}</b> ${esc(t)}</div></li>`).join("");
 
 // A question is decided, the one being discussed now (the first undecided), or open.
 const now = QUESTIONS.findIndex(q => !q[2]);

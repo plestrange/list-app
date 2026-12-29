@@ -49,8 +49,11 @@ Design: [2026-12-23-stage-4-shopping-design.md](../specs/2026-12-23-stage-4-shop
 **Milestone: your grocery and hardware lists live here.**
 
 ## Stage 5: Sharing
-13. **Household:** your partner signs in once, you add their `members` document (above) with the same `householdId`, and signing in joins them to the household; household rules for two members; rule tests (join, repeat join, no removing the other member).
-14. **Share and unshare:** share any page with your partner, per-person folder placement (each person edits only their own `folderPos` entry), the "new" badge (`newFor`), a shared page in the owner's Trash shown read-only with an "In <owner>'s Trash" banner, unsharing removes it from their phone; rule tests, including the `sharedWith array-contains` query and creating a conflicted copy already shared with the original's owner; partner added to the App Distribution group.
+13. **Household:** your partner signs in once on the web (they don't have the phone app yet), you add their `members` document (below) with `householdId` exactly `home`, and signing in joins them to the household. Each of you can read the other's `users` document, for names; rule tests (join, repeat join, no removing the other member).
+    - **13a. Trash age rule (own PR):** the rules refuse deleting a page within 30 days of its `deletedAt`.
+14. **Share, unshare and leave**, in two PRs:
+    - **14a. Rules and data:** access for the people in `sharedWith`; sharing only within the household; each person changes only their own `folderPos` entry and removes only themselves from `newFor` and `sharedWith`; pages created already shared (conflicted copies, Convert); putting back an item the other person added; the second page query, and the "not synced yet" mark counting shared pages; rule tests for each.
+    - **14b. Screens:** Share, Unshare and Leave (which asks first), the "new" badge, the read-only "In <owner>'s Trash" banner, who added an item in its sheet, only the owner's Convert and Delete; links open only for http, https and mailto; a warning when signing out with unsynced changes. Your partner joins the App Distribution group.
 15. **Two-phone check and fixes:** the manual two-phone test from the spec (both edit Grocery, one offline, reconnect, nothing lost) plus whatever it finds.
 **Milestone: you both switch over from AnyList and Keep.**
 
