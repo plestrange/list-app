@@ -19,6 +19,11 @@ service cloud.firestore {
     function isSelf(uid) {
       return request.auth != null && request.auth.uid == uid;
     }
+    // The household [uid]'s members document names, '' when it names none. An error,
+    // which refuses, when there is no such document.
+    function householdOf(uid) {
+      return get(/databases/$(database)/documents/members/$(uid)).data.get('householdId', '');
+    }
     // A change touching only these fields of the stored document.
     function changesOnly(keys) {
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
@@ -35,7 +40,14 @@ service cloud.firestore {
       function userKeys() {
         return ['name', 'email', 'views', 'createdAt', 'updatedAt'];
       }
-      allow get: if isMember() && isSelf(uid);
+      // Two people with no household don't share one.
+      function sharesMyHousehold() {
+        return householdOf(request.auth.uid) != ''
+          && exists(/databases/$(database)/documents/members/$(uid))
+          && householdOf(uid) == householdOf(request.auth.uid);
+      }
+      // The other people in my household too, for their names on shared things.
+      allow get: if isMember() && (isSelf(uid) || sharesMyHousehold());
       allow create: if isMember() && isSelf(uid)
         && request.resource.data.keys().hasOnly(userKeys())
         && request.resource.data.keys().hasAll(['name', 'email', 'createdAt', 'updatedAt'])
@@ -82,8 +94,7 @@ service cloud.firestore {
     // grants nothing.
     match /households/{hid} {
       function isMyHousehold() {
-        return isMember()
-          && get(/databases/$(database)/documents/members/$(request.auth.uid)).data.get('householdId', '') == hid;
+        return isMember() && householdOf(request.auth.uid) == hid;
       }
       function householdShape() {
         let d = request.resource.data;
