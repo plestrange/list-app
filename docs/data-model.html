@@ -331,7 +331,7 @@ const STEPS = [
   ["You unshare it, or they leave", ["*[ ]", "[ ]", "Groceries", "Weekly (kept, unused)"], "It's gone from their app. Everything on the list stays with you."],
 ];
 const FIELDS = ["sharedWith", "newFor", "folderPos: you", "folderPos: partner"];
-document.getElementById("steps").innerHTML = STEPS.map(([t, vals, sees]) => `<article class="step"><h3>${esc(t)}</h3><dl>${vals.map((v, i) => `<div><dt>${esc(FIELDS[i])}</dt><dd${v[0] === "*" ? ' class="ch"' : ""}>${esc(v.replace("*", ""))}</dd></div>`).join("")}</dl><p>${esc(sees)}</p></article>`).join("");
+document.getElementById("steps").innerHTML = STEPS.map(([t, vals, sees]) => `<article class="step"><h3>${esc(t)}</h3><dl>${vals.map((v, i) => `<div><dt>${esc(FIELDS[i])}</dt><dd${v[0] === "*" ? ' class="ch"' : ""}>${esc(v.replace(/^\*/, ""))}</dd></div>`).join("")}</dl><p>${esc(sees)}</p></article>`).join("");
 const CAN = [
   ["Read and edit everything on it", "Yes", "Yes"],
   ["File it in a folder", "Their own folders", "Their own folders"],
