@@ -62,7 +62,7 @@ Plan: [2026-12-29-stage-5-sharing.md](2026-12-29-stage-5-sharing.md)
 
 ## Adding a member (by hand, in the Firebase console)
 
-Sign in on the phone once, then: Firebase console → Authentication → Users, copy the account's User UID → Firestore → Start collection `members` (first time) → Add document with that UID as the document ID and two string fields: `name`, and `householdId` (the same value for both of you, e.g. `home`; it can be added to an existing document later). The owner does this for themselves before PR 5 merges and for the partner in stage 5. Removing the document removes access.
+Sign in once (on the web or the phone), then: Firebase console → Authentication → Users, copy the account's User UID → Firestore → Start collection `members` (first time) → Add document with that UID as the document ID and two string fields: `name`, and `householdId` (exactly `home` for both of you; it can be added to an existing document later). The owner does this for themselves before PR 5 merges and for the partner in stage 5. Removing the document removes access.
 
 ## Second round (planned after switching over)
 Store search links (Home Depot, Lowe's) → recipes (import, tags and the Recipes view, scaling, keep screen on, add to list) → Send to shopping list from a note's checkbox line.
