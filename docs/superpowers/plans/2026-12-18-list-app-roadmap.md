@@ -49,12 +49,15 @@ Design: [2026-12-23-stage-4-shopping-design.md](../specs/2026-12-23-stage-4-shop
 **Milestone: your grocery and hardware lists live here.**
 
 ## Stage 5: Sharing
+Plan: [2026-12-29-stage-5-sharing.md](2026-12-29-stage-5-sharing.md)
+
 13. **Household:** your partner signs in once on the web (they don't have the phone app yet), you add their `members` document (below) with `householdId` exactly `home`, and signing in joins them to the household. Each of you can read the other's `users` document, for names; rule tests (join, repeat join, no removing the other member).
     - **13a. Trash age rule (own PR):** the rules refuse deleting a page within 30 days of its `deletedAt`.
-14. **Share, unshare and leave**, in two PRs:
+14. **Share, unshare and leave**, in three PRs:
     - **14a. Rules and data:** access for the people in `sharedWith`; sharing only within the household; each person changes only their own `folderPos` entry and removes only themselves from `newFor` and `sharedWith`; pages created already shared (conflicted copies, Convert); putting back an item the other person added; the second page query, and the "not synced yet" mark counting shared pages; rule tests for each.
-    - **14b. Screens:** Share, Unshare and Leave (which asks first), the "new" badge, the read-only "In <owner>'s Trash" banner, who added an item in its sheet, only the owner's Convert and Delete; links open only for http, https and mailto; a warning when signing out with unsynced changes. Your partner joins the App Distribution group.
-15. **Two-phone check and fixes:** the manual two-phone test from the spec (both edit Grocery, one offline, reconnect, nothing lost) plus whatever it finds.
+    - **14b. Screens:** Share, Stop sharing and Leave (which asks first), the "New" badge, a shared mark on cards, who added an item in its sheet, only the owner's Convert and Delete, and closing a page that is unshared while open.
+    - **14c. Shared pages in Trash:** the read-only "In <owner>'s Trash" banner; links open only for http, https and mailto; a warning when signing out with unsynced changes.
+15. **Two-phone check and fixes:** your partner joins the App Distribution group, then the manual two-phone test from the spec (both edit Grocery, one offline, reconnect, nothing lost) plus whatever it finds.
 **Milestone: you both switch over from AnyList and Keep.**
 
 ## Adding a member (by hand, in the Firebase console)
