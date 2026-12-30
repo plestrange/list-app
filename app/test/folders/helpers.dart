@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../fake_auth.dart';
@@ -63,8 +64,11 @@ Future<void> seedPage(
 
 FakeAuth signedIn() => FakeAuth(user: FakeAuth.signedInUser);
 
-Future<void> pumpHome(WidgetTester tester, FakeFirebaseFirestore db) =>
-    pumpApp(tester, signedIn(), db: db);
+Future<void> pumpHome(
+  WidgetTester tester,
+  FakeFirebaseFirestore db, {
+  List<Override> overrides = const [],
+}) => pumpApp(tester, signedIn(), db: db, overrides: overrides);
 
 /// Home's tab called [name], along the bottom or down the side.
 Finder tabNamed(String name) => find.descendant(

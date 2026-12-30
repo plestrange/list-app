@@ -203,6 +203,15 @@ service cloud.firestore {
             && d.lastSaveBy.diff(old.lastSaveBy).affectedKeys().hasOnly([request.auth.uid]);
       }
 
+      // deletedAt is absent, as it was, or the server's time, so a phone with a wrong
+      // clock can't age a page in Trash.
+      function deletedAtRules() {
+        let d = request.resource.data;
+        return !('deletedAt' in d)
+          || !d.diff(resource.data).affectedKeys().hasAny(['deletedAt'])
+          || d.deletedAt == request.time;
+      }
+
       allow get, list: if isMember() && resource.data.ownerUid == request.auth.uid;
       allow create: if isMember()
         && pageShape()
@@ -220,8 +229,12 @@ service cloud.firestore {
         && request.resource.data.kind == resource.data.kind
         && request.resource.data.ownerUid == resource.data.ownerUid
         && request.resource.data.createdAt == resource.data.createdAt
+        && deletedAtRules()
         && (resource.data.kind != 'note' || saveRules());
-      allow delete: if isMember() && isOwner() && 'deletedAt' in resource.data;
+      // For good only after 30 days in Trash (trashKeep in the app).
+      allow delete: if isMember() && isOwner()
+        && 'deletedAt' in resource.data
+        && request.time >= resource.data.deletedAt + duration.value(30, 'd');
 
       // Everything under a shopping list has the access of its page.
       // TODO(stage 5): let in the people in sharedWith too.

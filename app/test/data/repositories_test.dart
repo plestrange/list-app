@@ -339,6 +339,19 @@ void main() {
     },
   );
 
+  test(
+    'serverNow writes updatedAt and returns what the server stored',
+    () async {
+      final long = Timestamp.fromDate(DateTime(2026, 1, 1));
+      await db.doc('users/$uid').set({'name': 'Pat', 'updatedAt': long});
+      final now = await users.serverNow(uid);
+      final stored = await _data(db, 'users/$uid');
+      expect(stored['updatedAt'], isNot(long));
+      expect(now, (stored['updatedAt']! as Timestamp).toDate());
+      expect(stored['name'], 'Pat');
+    },
+  );
+
   test('the unfiled sort is stored under views.unfiled.sort', () async {
     await users.ensureUser(
       const AppUser(uid: uid, name: 'Pat', email: 'p@example.com'),

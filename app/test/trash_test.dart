@@ -3,6 +3,7 @@ import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lists/data/models.dart';
 import 'package:lists/data/page_repository.dart';
+import 'package:lists/data/user_repository.dart';
 import 'package:lists/notes/note_screen.dart';
 
 import 'folders/helpers.dart';
@@ -222,6 +223,40 @@ void main() {
       expect((await db.doc('pages/l').get()).exists, isTrue);
     });
 
+    // The device's clock is the real one, months past the server's time here.
+    testWidgets(
+      "the startup purge goes by the server's time, not the phone's",
+      (t) async {
+        final db = await memberDb();
+        await seedList(db, 'l');
+        await _trashedAt(db, 'l', DateTime(2026, 2, 1));
+        final users = _ServerTime(db, DateTime(2026, 2, 10));
+        await pumpHome(
+          t,
+          db,
+          overrides: [userRepositoryProvider.overrideWithValue(users)],
+        );
+        expect(await childrenOf(db, 'l'), 9);
+        expect((await db.doc('pages/l').get()).exists, isTrue);
+      },
+    );
+
+    testWidgets('the startup purge empties what is past its 30 days, on a '
+        'first sign-in too, once the user document is there', (t) async {
+      final db = await memberDb();
+      await seedList(db, 'l');
+      await _trashedAt(db, 'l', DateTime(2026, 2, 1));
+      final users = _ServerTime(db, DateTime(2026, 3, 10));
+      await pumpHome(
+        t,
+        db,
+        overrides: [userRepositoryProvider.overrideWithValue(users)],
+      );
+      expect(users.hadUserDoc, isTrue);
+      expect(await childrenOf(db, 'l'), 0);
+      expect((await db.doc('pages/l').get()).exists, isFalse);
+    });
+
     test('a list that fails does not stop the others or the notes', () async {
       final db = FakeFirebaseFirestore();
       await seedList(db, 'bad', trashedDaysAgo: 45);
@@ -286,6 +321,24 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('2 pages'), findsOneWidget);
   });
+}
+
+/// A server whose clock says [now].
+class _ServerTime extends UserRepository {
+  _ServerTime(this._db, this.now) : super(_db);
+
+  final FakeFirebaseFirestore _db;
+  final DateTime now;
+
+  /// Whether the user document was there when the time was asked for.
+  bool? hadUserDoc;
+
+  @override
+  Future<DateTime> serverNow(String uid) async {
+    hadUserDoc = (await _db.doc('users/$uid').get()).exists;
+    await super.serverNow(uid);
+    return now;
+  }
 }
 
 /// A repository that can't empty the list called "bad" (offline, say).

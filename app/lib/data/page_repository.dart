@@ -157,13 +157,15 @@ class PageRepository {
       _pages.doc(id).update({'deletedAt': FieldValue.delete()});
 
   /// Permanently deletes [uid]'s own pages that have been in Trash 30 days or
-  /// more before [now], and returns how many. A pending (null) `deletedAt` is
+  /// more before [now], and returns how many. [now] is the server's time
+  /// ([UserRepository.serverNow]): by a phone's wrong clock a list could lose its
+  /// items while it can still be restored. A pending (null) `deletedAt` is
   /// never purged. If the app stops partway, the next start finishes the job.
   /// Pages of a kind this build doesn't support are left for a build that
   /// knows their subcollections. A shopping list goes through [purgeList]; one
   /// that fails (offline, say) is left for the next start.
-  Future<int> purgeExpired(String uid, {DateTime? now}) async {
-    final cutoff = (now ?? DateTime.now()).subtract(trashKeep);
+  Future<int> purgeExpired(String uid, {required DateTime now}) async {
+    final cutoff = now.subtract(trashKeep);
     final snap = await _pages.where('ownerUid', isEqualTo: uid).get();
     var count = 0;
     final lists = <String>[];
