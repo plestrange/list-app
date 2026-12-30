@@ -20,6 +20,12 @@ class _BrokenStore implements ThemeStore {
 Brightness _shown(WidgetTester t) =>
     Theme.of(t.element(find.byType(Scaffold).first)).brightness;
 
+/// Sets the device's own theme. In Chrome it is otherwise the computer's.
+void _device(WidgetTester t, Brightness brightness) {
+  t.platformDispatcher.platformBrightnessTestValue = brightness;
+  addTearDown(t.platformDispatcher.clearPlatformBrightnessTestValue);
+}
+
 Future<void> _openMenu(WidgetTester t) async {
   await t.tap(find.byTooltip('Account'));
   await t.pumpAndSettle();
@@ -64,6 +70,7 @@ void main() {
   });
 
   testWidgets('opens in the stored theme, whatever the device uses', (t) async {
+    _device(t, Brightness.light);
     await pumpApp(
       t,
       FakeAuth(user: null),
@@ -74,10 +81,10 @@ void main() {
   });
 
   testWidgets('Auto follows the device', (t) async {
-    addTearDown(t.platformDispatcher.clearPlatformBrightnessTestValue);
+    _device(t, Brightness.light);
     await pumpApp(t, FakeAuth(user: FakeAuth.signedInUser));
     expect(_shown(t), Brightness.light);
-    t.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+    _device(t, Brightness.dark);
     await t.pumpAndSettle();
     expect(_shown(t), Brightness.dark);
   });
@@ -85,6 +92,7 @@ void main() {
   testWidgets('picking applies at once, is stored, and keeps the menu open', (
     t,
   ) async {
+    _device(t, Brightness.light);
     final store = MemoryThemeStore();
     await pumpApp(t, FakeAuth(user: FakeAuth.signedInUser), theme: store);
     await _openMenu(t);
@@ -105,6 +113,7 @@ void main() {
   });
 
   testWidgets('signing out keeps the choice', (t) async {
+    _device(t, Brightness.light);
     await pumpApp(t, FakeAuth(user: FakeAuth.signedInUser));
     await _openMenu(t);
     await t.tap(find.text('Dark'));
@@ -126,6 +135,7 @@ void main() {
   });
 
   testWidgets('fits a narrow phone with large text', (t) async {
+    _device(t, Brightness.light);
     t.view.physicalSize = const Size(320, 640);
     t.view.devicePixelRatio = 1;
     t.platformDispatcher.textScaleFactorTestValue = 2;
