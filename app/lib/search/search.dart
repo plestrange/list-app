@@ -12,9 +12,14 @@ class SearchHit {
 
 const _context = 40;
 
-/// The pages (not in Trash) whose title or body contains [query], ignoring
-/// case, in the order given. A blank [query] matches nothing.
-List<SearchHit> searchPages(List<Page> pages, String query) {
+/// The pages [Page.showsFor] [uid] at [now] whose title or body contains [query],
+/// ignoring case, in the order given. A blank [query] matches nothing.
+List<SearchHit> searchPages(
+  List<Page> pages,
+  String query, {
+  required String uid,
+  required DateTime now,
+}) {
   final q = query.trim();
   if (q.isEmpty) return const [];
   // Matched on the original text: lowercasing can change a string's length
@@ -22,7 +27,7 @@ List<SearchHit> searchPages(List<Page> pages, String query) {
   final pattern = RegExp(RegExp.escape(q), caseSensitive: false, unicode: true);
   final hits = <SearchHit>[];
   for (final p in pages) {
-    if (p.inTrash) continue;
+    if (!p.showsFor(uid, now)) continue;
     final inTitle = pattern.hasMatch(p.title);
     final m = pattern.firstMatch(p.body);
     if (!inTitle && m == null) continue;

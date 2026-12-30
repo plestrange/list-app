@@ -154,6 +154,46 @@ void main() {
     }
   });
 
+  test('who a page belongs to, is new for, and is shared with', () async {
+    final db = FakeFirebaseFirestore();
+    final page = await _page(db, 'a', {
+      'sharedWith': ['u2', 'u3'],
+      'newFor': ['u3'],
+    });
+    expect(page.isOwnedBy('u1'), isTrue);
+    expect(page.isOwnedBy('u2'), isFalse);
+    expect(page.isNewFor('u3'), isTrue);
+    expect(page.isNewFor('u2'), isFalse);
+    expect(page.othersOn('u1'), ['u2', 'u3']);
+    expect(page.othersOn('u2'), ['u1', 'u3']);
+    expect((await _page(db, 'b', {})).othersOn('u1'), isEmpty);
+  });
+
+  test("a page in its owner's Trash shows only for the other person, until "
+      'its 30 days are up', () async {
+    final db = FakeFirebaseFirestore();
+    final now = DateTime(2026, 6, 1);
+    Future<Page> shared(String id, [Map<String, Object?> trash = const {}]) =>
+        _page(db, id, {
+          'sharedWith': ['u2'],
+          ...trash,
+        });
+    Future<Page> trashed(String id, int days) => shared(id, {
+      'deletedAt': Timestamp.fromDate(now.subtract(Duration(days: days))),
+    });
+    final live = await shared('live');
+    expect(live.showsFor('u1', now), isTrue);
+    expect(live.showsFor('u2', now), isTrue);
+    final recent = await trashed('recent', 29);
+    expect(recent.showsFor('u1', now), isFalse);
+    expect(recent.showsFor('u2', now), isTrue);
+    expect((await trashed('old', 31)).showsFor('u2', now), isFalse);
+    // Its server time is still on the way: just deleted.
+    final pending = await shared('pending', {'deletedAt': null});
+    expect(pending.showsFor('u1', now), isFalse);
+    expect(pending.showsFor('u2', now), isTrue);
+  });
+
   test('a page of an unknown kind is not a note', () async {
     final db = FakeFirebaseFirestore();
     final page = await _page(db, 'a', {'kind': 'pantry'});

@@ -598,10 +598,30 @@ void main() {
     final e = await entry(id);
     repo.deleteEntry(list, id);
     expect(await data('$_entries/$id'), isNull);
-    repo.restoreEntry(list, e);
+    repo.restoreEntry(list, e, addedBy: uid);
     final after = (await data('$_entries/$id'))!;
     expect(after..remove('updatedAt'), before..remove('updatedAt'));
     expect(after['storeIds'], ['s1']);
+  });
+
+  test("restoreEntry writes the addedBy it's given", () async {
+    final id = repo.addEntry(list, uid, name: 'Milk', position: 1024);
+    await pumpEventQueue();
+    final e = await entry(id);
+    repo.deleteEntry(list, id);
+    repo.restoreEntry(list, e, addedBy: 'u2');
+    expect((await data('$_entries/$id'))!['addedBy'], 'u2');
+  });
+
+  test('createList with sharedWith puts the same people in newFor', () async {
+    final id = repo.createList(
+      uid,
+      placement: const Placement(folderId: null, position: 1024),
+      sharedWith: ['u2'],
+    );
+    final d = (await data('pages/$id'))!;
+    expect(d['sharedWith'], ['u2']);
+    expect(d['newFor'], ['u2']);
   });
 
   test('restoreEntry gives an untagged entry back without storeIds', () async {
@@ -610,7 +630,7 @@ void main() {
     final e = await entry(id);
     repo.deleteEntry(list, id);
     await pumpEventQueue();
-    repo.restoreEntry(list, e);
+    repo.restoreEntry(list, e, addedBy: uid);
     expect((await data('$_entries/$id'))!.keys.toSet(), _entryKeys);
   });
 

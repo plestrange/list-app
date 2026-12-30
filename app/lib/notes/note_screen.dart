@@ -539,7 +539,13 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
           placement:
               page.placementFor(uid) ??
               placementAfter(
-                pagesIn(mine, uid, {for (final f in folders) f.id}, null),
+                pagesIn(
+                  mine,
+                  uid,
+                  {for (final f in folders) f.id},
+                  null,
+                  DateTime.now(),
+                ),
                 uid,
                 null,
               ),

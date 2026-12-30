@@ -37,28 +37,98 @@ class PageRepository {
   /// keep it on the device before the save is sent.
   String newSaveId() => _pages.doc().id;
 
-  /// My pages of every kind, trashed ones included (the app separates Trash on
-  /// the device). Kinds this build has no screen for are in it too, because
-  /// positions and folder deletes have to count them; what is shown comes from
-  /// [myPagesProvider]. Stage 5 merges in a second query, `sharedWith
-  /// array-contains uid`.
-  Stream<List<Page>> watchMyPages(String uid) => _pages
-      .where('ownerUid', isEqualTo: uid)
-      .snapshots()
-      .map((snap) => [for (final d in snap.docs) Page.fromSnapshot(d)]);
+  /// The pages other people have shared with [uid]. A query of its own, as the
+  /// rules refuse one that could return a page I can't read.
+  @visibleForTesting
+  Stream<QuerySnapshot<Map<String, Object?>>> sharedSnapshots(
+    String uid, {
+    bool includeMetadataChanges = false,
+  }) => _pages
+      .where('sharedWith', arrayContains: uid)
+      .snapshots(includeMetadataChanges: includeMetadataChanges);
 
-  /// Makes a note and returns its ID at once: the write queues when offline.
+  /// My pages and those shared with me, of every kind, trashed ones included (the
+  /// app separates Trash on the device). Kinds this build has no screen for are in
+  /// it too, because positions and folder deletes have to count them; what is shown
+  /// comes from [myPagesProvider]. Says nothing until both queries have answered.
+  Stream<List<Page>> watchMyPages(String uid) {
+    List<Page> read(QuerySnapshot<Map<String, Object?>> snap) => [
+      for (final d in snap.docs) Page.fromSnapshot(d),
+    ];
+    return _mergePages(
+      _pages.where('ownerUid', isEqualTo: uid).snapshots().map(read),
+      _ifRefused(sharedSnapshots(uid).map(read), const []),
+    );
+  }
+
+  /// [stream], with [value] in place of a refusal: an app that meets rules older
+  /// than itself still shows my own pages.
+  static Stream<T> _ifRefused<T>(Stream<T> stream, T value) => stream.transform(
+    StreamTransformer<T, T>.fromHandlers(
+      handleError: (e, st, sink) {
+        if (e is FirebaseException && e.code == 'permission-denied') {
+          debugPrint('Pages shared with me were refused: $e');
+          sink.add(value);
+        } else {
+          sink.addError(e, st);
+        }
+      },
+    ),
+  );
+
+  /// The latest of [own] and [shared] together, each page once, from when both
+  /// have said something.
+  static Stream<List<Page>> _mergePages(
+    Stream<List<Page>> own,
+    Stream<List<Page>> shared,
+  ) {
+    late final StreamController<List<Page>> controller;
+    final subscriptions = <StreamSubscription<List<Page>>>[];
+    final latest = <List<Page>?>[null, null];
+    void update(int i, List<Page> pages) {
+      latest[i] = pages;
+      final [mine, theirs] = latest;
+      if (mine == null || theirs == null) return;
+      controller.add(
+        {
+          for (final p in [...theirs, ...mine]) p.id: p,
+        }.values.toList(),
+      );
+    }
+
+    controller = StreamController<List<Page>>(
+      onListen: () {
+        for (final (i, pages) in [own, shared].indexed) {
+          subscriptions.add(
+            pages.listen((p) => update(i, p), onError: controller.addError),
+          );
+        }
+      },
+      // Not waited for: `first` answers only once this has.
+      onCancel: () {
+        for (final s in subscriptions) {
+          unawaited(s.cancel());
+        }
+      },
+    );
+    return controller.stream;
+  }
+
+  /// Makes a note, shared with [sharedWith] and new for them, and returns its ID
+  /// at once: the write queues when offline.
   Future<String> createNote(
     String uid, {
     required Placement placement,
     String title = '',
     String body = '',
+    List<String> sharedWith = const [],
   }) async {
     final (id, written) = createNoteWithAck(
       uid,
       placement: placement,
       title: title,
       body: body,
+      sharedWith: sharedWith,
     );
     unawaited(
       written.catchError((Object e) => debugPrint('Could not create note: $e')),
@@ -76,6 +146,7 @@ class PageRepository {
     required Placement placement,
     String title = '',
     String body = '',
+    List<String> sharedWith = const [],
   }) {
     final ref = _pages.doc(id);
     final saveId = newSaveId();
@@ -87,8 +158,8 @@ class PageRepository {
       'saveId': saveId,
       'baseSaveId': saveId,
       'lastSaveBy': {uid: saveId},
-      'sharedWith': <String>[],
-      'newFor': <String>[],
+      'sharedWith': sharedWith,
+      'newFor': sharedWith,
       'folderPos': {uid: placement.toMap()},
       'createdAt': FieldValue.serverTimestamp(),
       'updatedAt': FieldValue.serverTimestamp(),
@@ -144,6 +215,31 @@ class PageRepository {
   /// `updatedAt` included (filing a page isn't a change to the page).
   Future<void> setPlacement(String id, String uid, Placement placement) =>
       _pages.doc(id).update({'folderPos.$uid': placement.toMap()});
+
+  /// Shares the page with [uid], and marks it new for them. Only its owner may, and
+  /// only with someone in the household. Like the three below, it isn't an edit, so
+  /// `updatedAt` stays.
+  Future<void> sharePage(String id, String uid) => _pages.doc(id).update({
+    'sharedWith': FieldValue.arrayUnion([uid]),
+    'newFor': FieldValue.arrayUnion([uid]),
+  });
+
+  /// Stops sharing the page with [uid], someone other than me: only its owner may.
+  Future<void> unsharePage(String id, String uid) => _takeOff(id, uid);
+
+  /// Takes me ([uid]) off a page shared with me. The page drops out of my queries at
+  /// once, so [PendingDeletes] follows the write.
+  void leavePage(String id, String uid) => deletes.track(_takeOff(id, uid));
+
+  Future<void> _takeOff(String id, String uid) => _pages.doc(id).update({
+    'sharedWith': FieldValue.arrayRemove([uid]),
+    'newFor': FieldValue.arrayRemove([uid]),
+  });
+
+  /// Records that [uid] has opened the page: it is no longer new for them.
+  Future<void> markOpened(String id, String uid) => _pages.doc(id).update({
+    'newFor': FieldValue.arrayRemove([uid]),
+  });
 
   /// Moves the page to Trash. `deletedAt` is a server timestamp, which reads
   /// back as null until the server answers; [Page.inTrash] goes by the field
@@ -242,17 +338,25 @@ class PageRepository {
     return true;
   }
 
-  /// True while a write to my folders or pages hasn't reached the server: a
+  /// True while a write to my folders, or to my pages or those shared with me,
+  /// hasn't reached the server: a
   /// query with pending writes, or a delete not yet confirmed (see
   /// [PendingDeletes]).
   Stream<bool> watchPendingWrites(String uid) {
-    Stream<bool> pendingIn(Query<Map<String, Object?>> query) => query
-        .where('ownerUid', isEqualTo: uid)
-        .snapshots(includeMetadataChanges: true)
-        .map((snap) => snap.metadata.hasPendingWrites);
+    Stream<bool> pendingIn(Stream<QuerySnapshot<Map<String, Object?>>> query) =>
+        query.map((snap) => snap.metadata.hasPendingWrites);
+    Stream<bool> pendingOwn(Query<Map<String, Object?>> query) => pendingIn(
+      query
+          .where('ownerUid', isEqualTo: uid)
+          .snapshots(includeMetadataChanges: true),
+    );
     return anyPending(deletes, [
-      pendingIn(_db.collection('folders')),
-      pendingIn(_pages),
+      pendingOwn(_db.collection('folders')),
+      pendingOwn(_pages),
+      _ifRefused(
+        pendingIn(sharedSnapshots(uid, includeMetadataChanges: true)),
+        false,
+      ),
     ]);
   }
 
@@ -309,8 +413,8 @@ final pageRepositoryProvider = Provider<PageRepository>(
   ),
 );
 
-/// The signed-in person's own pages of every kind, trashed ones included: for
-/// working out positions and moving a folder's pages. To show pages, use
+/// The signed-in person's pages and those shared with them, of every kind, trashed
+/// ones included: for working out positions and moving a folder's pages. To show pages, use
 /// [myPagesProvider].
 final allMyPagesProvider = StreamProvider<List<Page>>((ref) {
   final uid = ref.watch(currentUserProvider.select((u) => u.value?.uid));
@@ -318,7 +422,7 @@ final allMyPagesProvider = StreamProvider<List<Page>>((ref) {
   return ref.watch(pageRepositoryProvider).watchMyPages(uid);
 });
 
-/// The signed-in person's own pages that this build can show
+/// The pages of [allMyPagesProvider] that this build can show
 /// ([PageKind.isSupported]), trashed ones included. It updates a frame after
 /// [allMyPagesProvider]: fine to show, not to compare with a write just confirmed.
 final myPagesProvider = Provider<AsyncValue<List<Page>>>(

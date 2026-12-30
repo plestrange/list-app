@@ -44,6 +44,7 @@ class _LoggedLists extends ShoppingRepository {
     List<RuleAisle> starterAisles = const [],
     List<({String name, String? ruleAisle})> toBuy = const [],
     List<String> remembered = const [],
+    List<String> sharedWith = const [],
   }) {
     log.add('createList');
     return super.createList(
@@ -53,6 +54,7 @@ class _LoggedLists extends ShoppingRepository {
       starterAisles: starterAisles,
       toBuy: toBuy,
       remembered: remembered,
+      sharedWith: sharedWith,
     );
   }
 }

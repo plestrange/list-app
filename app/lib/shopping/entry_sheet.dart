@@ -6,8 +6,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/household_repository.dart';
 import '../data/models.dart';
+import '../data/page_repository.dart';
 import '../data/shopping_models.dart';
 import '../data/shopping_repository.dart';
+import '../folders/folder_list.dart' show currentUid;
 import 'item_key.dart';
 import 'list_bar.dart';
 import 'list_providers.dart';
@@ -196,6 +198,9 @@ class _EntrySheetState extends ConsumerState<EntrySheet> {
   void _delete() {
     _deleted = true;
     final (repo, listId) = (_repo, widget.listId);
+    // The sheet, and so ref, is gone by the time of Undo.
+    final container = ProviderScope.containerOf(context, listen: false);
+    final me = currentUid(ref);
     // Undo brings back what the sheet shows, saved or not.
     final entry = widget.entry.edited(
       name: _typedName,
@@ -208,7 +213,22 @@ class _EntrySheetState extends ConsumerState<EntrySheet> {
     showListBar(
       widget.messenger,
       'Deleted ${entry.name}',
-      onUndo: () => repo.restoreEntry(listId, entry),
+      onUndo: () => repo.restoreEntry(
+        listId,
+        entry,
+        addedBy: _isOnList(container, entry.addedBy) ? entry.addedBy : me,
+      ),
+    );
+  }
+
+  /// Whether [uid] can open this list, as far as is known now: the rules refuse an
+  /// item added by anyone else.
+  bool _isOnList(ProviderContainer container, String uid) {
+    final pages = container.read(allMyPagesProvider).value ?? const <Page>[];
+    return pages.any(
+      (p) =>
+          p.id == widget.listId &&
+          (p.isOwnedBy(uid) || p.sharedWith.contains(uid)),
     );
   }
 

@@ -49,6 +49,7 @@ class ScriptedPages extends PageRepository {
     required Placement placement,
     String title = '',
     String body = '',
+    List<String> sharedWith = const [],
   }) {
     final (made, written) = super.createNoteWithAck(
       uid,
@@ -56,6 +57,7 @@ class ScriptedPages extends PageRepository {
       placement: placement,
       title: title,
       body: body,
+      sharedWith: sharedWith,
     );
     created.add(made);
     final hook = onCreateWritten;
