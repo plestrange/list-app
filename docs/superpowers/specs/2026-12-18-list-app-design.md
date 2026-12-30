@@ -126,7 +126,7 @@ Common grocery items are put in the right aisle automatically; fruits and vegeta
 - **Deleting a store:** its tags fall away (the app ignores IDs of stores that no longer exist, and leaves them stored; changed 2026-12-24); an item tagged only with it becomes any-store, so nothing vanishes from the list.
 - **Sharing flow:** the owner of a page shares it by choosing the partner, who is already in the household. The household needs no invites: the owner puts `householdId` on each `members` document in the console, and signing in joins (or creates) that household. Unsharing removes the page from the partner's phone. The person a page is shared with can also **leave** it (owner's decision, 2026-12-29): the app asks first, since only the page's owner can share it again. Sharing again puts it back where they had it, marked "new". Only the owner can convert a shared note (converting trashes it), and the new list is shared with the same person. On a shared list, an item's sheet says who added it.
 - **Search:** one search box across titles and note text of all your pages (done on the phone over the cached data; the volume is small).
-- **Theme:** follows the phone's light or dark setting.
+- **Theme:** follows the device's light or dark setting unless Light or Dark is picked in the Account menu ([design](2026-12-30-theme-choice-design.md)).
 - **Offline:** everything works offline, including creating items. A small "not synced yet" mark on the home screen while writes are pending, like Dead Bug's pending-upload colour.
 
 ## Keep import

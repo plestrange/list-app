@@ -14,6 +14,7 @@ import 'data/page_repository.dart';
 import 'home/home_sections.dart';
 import 'home/home_tab.dart';
 import 'sync_mark.dart';
+import 'theme_choice.dart';
 
 /// Home, at least this wide, has its tabs down the side instead of along the
 /// bottom.
@@ -183,6 +184,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   subtitle: Text(user?.email ?? ''),
                 ),
               ),
+              const ThemeMenuEntry(),
               PopupMenuItem<void>(
                 onTap: () => unawaited(ref.read(authServiceProvider).signOut()),
                 child: const Text('Sign out'),
