@@ -8,16 +8,21 @@ import 'data/firestore.dart';
 import 'data/membership.dart';
 import 'router.dart';
 import 'theme.dart';
+import 'theme_choice.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final auth = await FirebaseAuthService.start();
   final db = await startFirestore();
+  final themeStore = PrefsThemeStore();
+  final theme = await readThemeAtStart(themeStore);
   runApp(
     ProviderScope(
       overrides: [
         authServiceProvider.overrideWithValue(auth),
         firestoreProvider.overrideWithValue(db),
+        themeStoreProvider.overrideWithValue(themeStore),
+        startThemeProvider.overrideWithValue(theme),
       ],
       child: const ListsApp(),
     ),
@@ -52,7 +57,7 @@ class ListsApp extends ConsumerWidget {
       title: 'Lists',
       theme: buildLightTheme(),
       darkTheme: buildDarkTheme(),
-      themeMode: ThemeMode.system,
+      themeMode: ref.watch(themeChoiceProvider),
       routerConfig: ref.watch(routerProvider),
       builder: (context, child) => _onPhone
           ? child!
