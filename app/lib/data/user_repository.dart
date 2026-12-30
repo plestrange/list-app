@@ -35,6 +35,17 @@ class UserRepository {
     }
   }
 
+  /// The time by the server's clock, for what a phone with a wrong clock mustn't
+  /// decide. Needs [uid]'s user document. Offline it waits until online.
+  Future<DateTime> serverNow(String uid) async {
+    await _doc(uid).update({'updatedAt': FieldValue.serverTimestamp()});
+    final snap = await _doc(uid).get(const GetOptions(source: Source.server));
+    // Null while another write of ours to the document is on its way.
+    final at = snap.data()?['updatedAt'];
+    if (at is! Timestamp) throw StateError('No server time yet');
+    return at.toDate();
+  }
+
   Stream<SortMode> watchUnfiledSort(String uid) => _doc(uid).snapshots().map((
     snap,
   ) {

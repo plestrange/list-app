@@ -30,3 +30,6 @@ export async function seed(
     await setDoc(doc(ctx.firestore(), path), data);
   });
 }
+
+/** A `deletedAt` this many days back, for a page already in Trash. */
+export const daysAgo = (days: number): Date => new Date(Date.now() - days * 24 * 60 * 60 * 1000);

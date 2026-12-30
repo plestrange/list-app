@@ -18,7 +18,7 @@ import {
 } from 'firebase/firestore';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 
-import { addMember, seed, setup } from './helpers';
+import { addMember, daysAgo, seed, setup } from './helpers';
 
 let env: RulesTestEnvironment;
 
@@ -361,7 +361,7 @@ test('a full purge batch under a trashed list is accepted', async () => {
 });
 
 test('a list and its children are not deleted in one batch, but children first then the page', async () => {
-  await seedList({ deletedAt: new Date() });
+  await seedList({ deletedAt: daysAgo(31) });
   await seed(env, 'pages/p/aisles/a', aisle());
   const db = alice();
   const batch = writeBatch(db);

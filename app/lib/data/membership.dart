@@ -91,14 +91,12 @@ final postMembershipProvider = Provider<void>((ref) {
     final user = ref.read(authServiceProvider).current;
     if (user == null) return;
     // Later stages add their startup writes here, each kept off the others' way.
-    unawaited(
-      ref
-          .read(userRepositoryProvider)
-          .ensureUser(user)
-          .catchError(
-            (Object e) => debugPrint('Could not save the user document: $e'),
-          ),
-    );
+    final users = ref.read(userRepositoryProvider);
+    final userSaved = users
+        .ensureUser(user)
+        .catchError(
+          (Object e) => debugPrint('Could not save the user document: $e'),
+        );
     // Note text left unconfirmed by an earlier run; waits until online.
     unawaited(
       ref
@@ -106,14 +104,22 @@ final postMembershipProvider = Provider<void>((ref) {
           .reconcile()
           .catchError((Object e) => debugPrint('Could not settle drafts: $e')),
     );
-    // Empties my Trash of pages deleted 30 or more days ago.
-    unawaited(
-      ref
-          .read(pageRepositoryProvider)
-          .purgeExpired(user.uid)
-          .then<void>((_) {})
-          .catchError((Object e) => debugPrint('Could not empty Trash: $e')),
-    );
+    // Empties my Trash of pages deleted 30 or more days ago by the server's clock,
+    // which is read through the user document. Offline this waits.
+    final pages = ref.read(pageRepositoryProvider);
+    Future<void> emptyTrash() async {
+      try {
+        await userSaved;
+        await pages.purgeExpired(
+          user.uid,
+          now: await users.serverNow(user.uid),
+        );
+      } on Object catch (e) {
+        debugPrint('Could not empty Trash: $e');
+      }
+    }
+
+    unawaited(emptyTrash());
   }, fireImmediately: true);
   // Joins the household, also when its ID is added while the app is open. An ID
   // comes from the members document, so whoever has one is a member.

@@ -2,7 +2,7 @@ import { assertFails, assertSucceeds, type RulesTestEnvironment } from '@firebas
 import { collection, deleteDoc, deleteField, doc, getDoc, getDocs, query, serverTimestamp, setDoc, updateDoc, where } from 'firebase/firestore';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 
-import { addMember, seed, setup } from './helpers';
+import { addMember, daysAgo, seed, setup } from './helpers';
 
 let env: RulesTestEnvironment;
 
@@ -180,11 +180,29 @@ test('a query on your own pages succeeds; a query over all pages is refused', as
 
 test('a page can be deleted only by its owner, only while in Trash', async () => {
   await seed(env, 'pages/live', stored('alice'));
-  await seed(env, 'pages/trashed', stored('alice', { deletedAt: new Date() }));
-  await seed(env, 'pages/bobs', stored('bob', { deletedAt: new Date() }));
+  await seed(env, 'pages/trashed', stored('alice', { deletedAt: daysAgo(31) }));
+  await seed(env, 'pages/bobs', stored('bob', { deletedAt: daysAgo(31) }));
   await assertFails(deleteDoc(doc(alice(), 'pages/live')));
   await assertFails(deleteDoc(doc(alice(), 'pages/bobs')));
   await assertSucceeds(deleteDoc(doc(alice(), 'pages/trashed')));
+});
+
+test('a page is deleted for good only 30 days after it went to Trash', async () => {
+  await seed(env, 'pages/recent', stored('alice', { deletedAt: daysAgo(29) }));
+  await seed(env, 'pages/old', stored('alice', { deletedAt: daysAgo(31) }));
+  await assertFails(deleteDoc(doc(alice(), 'pages/recent')));
+  await assertSucceeds(deleteDoc(doc(alice(), 'pages/old')));
+});
+
+test("deletedAt is the server's time", async () => {
+  await seed(env, 'pages/p1', stored('alice'));
+  const ref = doc(alice(), 'pages/p1');
+  await assertFails(updateDoc(ref, { deletedAt: daysAgo(31) }));
+  await assertSucceeds(updateDoc(ref, { deletedAt: serverTimestamp() }));
+  await assertFails(updateDoc(ref, { deletedAt: daysAgo(31) }));
+  // An edit that leaves it alone, such as one queued offline, still lands.
+  await assertSucceeds(updateDoc(ref, { title: 'Edited in Trash', updatedAt: serverTimestamp() }));
+  await assertSucceeds(updateDoc(ref, { deletedAt: deleteField() }));
 });
 
 test('only the owner sets or clears deletedAt', async () => {
