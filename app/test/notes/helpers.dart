@@ -39,8 +39,21 @@ class ScriptedPages extends PageRepository {
   /// it throws), instead of when the fake database confirms it.
   Future<void> Function()? onCreateWritten;
 
+  /// When set, answers each write of a new note's document in place of the
+  /// database's own confirmation; the document is written only if it completes.
+  Future<void> Function(Map<String, Object?> fields)? onWriteNew;
+
   /// The IDs of notes created, in order.
   final created = <String>[];
+
+  @override
+  Future<void> writeNew(
+    DocumentReference<Map<String, Object?>> page,
+    Map<String, Object?> fields,
+  ) async {
+    await onWriteNew?.call(fields);
+    await super.writeNew(page, fields);
+  }
 
   @override
   (String, Future<void>) createNoteWithAck(
@@ -77,7 +90,7 @@ class ScriptedPages extends PageRepository {
   }
 }
 
-/// Seeds a note owned by [uid] with the fields saves care about.
+/// Seeds a note owned by [owner] with the fields saves care about.
 Future<void> seedNote(
   FakeFirebaseFirestore db,
   String id, {
@@ -87,15 +100,17 @@ Future<void> seedNote(
   Map<String, String>? lastSaveBy,
   String? folderId,
   double position = 1024,
+  String owner = uid,
+  List<String> sharedWith = const [],
 }) => db.collection('pages').doc(id).set({
   'kind': 'note',
   'title': title,
-  'ownerUid': uid,
+  'ownerUid': owner,
   'body': body,
   'saveId': saveId,
   'baseSaveId': saveId,
-  'lastSaveBy': lastSaveBy ?? {uid: saveId},
-  'sharedWith': <String>[],
+  'lastSaveBy': lastSaveBy ?? {owner: saveId},
+  'sharedWith': sharedWith,
   'newFor': <String>[],
   'folderPos': {
     uid: {'folderId': folderId, 'position': position},

@@ -138,7 +138,8 @@ class PageRepository {
 
   /// [createNote], also returning the write's Future: it completes when the
   /// server confirms the note (never, while offline) and fails if refused.
-  /// [id] picks the document ID (default: a random one), so making the same
+  /// If the rules won't let it be shared (someone in [sharedWith] has left the
+  /// household), it is written again, private: its text matters more. [id] picks the document ID (default: a random one), so making the same
   /// note twice writes one document.
   (String id, Future<void> written) createNoteWithAck(
     String uid, {
@@ -150,7 +151,7 @@ class PageRepository {
   }) {
     final ref = _pages.doc(id);
     final saveId = newSaveId();
-    final written = ref.set({
+    Future<void> write(List<String> people) => writeNew(ref, {
       'kind': PageKind.note.name,
       'title': title,
       'ownerUid': uid,
@@ -158,14 +159,28 @@ class PageRepository {
       'saveId': saveId,
       'baseSaveId': saveId,
       'lastSaveBy': {uid: saveId},
-      'sharedWith': sharedWith,
-      'newFor': sharedWith,
+      'sharedWith': people,
+      'newFor': people,
       'folderPos': {uid: placement.toMap()},
       'createdAt': FieldValue.serverTimestamp(),
       'updatedAt': FieldValue.serverTimestamp(),
     });
+    var written = write(sharedWith);
+    if (sharedWith.isNotEmpty) {
+      written = written.onError<FirebaseException>(
+        (_, _) => write(const []),
+        test: (e) => e.code == 'permission-denied',
+      );
+    }
     return (ref.id, written);
   }
+
+  /// Writes a new page's document.
+  @visibleForTesting
+  Future<void> writeNew(
+    DocumentReference<Map<String, Object?>> page,
+    Map<String, Object?> fields,
+  ) => page.set(fields);
 
   Future<void> setTitle(String id, String title) => _pages.doc(id).update({
     'title': title,
