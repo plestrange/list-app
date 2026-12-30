@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../auth/auth_service.dart';
 import 'firestore.dart';
 import 'membership.dart';
 import 'models.dart';
@@ -38,6 +40,76 @@ class Store {
   final DateTime? createdAt;
 }
 
+/// Someone else in the household. [name] is never blank.
+class Person {
+  const Person({required this.uid, required this.name});
+
+  final String uid;
+  final String name;
+}
+
+/// The name shown for a person whose own isn't known.
+const _someone = 'Someone';
+
+/// What to call [uid], one of [others] or a person who isn't (any more).
+String nameOf(List<Person> others, String uid) {
+  for (final person in others) {
+    if (person.uid == uid) return person.name;
+  }
+  return _someone;
+}
+
+/// The people in the latest set of [uids], in uid order, each with the latest name
+/// from [nameFor]. Says nothing until every one has a name or an error; a person
+/// whose name can't be read is "Someone", and doesn't hide the rest.
+@visibleForTesting
+Stream<List<Person>> peopleFrom(
+  Stream<Set<String>> uids,
+  Stream<String> Function(String uid) nameFor,
+) {
+  late final StreamController<List<Person>> controller;
+  StreamSubscription<Set<String>>? uidsSubscription;
+  final subscriptions = <String, StreamSubscription<String>>{};
+  final names = <String, String>{};
+
+  void emit() {
+    if (!subscriptions.keys.every(names.containsKey)) return;
+    controller.add([
+      for (final uid in subscriptions.keys.toList()..sort())
+        Person(uid: uid, name: names[uid]!),
+    ]);
+  }
+
+  void setName(String uid, String name) {
+    names[uid] = name;
+    emit();
+  }
+
+  void follow(Set<String> now) {
+    for (final uid in subscriptions.keys.toSet().difference(now)) {
+      unawaited(subscriptions.remove(uid)!.cancel());
+      names.remove(uid);
+    }
+    for (final uid in now.difference(subscriptions.keys.toSet())) {
+      subscriptions[uid] = nameFor(uid).listen(
+        (name) => setName(uid, name),
+        onError: (Object _) => setName(uid, _someone),
+      );
+    }
+    emit();
+  }
+
+  controller = StreamController<List<Person>>(
+    onListen: () =>
+        uidsSubscription = uids.listen(follow, onError: controller.addError),
+    onCancel: () => Future.wait([
+      ?uidsSubscription?.cancel(),
+      for (final s in subscriptions.values) s.cancel(),
+    ]),
+  );
+  return controller.stream;
+}
+
 /// households/{hid}: who has joined, and the stores they share.
 ///
 /// Store writes are sent at once and never waited for; [PendingDeletes.track]
@@ -60,6 +132,29 @@ class HouseholdRepository {
     'memberUids': FieldValue.arrayUnion([uid]),
     'updatedAt': FieldValue.serverTimestamp(),
   }, SetOptions(merge: true));
+
+  /// Everyone who has joined [hid] but [uid], in uid order. Follows people joining
+  /// and leaving, and their names.
+  Stream<List<Person>> watchOthers(String hid, String uid) => peopleFrom(
+    _household(hid).snapshots().map((snap) {
+      final uids = snap.data()?['memberUids'];
+      return {
+        if (uids is List)
+          for (final other in uids.whereType<String>())
+            if (other.isNotEmpty && other != uid) other,
+      };
+    }),
+    (other) => _db.collection('users').doc(other).snapshots().map(_nameIn),
+  );
+
+  /// The name in a users document, else the email, else "Someone".
+  static String _nameIn(DocumentSnapshot<Map<String, Object?>> snap) {
+    for (final field in ['name', 'email']) {
+      final value = snap.data()?[field];
+      if (value is String && value.trim().isNotEmpty) return value.trim();
+    }
+    return _someone;
+  }
 
   /// The household's stores in order, ties by ID.
   Stream<List<Store>> watchStores(String hid) =>
@@ -134,19 +229,38 @@ final householdRepositoryProvider = Provider<HouseholdRepository>(
   ),
 );
 
-/// The household's stores, in order; none without a household. Loading until it is
-/// known whether there is one.
-final storesProvider = StreamProvider<List<Store>>((ref) {
+/// What [watch] gives for the household; nothing in it without a household. Loading
+/// until it is known whether there is one.
+Stream<List<T>> _inHousehold<T>(
+  Ref ref,
+  Stream<List<T>> Function(String hid) watch,
+) {
   final (known, hid) = ref.watch(
     householdIdProvider.select((h) => (h.hasValue || h.hasError, h.value)),
   );
   if (!known) {
-    final never = StreamController<List<Store>>();
+    final never = StreamController<List<T>>();
     ref.onDispose(never.close);
     return never.stream;
   }
   if (hid == null) return Stream.value(const []);
-  return ref.watch(householdRepositoryProvider).watchStores(hid);
+  return watch(hid);
+}
+
+/// The household's stores, in order; none without a household. Loading until it is
+/// known whether there is one.
+final storesProvider = StreamProvider<List<Store>>(
+  (ref) =>
+      _inHousehold(ref, ref.watch(householdRepositoryProvider).watchStores),
+);
+
+/// The other people in the household; none without one. Loading until it is known
+/// whether there is one, and what everybody is called.
+final othersProvider = StreamProvider<List<Person>>((ref) {
+  final uid = ref.watch(currentUserProvider.select((u) => u.value?.uid));
+  if (uid == null) return Stream.value(const []);
+  final repo = ref.watch(householdRepositoryProvider);
+  return _inHousehold(ref, (hid) => repo.watchOthers(hid, uid));
 });
 
 /// Whether [storesProvider] has its answer for the household as it is now. While it

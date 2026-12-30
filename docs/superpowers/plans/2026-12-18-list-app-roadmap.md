@@ -49,14 +49,20 @@ Design: [2026-12-23-stage-4-shopping-design.md](../specs/2026-12-23-stage-4-shop
 **Milestone: your grocery and hardware lists live here.**
 
 ## Stage 5: Sharing
-13. **Household:** your partner signs in once, you add their `members` document (above) with the same `householdId`, and signing in joins them to the household; household rules for two members; rule tests (join, repeat join, no removing the other member).
-14. **Share and unshare:** share any page with your partner, per-person folder placement (each person edits only their own `folderPos` entry), the "new" badge (`newFor`), a shared page in the owner's Trash shown read-only with an "In <owner>'s Trash" banner, unsharing removes it from their phone; rule tests, including the `sharedWith array-contains` query and creating a conflicted copy already shared with the original's owner; partner added to the App Distribution group.
-15. **Two-phone check and fixes:** the manual two-phone test from the spec (both edit Grocery, one offline, reconnect, nothing lost) plus whatever it finds.
+Plan: [2026-12-29-stage-5-sharing.md](2026-12-29-stage-5-sharing.md)
+
+13. **Household:** your partner signs in once on the web (they don't have the phone app yet), you add their `members` document (below) with `householdId` exactly `home`, and signing in joins them to the household. Each of you can read the other's `users` document, for names; rule tests (join, repeat join, no removing the other member).
+    - **13a. Trash age rule (own PR):** the rules refuse deleting a page within 30 days of its `deletedAt`.
+14. **Share, unshare and leave**, in three PRs:
+    - **14a. Rules and data:** access for the people in `sharedWith`; sharing only within the household; each person changes only their own `folderPos` entry and removes only themselves from `newFor` and `sharedWith`; pages created already shared (conflicted copies, Convert); putting back an item the other person added; the second page query, and the "not synced yet" mark counting shared pages; rule tests for each.
+    - **14b. Screens:** Share, Stop sharing and Leave (which asks first), the "New" badge, a shared mark on cards, who added an item in its sheet, only the owner's Convert and Delete, and closing a page that is unshared while open.
+    - **14c. Shared pages in Trash:** the read-only "In <owner>'s Trash" banner; links open only for http, https and mailto; a warning when signing out with unsynced changes.
+15. **Two-phone check and fixes:** your partner joins the App Distribution group, then the manual two-phone test from the spec (both edit Grocery, one offline, reconnect, nothing lost) plus whatever it finds.
 **Milestone: you both switch over from AnyList and Keep.**
 
 ## Adding a member (by hand, in the Firebase console)
 
-Sign in on the phone once, then: Firebase console → Authentication → Users, copy the account's User UID → Firestore → Start collection `members` (first time) → Add document with that UID as the document ID and two string fields: `name`, and `householdId` (the same value for both of you, e.g. `home`; it can be added to an existing document later). The owner does this for themselves before PR 5 merges and for the partner in stage 5. Removing the document removes access.
+Sign in once (on the web or the phone), then: Firebase console → Authentication → Users, copy the account's User UID → Firestore → Start collection `members` (first time) → Add document with that UID as the document ID and two string fields: `name`, and `householdId` (exactly `home` for both of you; it can be added to an existing document later). The owner does this for themselves before PR 5 merges and for the partner in stage 5. Removing the document removes access.
 
 ## Second round (planned after switching over)
 Store search links (Home Depot, Lowe's) → recipes (import, tags and the Recipes view, scaling, keep screen on, add to list) → Send to shopping list from a note's checkbox line.
