@@ -127,4 +127,8 @@ Both come before PR 11b (tabs and Convert), since the owner runs into this in da
 
 ## Left to the builder
 
-Exact icons, spacing and animation within the app's theme; how focus moves with arrow keys; how the text functions are organised.
+Exact icons, spacing and animation within the app's theme; how the text functions are organised.
+
+### Arrow keys (added 2026-12-30, the owner's report)
+
+Down on an item's last line edits the next item, and Up on its first line the one before, keeping the cursor's column. Ticked items count only while they show. At the end of a checklist it goes on to the note's next one.
