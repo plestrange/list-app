@@ -125,7 +125,9 @@ void main() {
       expect(dragged.left - t.getRect(_line).left, greaterThan(100));
       // The name's box fills the row, so measure its text.
       final name = t.renderObject<RenderParagraph>(_name('a', 'Alpha'));
-      final end = name.localToGlobal(Offset.zero).dx + name.textSize.width;
+      final end =
+          name.localToGlobal(Offset.zero).dx +
+          name.getMaxIntrinsicWidth(double.infinity);
       expect(dragged.left, greaterThan(end));
       await _letGo(t, g);
     });
