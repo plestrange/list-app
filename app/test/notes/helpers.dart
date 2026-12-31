@@ -28,7 +28,8 @@ class MemoryDraftStore implements DraftStore {
 
 /// The real repository on a fake database, except that body saves go to
 /// [onSave] (default: they succeed without writing), so a test can refuse them
-/// or hold them as if offline. Every save is recorded in [saves].
+/// or hold them as if offline. Every save is recorded in [saves]. A save to a rescued
+/// note is made for real, and isn't.
 class ScriptedPages extends PageRepository {
   ScriptedPages(super.db);
 
@@ -85,6 +86,15 @@ class ScriptedPages extends PageRepository {
     required String baseSaveId,
     required String saveId,
   }) {
+    if (id.startsWith('rescue-')) {
+      return super.saveNoteBody(
+        id,
+        body,
+        uid: uid,
+        baseSaveId: baseSaveId,
+        saveId: saveId,
+      );
+    }
     saves.add((body: body, baseSaveId: baseSaveId, saveId: saveId));
     return onSave?.call(saves.length - 1) ?? Future.value();
   }

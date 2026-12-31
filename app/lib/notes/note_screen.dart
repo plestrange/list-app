@@ -60,6 +60,12 @@ class _NoteScreenState extends ConsumerState<NoteScreen> with SharedPage {
   @override
   String get sharedPageId => widget.pageId;
 
+  @override
+  void beforeClosing() => _saveLast();
+
+  /// The page is no longer mine to save to: [_saveLast] has run.
+  bool _shut = false;
+
   final _title = TextEditingController();
   final _body = TextEditingController();
   late final _checklist = ChecklistEditor(
@@ -200,6 +206,14 @@ class _NoteScreenState extends ConsumerState<NoteScreen> with SharedPage {
     super.dispose();
   }
 
+  /// Saves what was typed, for the last time: anything more would only be refused,
+  /// and could end up in a note of its own.
+  void _saveLast() {
+    _checklist.finish();
+    _saveNow();
+    _shut = true;
+  }
+
   bool get _unsavedTyping => _body.text != _savedBody;
 
   /// Runs the saves waiting for a pause now (each cancels its timer). The
@@ -328,7 +342,7 @@ class _NoteScreenState extends ConsumerState<NoteScreen> with SharedPage {
     _titleTimer?.cancel();
     final page = _page;
     final title = _title.text;
-    if (page == null || title == _savedTitle) return;
+    if (_shut || page == null || title == _savedTitle) return;
     _savedTitle = title;
     unawaited(
       _pages
@@ -343,7 +357,7 @@ class _NoteScreenState extends ConsumerState<NoteScreen> with SharedPage {
     _bodyTimer?.cancel();
     final page = _page;
     final body = _body.text;
-    if (page == null || !_loaded || !_unsavedTyping) return;
+    if (_shut || page == null || !_loaded || !_unsavedTyping) return;
     // Over the limit, [_tooLong] is set and closing asks first.
     if (NoteSaver.isTooLong(body)) return;
     final saveId = _pages.newSaveId();
@@ -381,7 +395,9 @@ class _NoteScreenState extends ConsumerState<NoteScreen> with SharedPage {
   /// refused save whose copy isn't made yet.
   void _maybeReload() {
     final page = _page;
-    if (page == null || _unsavedTyping || _inFlight > 0 || _refused) return;
+    if (_shut || page == null || _unsavedTyping || _inFlight > 0 || _refused) {
+      return;
+    }
     if (page.saveId == _baseSaveId || _mySaveIds.contains(page.saveId)) return;
     setState(() => _loadServer(page));
   }
@@ -400,8 +416,12 @@ class _NoteScreenState extends ConsumerState<NoteScreen> with SharedPage {
         unawaited(_saver.copyText(page, _body.text).then(_onCopied));
       }
       setState(() => _loadDraft(error.draft));
+    } else if (error is NoteRescued) {
+      _refused = false;
+      // The page may still be in the list for a moment, as it was before my typing.
+      closeUnshared();
     } else if (error is CopyNotMade) {
-      if (!_refused) {
+      if (!_refused && !_shut) {
         _show(
           'Someone else changed this note. Your version is kept on this '
           'device and will be saved as a copy.',
@@ -500,8 +520,8 @@ class _NoteScreenState extends ConsumerState<NoteScreen> with SharedPage {
 
   /// Sends what was typed, so that leaving doesn't overtake it.
   Future<void> _beforeLeaving() async {
-    _checklist.finish();
-    _saveNow();
+    _saveLast();
+    leaving();
     await _saver.sent();
   }
 

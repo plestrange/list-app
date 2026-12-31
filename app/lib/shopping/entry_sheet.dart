@@ -23,19 +23,23 @@ Future<void> showEntrySheet(
   required Page page,
   required ShoppingEntry entry,
   required List<String> aisleOrder,
-}) => showModalBottomSheet<void>(
-  context: context,
-  isScrollControlled: true,
-  useSafeArea: true,
-  showDragHandle: true,
-  builder: (_) => EntrySheet(
-    listId: page.id,
-    entry: entry,
-    aisleOrder: aisleOrder,
-    // The list's: the sheet's own context goes with it.
-    messenger: ScaffoldMessenger.of(context),
-  ),
-);
+}) {
+  // The list's, as the sheet's own context goes with it. Found now: the list may
+  // close while the sheet is still sliding away.
+  final messenger = ScaffoldMessenger.of(context);
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    showDragHandle: true,
+    builder: (_) => EntrySheet(
+      listId: page.id,
+      entry: entry,
+      aisleOrder: aisleOrder,
+      messenger: messenger,
+    ),
+  );
+}
 
 /// One item's name, note, aisle and stores. Whatever way it is closed, what changed is
 /// saved; only that is written, so an edit from the other phone isn't undone.

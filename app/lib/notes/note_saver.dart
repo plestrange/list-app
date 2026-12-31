@@ -58,6 +58,15 @@ class DraftPending implements Exception {
   String toString() => 'DraftPending(${draft.saveId})';
 }
 
+/// A refused save whose page is gone or no longer shared with me: its text is in a
+/// private note of mine.
+class NoteRescued implements Exception {
+  const NoteRescued();
+
+  @override
+  String toString() => 'NoteRescued';
+}
+
 /// A body over [NoteSaver.maxBodyBytes]: not saved.
 class NoteTooLong implements Exception {
   const NoteTooLong();
@@ -128,6 +137,16 @@ class NoteSaver {
   /// drafts stay until it is, and nothing else settles them meanwhile.
   final _settling = <String>{};
 
+  /// Page ID to the end of the latest [_settle] of its drafts: they take turns, so
+  /// that a rescue finds the one before it.
+  final _turns = <String, Future<void>>{};
+
+  /// The saves of this run, each with the save it was edited from.
+  final _bases = <String, String>{};
+
+  /// The rescued notes of this run, by the save each last took its text from.
+  final _rescued = <String, ({String id, String body})>{};
+
   Future<void>? _reconciling;
   Timer? _retry;
   Duration _retryDelay = firstRetryDelay;
@@ -184,11 +203,12 @@ class NoteSaver {
   /// - [ConflictCopied]: refused, and this call made the copy (the draft goes);
   /// - [CopyNotMade]: refused, and the copy couldn't be made yet; a retry or
   ///   [reconcile] makes it and announces it on [copies];
+  /// - [NoteRescued]: refused because the page is gone or no longer shared with me,
+  ///   and this call put its text in a private note (the draft goes);
   /// - any other failure of the save itself, rethrown.
   ///
-  /// A refused save whose draft is already gone (an earlier refusal in the same
-  /// chain made the copy) completes quietly. So does one refused because the page
-  /// is gone or no longer shared with me: its text becomes a private note.
+  /// A refused save whose draft is already gone, or being settled (an earlier
+  /// refusal in the same chain keeps its text), completes quietly.
   Future<void> save(
     Page page,
     String body, {
@@ -235,6 +255,7 @@ class NoteSaver {
     final pending = await _serial(() async {
       final draft = await drafts.read(page.id);
       if (draft != null && draft.saveId != baseSaveId) return draft;
+      _bases[saveId] = baseSaveId;
       await _writeDraft(
         NoteDraft(
           pageId: page.id,
@@ -263,11 +284,16 @@ class NoteSaver {
     } on NoteConflict {
       // Any draft is fine here: a newer one in the same chain is refused too.
       final ConflictCopied? copy;
+      var rescued = false;
       try {
         copy = await _settle(
           page.id,
           null,
-          keep: () async => _keepFor(await _fetchReadable(page.id)),
+          keep: () async {
+            final current = await _fetchReadable(page.id);
+            rescued = current == null;
+            return _keepFor(current);
+          },
         );
       } catch (e) {
         // The draft is kept. Unless refused outright, the signal likely
@@ -276,6 +302,7 @@ class NoteSaver {
         throw CopyNotMade(e);
       }
       if (copy != null) throw copy;
+      if (rescued) throw const NoteRescued();
       return;
     }
     await _serial(() async {
@@ -416,7 +443,11 @@ class NoteSaver {
       return draft;
     });
     if (draft == null || keep == null) return null;
+    final before = _turns[pageId];
+    final turn = Completer<void>();
+    _turns[pageId] = turn.future;
     try {
+      await before;
       // Outside the queue: these wait on the server, and later saves mustn't.
       final (prefix, write) = await keep();
       final id = '$prefix-${draft.saveId}';
@@ -435,6 +466,8 @@ class NoteSaver {
       return copy;
     } finally {
       _settling.remove(draft.saveId);
+      turn.complete();
+      if (_turns[pageId] == turn.future) _turns.remove(pageId)?.ignore();
     }
   }
 
@@ -456,7 +489,7 @@ class NoteSaver {
   /// How to keep a draft whose page is [current] on the server: as a conflicted copy
   /// beside it, or, when I can't read it (null), as a private note.
   (String prefix, _Keep write) _keepFor(Page? current) => current == null
-      ? ('rescue', (draft, id) => _newUnfiled(draft.body, id))
+      ? ('rescue', _rescue)
       : ('copy', (draft, id) => _copy(current, draft, id));
 
   /// "<title> (conflicted copy)" holding [draft]'s text, right after
@@ -526,12 +559,47 @@ class NoteSaver {
     return Placement(folderId: at?.folderId, position: position);
   }
 
-  /// A page's text with nowhere to go back to: a new private note at the end of
-  /// Unfiled.
-  Future<(ConflictCopied?, Future<void>)> _newUnfiled(
-    String body,
+  /// Keeps [draft]'s text, which has nowhere to go back to: in the note that an
+  /// earlier save of the same typing was rescued to, or in a new one.
+  Future<(ConflictCopied?, Future<void>)> _rescue(
+    NoteDraft draft,
     String id,
   ) async {
+    Future<void> kept(String noteId, Future<void> written) async {
+      await written;
+      _rescued[draft.saveId] = (id: noteId, body: draft.body);
+    }
+
+    final earlier = _rescuedBefore(draft);
+    if (earlier != null) {
+      final note = await _fetchReadable(earlier.id);
+      // Not if I have changed it since, or thrown it away.
+      if (note != null && !note.inTrash && note.body == earlier.body) {
+        final written = pages.saveNoteBody(
+          note.id,
+          draft.body,
+          uid: uid,
+          baseSaveId: note.saveId,
+          saveId: pages.newSaveId(),
+        );
+        return (null, kept(note.id, written));
+      }
+    }
+    return (null, kept(id, _newUnfiled(draft.body, id)));
+  }
+
+  /// The rescued note holding the text that [draft] was typed on from.
+  ({String id, String body})? _rescuedBefore(NoteDraft draft) {
+    String? save = draft.baseSaveId;
+    while (save != null) {
+      if (_rescued[save] case final note?) return note;
+      save = _bases[save];
+    }
+    return null;
+  }
+
+  /// A new private note at the end of Unfiled.
+  Future<void> _newUnfiled(String body, String id) async {
     final positions = await _positionsIn(null);
     final (_, written) = pages.createNoteWithAck(
       uid,
@@ -543,7 +611,7 @@ class NoteSaver {
       title: 'Untitled (conflicted copy)',
       body: body,
     );
-    return (null, written);
+    await written;
   }
 
   /// The positions of my pages filed in [folderId] (null = Unfiled), ascending.

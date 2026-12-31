@@ -137,7 +137,7 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen>
     }
     if (page == null) {
       return _message(
-        pages.isLoading
+        pages.isLoading || closing
             ? const CircularProgressIndicator()
             : const Text('List not found'),
       );
@@ -193,7 +193,12 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen>
               onTap: () => unawaited(pickFolderAndMove(context, ref, page)),
               child: const Text('Move to folder'),
             ),
-            ...sharingItems(context, ref, page),
+            ...sharingItems(
+              context,
+              ref,
+              page,
+              beforeLeaving: () async => leaving(),
+            ),
             if (page.isOwnedBy(currentUid(ref)))
               PopupMenuItem<void>(
                 onTap: () => unawaited(

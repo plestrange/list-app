@@ -1,0 +1,251 @@
+import 'dart:async';
+
+import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:flutter/material.dart' hide Page;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:lists/auth/sign_in_screen.dart';
+import 'package:lists/data/models.dart';
+import 'package:lists/data/page_repository.dart';
+import 'package:lists/home_screen.dart';
+import 'package:lists/notes/note_screen.dart';
+import 'package:lists/shopping/aisles_screen.dart';
+import 'package:lists/shopping/entry_sheet.dart';
+import 'package:lists/shopping/shopping_list_screen.dart';
+import 'package:lists/stores/stores_screen.dart';
+
+import '../fake_auth.dart';
+import '../folders/helpers.dart';
+import '../notes/helpers.dart';
+import '../shopping/helpers.dart' show open, seedEntry;
+import 'helpers.dart';
+
+/// Refuses every save, and once [denied] reading page "shared" from the server.
+class _RefusingPages extends ScriptedPages {
+  _RefusingPages(super.db) {
+    onSave = (_) async => throw const NoteConflict();
+  }
+
+  bool denied = false;
+
+  @override
+  Future<Page?> fetchFromServer(String id) async => denied && id == 'shared'
+      ? throw firebaseError('permission-denied')
+      : await super.fetchFromServer(id);
+}
+
+void main() {
+  late FakeFirebaseFirestore db;
+  setUp(() async {
+    db = await memberDb();
+    await seedSam(db);
+  });
+
+  final message = find.text('"Grocery" is no longer shared with you');
+  final anyMessage = find.textContaining('no longer shared');
+
+  Future<void> unshare() => db.doc('pages/shared').update({
+    'sharedWith': <String>[],
+    'newFor': <String>[],
+  });
+
+  /// Home shows, with the message once and nothing queued behind it.
+  Future<void> expectClosed(WidgetTester t) async {
+    await t.pumpAndSettle();
+    expect(find.byType(HomeScreen), findsOneWidget);
+    for (final screen in [NoteScreen, ShoppingListScreen, AislesScreen]) {
+      expect(find.byType(screen), findsNothing);
+    }
+    expect(message, findsOneWidget);
+    await t.pump(const Duration(seconds: 6));
+    await t.pumpAndSettle();
+    expect(find.byType(SnackBar), findsNothing);
+  }
+
+  for (final kind in Kind.values) {
+    group('a ${kind.name}:', () {
+      testWidgets('unshared while open, it closes and says so', (t) async {
+        await kind.seed(db, owner: sam, sharedWith: [uid]);
+        await pumpHome(t, db);
+        await open(t, kind.path);
+        await unshare();
+        await expectClosed(t);
+      });
+
+      testWidgets("opened from a link, it closes too, and one I can't open "
+          'says nothing', (t) async {
+        await kind.seed(db, owner: sam);
+        await pumpHome(t, db);
+        await open(t, kind.path);
+        expect(find.textContaining('not found'), findsOneWidget);
+        expect(anyMessage, findsNothing);
+      });
+
+      testWidgets('my own going missing stays as it was', (t) async {
+        await kind.seed(db, sharedWith: [sam]);
+        await pumpHome(t, db);
+        await open(t, kind.path);
+        await db.doc('pages/shared').delete();
+        await t.pumpAndSettle();
+        expect(find.byType(HomeScreen), findsNothing);
+        expect(anyMessage, findsNothing);
+      });
+
+      testWidgets('leaving it shows only that I left', (t) async {
+        await kind.seed(db, owner: sam, sharedWith: [uid]);
+        await pumpHome(t, db);
+        await open(t, kind.path);
+        await t.tap(find.byTooltip(kind.menu));
+        await t.pumpAndSettle();
+        await t.tap(find.text('Leave'));
+        await t.pumpAndSettle();
+        await t.tap(find.widgetWithText(FilledButton, 'Leave'));
+        for (var i = 0; i < 20; i++) {
+          await t.pump(const Duration(milliseconds: 50));
+          expect(anyMessage, findsNothing);
+          expect(find.textContaining('not found'), findsNothing);
+        }
+        expect(find.text('You left "Grocery"'), findsOneWidget);
+      });
+
+      testWidgets('signing out says nothing about sharing', (t) async {
+        await kind.seed(db, owner: sam, sharedWith: [uid]);
+        final auth = signedIn();
+        await pumpApp(t, auth, db: db);
+        await open(t, kind.path);
+        await auth.signOut();
+        await t.pump();
+        expect(anyMessage, findsNothing);
+        await t.pumpAndSettle();
+        expect(find.byType(SignInScreen), findsOneWidget);
+        expect(anyMessage, findsNothing);
+      });
+    });
+  }
+
+  group('a list closes with', () {
+    setUp(() async {
+      await Kind.list.seed(db, owner: sam, sharedWith: [uid]);
+      await seedEntry(db, 'milk', listId: 'shared');
+    });
+
+    testWidgets("an item's sheet over it", (t) async {
+      await pumpHome(t, db);
+      await open(t, Kind.list.path);
+      await t.tap(find.text('milk'));
+      await t.pumpAndSettle();
+      expect(find.byType(EntrySheet), findsOneWidget);
+      await unshare();
+      await expectClosed(t);
+      expect(find.byType(EntrySheet), findsNothing);
+    });
+
+    testWidgets('its aisles over it', (t) async {
+      await pumpHome(t, db);
+      await open(t, Kind.list.path);
+      await open(t, '${Kind.list.path}/aisles');
+      expect(find.byType(AislesScreen), findsOneWidget);
+      await unshare();
+      await expectClosed(t);
+    });
+
+    testWidgets('its stores over it', (t) async {
+      await pumpHome(t, db);
+      await open(t, Kind.list.path);
+      await open(t, '/stores');
+      expect(find.byType(StoresScreen), findsOneWidget);
+      await unshare();
+      await expectClosed(t);
+      expect(find.byType(StoresScreen), findsNothing);
+    });
+  });
+
+  group('typing not saved yet becomes one private note', () {
+    late _RefusingPages pages;
+
+    Future<void> openNote(WidgetTester t) async {
+      await Kind.note.seed(db, owner: sam, sharedWith: [uid]);
+      pages = _RefusingPages(db);
+      await pumpApp(
+        t,
+        signedIn(),
+        db: db,
+        overrides: [pageRepositoryProvider.overrideWithValue(pages)],
+      );
+      await open(t, Kind.note.path);
+      await t.tap(find.byTooltip('Edit'));
+      await t.pumpAndSettle();
+    }
+
+    Future<void> type(WidgetTester t, String text) async {
+      await t.enterText(find.byKey(NoteScreen.bodyFieldKey), text);
+      await t.pump();
+    }
+
+    /// Everything I own now: only the note that keeps [text].
+    Future<void> expectKept(String text) async {
+      final mine = await db
+          .collection('pages')
+          .where('ownerUid', isEqualTo: uid)
+          .get();
+      final note = mine.docs.single;
+      expect(note['title'], 'Untitled (conflicted copy)');
+      expect(note['body'], text);
+      expect(note['sharedWith'], isEmpty);
+    }
+
+    testWidgets('when the page goes first', (t) async {
+      await openNote(t);
+      await type(t, 'mine');
+      pages.denied = true;
+      await unshare();
+      await expectClosed(t);
+      await expectKept('mine');
+      expect(pages.saves, hasLength(1));
+    });
+
+    testWidgets('with earlier saves still on their way', (t) async {
+      await openNote(t);
+      final refusals = <Completer<void>>[];
+      pages.onSave = (_) {
+        refusals.add(Completer<void>());
+        return refusals.last.future;
+      };
+      for (final text in ['one', 'one two']) {
+        await type(t, text);
+        await t.pump(NoteScreen.bodyPause);
+      }
+      await type(t, 'one two three');
+      pages.denied = true;
+      await unshare();
+      await t.pumpAndSettle();
+      expect(refusals, hasLength(3));
+      for (final c in refusals) {
+        c.completeError(const NoteConflict());
+        await t.pumpAndSettle();
+      }
+      await expectClosed(t);
+      await expectKept('one two three');
+    });
+
+    testWidgets('when the refusal comes before the page goes', (t) async {
+      await openNote(t);
+      final refusal = Completer<void>();
+      pages
+        ..denied = true
+        ..onSave = (i) => i == 0 ? refusal.future : throw const NoteConflict();
+      await type(t, 'one');
+      await t.pump(NoteScreen.bodyPause);
+      await type(t, 'one two');
+      refusal.completeError(const NoteConflict());
+      await t.pump();
+      await t.pump();
+      expect(find.text('- [ ] milk'), findsNothing);
+      await expectClosed(t);
+      // Now it goes from the list as well: nothing more to say.
+      await unshare();
+      await t.pumpAndSettle();
+      expect(anyMessage, findsNothing);
+      await expectKept('one two');
+    });
+  });
+}
