@@ -66,6 +66,13 @@ class NoteTooLong implements Exception {
   String toString() => 'NoteTooLong';
 }
 
+/// Makes the note, under the given ID, that keeps a draft's text: what to announce
+/// (a conflicted copy) and the write.
+typedef _Keep = Future<(ConflictCopied?, Future<void>)> Function(
+  NoteDraft draft,
+  String id,
+);
+
 /// Saves note bodies so that no edit is lost: each save's text is kept on the
 /// device (a [NoteDraft]) until the server confirms it, a refused save becomes a
 /// conflicted copy, and [reconcile] settles drafts left by an earlier run.
@@ -180,7 +187,8 @@ class NoteSaver {
   /// - any other failure of the save itself, rethrown.
   ///
   /// A refused save whose draft is already gone (an earlier refusal in the same
-  /// chain made the copy) completes quietly.
+  /// chain made the copy) completes quietly. So does one refused because the page
+  /// is gone or no longer shared with me: its text becomes a private note.
   Future<void> save(
     Page page,
     String body, {
@@ -223,8 +231,7 @@ class NoteSaver {
         copy = await _settle(
           page.id,
           null,
-          prefix: 'copy',
-          write: (draft, id) => _copy(page, draft, id),
+          keep: () async => _keepFor(await _fetchReadable(page.id)),
         );
       } catch (e) {
         // The draft is kept. Unless refused outright, the signal likely
@@ -273,13 +280,7 @@ class NoteSaver {
     for (final draft in pending) {
       Page? server;
       try {
-        server = await _fetchFromServer(draft.pageId);
-      } on FirebaseException catch (e) {
-        if (e.code != 'permission-denied') {
-          unreachable = true;
-          continue;
-        }
-        server = null; // unshared: as good as gone
+        server = await _fetchReadable(draft.pageId);
       } on Object {
         unreachable = true;
         continue;
@@ -290,19 +291,11 @@ class NoteSaver {
             (current.lastSaveBy[uid] == draft.saveId ||
                 current.body == draft.body)) {
           await _settle(draft.pageId, draft.saveId); // it landed
-        } else if (current == null) {
-          await _settle(
-            draft.pageId,
-            draft.saveId,
-            prefix: 'rescue',
-            write: (d, id) => _newUnfiled(d.body, id),
-          );
         } else {
           await _settle(
             draft.pageId,
             draft.saveId,
-            prefix: 'copy',
-            write: (d, id) => _copy(current, d, id),
+            keep: () async => _keepFor(current),
           );
         }
       } on Object catch (e) {
@@ -357,19 +350,18 @@ class NoteSaver {
   /// Settles [pageId]'s draft, if it is still save [saveId] (any save, when
   /// null) and isn't already being settled.
   ///
-  /// [write] makes the note that keeps its text (none, when the save landed),
-  /// under the ID `<prefix>-<the draft's saveId>`, so the same draft always
-  /// makes the same note. If that note already exists (an earlier run's write
-  /// landed after it closed), nothing is made. The draft is deleted once the
-  /// note is confirmed, and only if no newer save replaced it meanwhile. If the
-  /// check or the write fails, the draft is kept for the next [reconcile] and
-  /// the error is thrown. Returns [write]'s result, or null when nothing was
-  /// made.
-  Future<T?> _settle<T extends Object>(
+  /// [keep] says how to make the note that keeps its text (none, when the save
+  /// landed): its ID is `<prefix>-<the draft's saveId>`, so the same draft always
+  /// makes the same note. It is asked only once the draft is ours to settle. If
+  /// that note already exists (an earlier run's write landed after it closed),
+  /// nothing is made. The draft is deleted once the note is confirmed, and only if
+  /// no newer save replaced it meanwhile. If the check or the write fails, the
+  /// draft is kept for the next [reconcile] and the error is thrown. Returns the
+  /// conflicted copy, if one was made.
+  Future<ConflictCopied?> _settle(
     String pageId,
     String? saveId, {
-    String prefix = '',
-    Future<(T, Future<void>)> Function(NoteDraft draft, String id)? write,
+    Future<(String prefix, _Keep write)> Function()? keep,
   }) async {
     final draft = await _serial(() async {
       final draft = await drafts.read(pageId);
@@ -378,7 +370,7 @@ class NoteSaver {
           (saveId != null && draft.saveId != saveId)) {
         return null;
       }
-      if (write == null) {
+      if (keep == null) {
         await _deleteDraft(pageId);
         if (!_disposed) _landed.add((pageId: pageId, saveId: draft.saveId));
         return null;
@@ -387,42 +379,53 @@ class NoteSaver {
       _settling.add(draft.saveId);
       return draft;
     });
-    if (draft == null || write == null) return null;
+    if (draft == null || keep == null) return null;
     try {
       // Outside the queue: these wait on the server, and later saves mustn't.
+      final (prefix, write) = await keep();
       final id = '$prefix-${draft.saveId}';
-      T? result;
+      ConflictCopied? copy;
       if (!await _existsOnServer(id)) {
         final (made, written) = await write(draft, id);
-        result = made;
+        copy = made;
         await written;
-        if (made is ConflictCopied && !_disposed) _copies.add(made);
+        if (made != null && !_disposed) _copies.add(made);
       }
       await _serial(() async {
         if ((await drafts.read(pageId))?.saveId == draft.saveId) {
           await _deleteDraft(pageId);
         }
       });
-      return result;
+      return copy;
     } finally {
       _settling.remove(draft.saveId);
     }
   }
 
-  /// Whether page [id] is on the server. A page that isn't there can't be read
-  /// under the rules, so permission-denied means no too. Throws when offline.
-  Future<bool> _existsOnServer(String id) async {
+  /// Page [id] as the server has it, or null when it is gone or I may not read it
+  /// (unshared; the rules refuse reading a page that isn't there, too). Throws when
+  /// offline.
+  Future<Page?> _fetchReadable(String id) async {
     try {
-      return await _fetchFromServer(id) != null;
+      return await _fetchFromServer(id);
     } on FirebaseException catch (e) {
-      if (e.code == 'permission-denied') return false;
+      if (e.code == 'permission-denied') return null;
       rethrow;
     }
   }
 
+  Future<bool> _existsOnServer(String id) async =>
+      await _fetchReadable(id) != null;
+
+  /// How to keep a draft whose page is [current] on the server: as a conflicted copy
+  /// beside it, or, when I can't read it (null), as a private note.
+  (String prefix, _Keep write) _keepFor(Page? current) => current == null
+      ? ('rescue', (draft, id) => _newUnfiled(draft.body, id))
+      : ('copy', (draft, id) => _copy(current, draft, id));
+
   /// "<title> (conflicted copy)" holding [draft]'s text, right after
-  /// [original] in its folder for this user.
-  Future<(ConflictCopied, Future<void>)> _copy(
+  /// [original] in its folder for this user, and shared with everyone else on it.
+  Future<(ConflictCopied?, Future<void>)> _copy(
     Page original,
     NoteDraft draft,
     String id,
@@ -434,13 +437,14 @@ class NoteSaver {
       placement: await _placementAfter(original),
       title: title,
       body: draft.body,
+      sharedWith: original.othersOn(uid),
     );
     return (ConflictCopied(original.id, draft.saveId, id, title), written);
   }
 
   /// Saves [body], text that has no draft, as a conflicted copy of [original]
-  /// (placed as [_copy] does). The write queues in the offline cache, so the
-  /// text is kept even before the server has it. For [DraftPending]: the
+  /// (placed and shared as [_copy] does). The write queues in the offline cache,
+  /// so the text is kept even before the server has it. For [DraftPending]: the
   /// editor's text that the waiting draft is about to replace.
   Future<ConflictCopied> copyText(Page original, String body) async {
     final title = _copyTitle(original);
@@ -461,6 +465,7 @@ class NoteSaver {
       placement: placement,
       title: title,
       body: body,
+      sharedWith: original.othersOn(uid),
     );
     return ConflictCopied(original.id, '', id, title);
   }
@@ -487,9 +492,12 @@ class NoteSaver {
 
   /// A page's text with nowhere to go back to: a new private note at the end of
   /// Unfiled.
-  Future<(String, Future<void>)> _newUnfiled(String body, String id) async {
+  Future<(ConflictCopied?, Future<void>)> _newUnfiled(
+    String body,
+    String id,
+  ) async {
     final positions = await _positionsIn(null);
-    return pages.createNoteWithAck(
+    final (_, written) = pages.createNoteWithAck(
       uid,
       id: id,
       placement: Placement(
@@ -499,6 +507,7 @@ class NoteSaver {
       title: 'Untitled (conflicted copy)',
       body: body,
     );
+    return (null, written);
   }
 
   /// The positions of my pages filed in [folderId] (null = Unfiled), ascending.

@@ -43,7 +43,8 @@ class ShoppingRepository {
   ///
   /// It starts with the items [toBuy], each in the starter aisle whose key is its
   /// `ruleAisle` (else in Other). Those and the names in [remembered] are remembered,
-  /// without an aisle: nobody chose one.
+  /// without an aisle: nobody chose one. It is shared with [sharedWith] from the
+  /// start, and new for them.
   String createList(
     String uid, {
     required Placement placement,
@@ -51,6 +52,7 @@ class ShoppingRepository {
     List<RuleAisle> starterAisles = const [],
     List<({String name, String? ruleAisle})> toBuy = const [],
     List<String> remembered = const [],
+    List<String> sharedWith = const [],
   }) {
     final page = _db.collection('pages').doc();
     final aisles = [
@@ -61,8 +63,8 @@ class ShoppingRepository {
         'kind': PageKind.shopping.name,
         'title': title,
         'ownerUid': uid,
-        'sharedWith': <String>[],
-        'newFor': <String>[],
+        'sharedWith': sharedWith,
+        'newFor': sharedWith,
         'folderPos': {uid: placement.toMap()},
         'defaultAisleOrder': [for (final (ref, _) in aisles) ref.id],
         'createdAt': FieldValue.serverTimestamp(),
@@ -338,15 +340,20 @@ class ShoppingRepository {
       _pending.track(_entries(listId).doc(entryId).delete());
 
   /// Undoes [deleteEntry] on an unchecked [entry]: the same entry under its old ID.
-  /// TODO(stage 5): the rules refuse this for an entry the other person added.
-  void restoreEntry(String listId, ShoppingEntry entry) => _pending.track(
+  /// [addedBy] must be the list's owner or someone it is shared with, or the rules
+  /// refuse it.
+  void restoreEntry(
+    String listId,
+    ShoppingEntry entry, {
+    required String addedBy,
+  }) => _pending.track(
     _entries(listId).doc(entry.id).set({
       'name': entry.name,
       'aisleId': entry.aisleId,
       'note': entry.note,
       'checked': false,
       'position': entry.position,
-      'addedBy': entry.addedBy,
+      'addedBy': addedBy,
       'checkedBy': '',
       ..._storeIdsField(entry.storeIds),
       'createdAt': entry.createdAt == null

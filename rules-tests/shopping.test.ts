@@ -217,7 +217,7 @@ test('an entry needs every field, each of its type', async () => {
   }
 });
 
-test('addedBy is me and never changes; an entry starts unchecked', async () => {
+test('addedBy is me on a private list and never changes; an entry starts unchecked', async () => {
   await seedList();
   const ref = doc(alice(), 'pages/p/shoppingEntries/e');
   await assertFails(setDoc(ref, entry({ addedBy: 'bob' })));

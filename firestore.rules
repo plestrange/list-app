@@ -1,9 +1,9 @@
 rules_version = '2';
 
-// Security rules: the app's only server-side code. Stage 2 opens members, users,
-// folders and notes to their owner; stage 4 adds shopping lists, and the household and
-// its stores for the people in it; stage 5 opens pages to the people they're shared
-// with. Every change needs tests in rules-tests/.
+// Security rules: the app's only server-side code. Folders are open to their owner;
+// pages (notes and shopping lists) to their owner and the people they're shared with;
+// the household and its stores to the people in it. Every change needs tests in
+// rules-tests/.
 //
 // Signing in is open to any Google account (Firebase can't stop that for Google
 // sign-in without pre-made accounts), and the app's API key is readable from the APK,
@@ -23,6 +23,11 @@ service cloud.firestore {
     // which refuses, when there is no such document.
     function householdOf(uid) {
       return get(/databases/$(database)/documents/members/$(uid)).data.get('householdId', '');
+    }
+    // Everyone in [uids] has joined my household. Refuses when I have none.
+    function inMyHousehold(uids) {
+      return get(/databases/$(database)/documents/households/$(householdOf(request.auth.uid)))
+        .data.memberUids.hasAll(uids);
     }
     // A change touching only these fields of the stored document.
     function changesOnly(keys) {
@@ -136,8 +141,8 @@ service cloud.firestore {
       }
     }
 
-    // Pages: notes and shopping lists, owner only. Stage 5 adds sharing. A kind not
-    // listed in kindShape() can't be created or changed.
+    // Pages: notes and shopping lists, for their owner and the people in sharedWith. A
+    // kind not listed in kindShape() can't be created or changed.
     match /pages/{id} {
       // On every page, besides deletedAt while it is in Trash.
       function commonKeys() {
@@ -152,6 +157,41 @@ service cloud.firestore {
       }
       function isOwner() {
         return resource.data.ownerUid == request.auth.uid;
+      }
+      // Whether I own [page] or it is shared with me.
+      function isOn(page) {
+        return page.ownerUid == request.auth.uid || request.auth.uid in page.sharedWith;
+      }
+      // Shared with other people only, each once; newFor names only some of them.
+      function sharingShape() {
+        let d = request.resource.data;
+        return !(d.ownerUid in d.sharedWith)
+          && d.sharedWith.size() == d.sharedWith.toSet().size()
+          && d.sharedWith.hasAll(d.newFor);
+      }
+      // The household is asked only about people being added, so a page stays editable
+      // after someone leaves the household.
+      function ownerChanges() {
+        let d = request.resource.data;
+        return isOwner()
+          && sharingShape()
+          && (resource.data.sharedWith.hasAll(d.sharedWith) || inMyHousehold(d.sharedWith));
+      }
+      function withoutMe(uids) {
+        return uids.removeAll([request.auth.uid]);
+      }
+      // Someone the page is shared with: may edit it, mark it opened (take themselves
+      // out of newFor), or leave it, in a write that does nothing else.
+      function otherChanges() {
+        let d = request.resource.data;
+        let old = resource.data;
+        return request.auth.uid in old.sharedWith
+          && !d.diff(old).affectedKeys().hasAny(['deletedAt'])
+          && ((d.sharedWith == old.sharedWith
+              && (d.newFor == old.newFor || d.newFor == withoutMe(old.newFor)))
+            || (changesOnly(['sharedWith', 'newFor'])
+              && d.sharedWith == withoutMe(old.sharedWith)
+              && d.newFor == withoutMe(old.newFor)));
       }
       // The new document has every common field and every one of [kindKeys], and no
       // others but [optional].
@@ -212,20 +252,21 @@ service cloud.firestore {
           || d.deletedAt == request.time;
       }
 
-      allow get, list: if isMember() && resource.data.ownerUid == request.auth.uid;
+      allow get, list: if isMember() && isOn(resource.data);
       allow create: if isMember()
         && pageShape()
         && !('deletedAt' in request.resource.data)
         && request.resource.data.ownerUid == request.auth.uid
         && (request.resource.data.kind != 'note' || newNoteSave())
-        && request.resource.data.newFor == []
-        && request.resource.data.sharedWith == []
+        && sharingShape()
+        && (request.resource.data.sharedWith == [] || inMyHousehold(request.resource.data.sharedWith))
+        && request.resource.data.folderPos.keys().hasOnly([request.auth.uid])
         && request.resource.data.createdAt is timestamp;
-      // TODO(stage 5): when sharing arrives, restrict folderPos to the caller's own
-      // entry and newFor to removing only yourself.
       allow update: if isMember()
-        && isOwner()
+        && (ownerChanges() || otherChanges())
         && pageShape()
+        && request.resource.data.folderPos.diff(resource.data.folderPos)
+          .affectedKeys().hasOnly([request.auth.uid])
         && request.resource.data.kind == resource.data.kind
         && request.resource.data.ownerUid == resource.data.ownerUid
         && request.resource.data.createdAt == resource.data.createdAt
@@ -237,9 +278,8 @@ service cloud.firestore {
         && request.time >= resource.data.deletedAt + duration.value(30, 'd');
 
       // Everything under a shopping list has the access of its page.
-      // TODO(stage 5): let in the people in sharedWith too.
       function isMyList(page) {
-        return page.kind == 'shopping' && page.ownerUid == request.auth.uid;
+        return page.kind == 'shopping' && isOn(page);
       }
       function canReadList() {
         return isMember()
@@ -320,6 +360,13 @@ service cloud.firestore {
           let d = request.resource.data;
           return d.checked == false && !('checkedAt' in d) && d.checkedBy == '';
         }
+        // Undoing a delete brings an item back with the addedBy it had, so it may name
+        // anyone on the list, not only me.
+        function addedByIsOnList() {
+          let page = getAfter(/databases/$(database)/documents/pages/$(id)).data;
+          let uid = request.resource.data.addedBy;
+          return uid == page.ownerUid || uid in page.sharedWith;
+        }
         // checked, checkedAt and checkedBy change only together: by checking an unchecked
         // entry, or by undoing your own check. So when two people check the same thing
         // offline the first to land counts, and the other's Undo can't reverse it.
@@ -335,7 +382,7 @@ service cloud.firestore {
         allow create: if canWriteList()
           && entryShape()
           && unchecked()
-          && request.resource.data.addedBy == request.auth.uid
+          && addedByIsOnList()
           && request.resource.data.createdAt is timestamp;
         allow update: if canWriteList()
           && entryShape()

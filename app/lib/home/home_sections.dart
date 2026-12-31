@@ -23,16 +23,17 @@ import 'home_tab.dart';
 import 'page_card.dart';
 import 'reorder_folders_dialog.dart';
 
-/// The pages shown in a section: not in Trash, in [folderId] (null = Unfiled,
-/// which also takes pages whose folder is gone).
+/// The pages shown in a section at [now]: those [Page.showsFor] me, in [folderId]
+/// (null = Unfiled, which also takes pages whose folder is gone).
 List<Page> pagesIn(
   List<Page> pages,
   String uid,
   Set<String> folderIds,
   String? folderId,
+  DateTime now,
 ) => [
   for (final p in pages)
-    if (!p.inTrash && p.folderIdFor(uid, folderIds) == folderId) p,
+    if (p.showsFor(uid, now) && p.folderIdFor(uid, folderIds) == folderId) p,
 ];
 
 /// Makes a note at the end of [folderId] (null = Unfiled) and opens it for
@@ -109,10 +110,12 @@ class HomeSections extends ConsumerWidget {
     final shut = collapsed.value ?? const <String>{};
     final unfiledSort = ref.watch(unfiledSortProvider).value ?? SortMode.manual;
 
+    final now = DateTime.now();
+
     final slivers = <Widget>[];
     void section(Folder? folder) {
       final id = folder?.id ?? unfiledId;
-      final everyKind = pagesIn(all, uid, ids, folder?.id);
+      final everyKind = pagesIn(all, uid, ids, folder?.id, now);
       final inIt = [
         for (final p in everyKind)
           if (tab.shows(p.kind)) p,
@@ -130,7 +133,7 @@ class HomeSections extends ConsumerWidget {
             open: open,
             mode: mode,
             pages: everyPage,
-            inFolder: pagesIn(everyPage, uid, ids, folder?.id),
+            inFolder: pagesIn(everyPage, uid, ids, folder?.id, now),
           ),
         ),
       );
