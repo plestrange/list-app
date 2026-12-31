@@ -701,6 +701,70 @@ void main() {
         expect(controller(tester).selection.baseOffset, 3); // the end of mn
       });
 
+      group('through a shorter item', () {
+        Future<void> start(WidgetTester tester) async {
+          await openNote(tester, '- [ ] abcdef\n- [ ] mn\n- [ ] ghijkl');
+          await tapText(tester, 'abcdef');
+          controller(tester).selection = const TextSelection.collapsed(
+            offset: 6,
+          );
+          await tester.pumpAndSettle();
+        }
+
+        int cursor(WidgetTester tester) =>
+            controller(tester).selection.baseOffset;
+
+        testWidgets('the cursor goes back to its column', (tester) async {
+          await start(tester);
+          await down(tester);
+          expect(cursor(tester), 3);
+          await down(tester);
+          expect(field(tester), ' ghijkl');
+          expect(cursor(tester), 6);
+          await up(tester);
+          await up(tester);
+          expect(field(tester), ' abcdef');
+          expect(cursor(tester), 6);
+        });
+
+        testWidgets('also when pressed faster than the screen is drawn', (
+          tester,
+        ) async {
+          await start(tester);
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+          await tester.pumpAndSettle();
+          expect(field(tester), ' ghijkl');
+          expect(cursor(tester), 6);
+        });
+
+        testWidgets('but not after typing or moving sideways', (tester) async {
+          await start(tester);
+          await down(tester);
+          await tester.enterText(item(), ' mno');
+          await tester.pumpAndSettle();
+          await down(tester);
+          expect(cursor(tester), 4);
+
+          await up(tester);
+          controller(tester).selection = const TextSelection.collapsed(
+            offset: 2,
+          );
+          await tester.pumpAndSettle();
+          await down(tester);
+          expect(cursor(tester), 2);
+        });
+
+        testWidgets('nor after clicking an item', (tester) async {
+          await start(tester);
+          await down(tester);
+          await tapText(tester, 'abcdef');
+          await tapText(tester, 'mn');
+          await down(tester);
+          expect(cursor(tester), 3);
+        });
+      });
+
       testWidgets('in a wrapped item, only its last line leads down and its '
           'first up', (tester) async {
         final long = List.filled(40, 'word').join(' ');

@@ -47,6 +47,12 @@ class ChecklistEditor extends ChangeNotifier {
   /// The field's text as last seen, to tell typing from cursor moves.
   String _last = _guard;
 
+  /// How far across the screen the arrow keys are moving the cursor, kept while
+  /// they pass shorter items, and where in the text they last put it: once it is
+  /// anywhere else, the column is forgotten.
+  double? _column;
+  int? _columnAt;
+
   /// The editor is changing the field itself.
   bool _setting = false;
 
@@ -95,13 +101,17 @@ class ChecklistEditor extends ChangeNotifier {
   /// [down], with the cursor in the column it was in.
   void step(int index, {required bool down}) {
     final from = _editable;
-    final x = from
-        ?.localToGlobal(
-          from.getLocalRectForCaret(field.selection.extent).center,
-        )
-        .dx;
+    final x =
+        _column ??
+        from
+            ?.localToGlobal(
+              from.getLocalRectForCaret(field.selection.extent).center,
+            )
+            .dx;
     edit(index);
     if (x == null) return;
+    _column = x;
+    _columnAt = field.selection.extentOffset;
     // Once the field is in its new row.
     final (item, value) = (_editing, field.value);
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -116,14 +126,16 @@ class ChecklistEditor extends ChangeNotifier {
       final at = to.getPositionForPoint(
         Offset(x, to.localToGlobal(Offset(0, line)).dy),
       );
-      field.selection = TextSelection.fromPosition(
+      final selection = TextSelection.fromPosition(
         at.offset < _guard.length ? const TextPosition(offset: 1) : at,
       );
+      _columnAt = selection.extentOffset;
+      _setField(value.copyWith(selection: selection));
     });
   }
 
-  /// Edits the nearest unticked item of the checklists after the one holding
-  /// item [index], or before it when not [down], if there is one.
+  /// Edits the nearest item in the open part of the checklists after the one
+  /// holding item [index], or before it when not [down], if there is one.
   void stepOut(int index, {required bool down}) {
     final open = [
       for (final part in splitForView(shown))
@@ -256,6 +268,7 @@ class ChecklistEditor extends ChangeNotifier {
 
   void _begin(int index, {bool atStart = false}) {
     _editing = index;
+    _column = null;
     final text = _guard + itemText(shown, index);
     _setField(
       TextEditingValue(
@@ -316,6 +329,13 @@ class ChecklistEditor extends ChangeNotifier {
   void _fieldChanged() {
     if (_setting || _editing == null) return;
     final value = field.value;
+    // Compared by place: a browser may report the same one back slightly
+    // differently.
+    if (value.text != _last ||
+        !value.selection.isCollapsed ||
+        value.selection.extentOffset != _columnAt) {
+      _column = null;
+    }
     if (value.text == _last) {
       // Only the cursor moved.
       final selection = value.selection;
