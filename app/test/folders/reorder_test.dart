@@ -343,6 +343,33 @@ void main() {
       );
     });
 
+    testWidgets('tapping another heading meanwhile collapses nothing', (
+      t,
+    ) async {
+      await seed();
+      final collapsed = MemoryCollapsedStore();
+      await pumpApp(t, signedIn(), db: db, collapsed: collapsed);
+      final g = await _hold(t, t.getCenter(_name('b', 'Beta')));
+      await t.tap(_name('a', 'Alpha'), pointer: 7);
+      await t.pump();
+      await _letGo(t, g);
+      expect(await collapsed.read(), <String>{});
+      expect(find.text('Alpha 0'), findsOneWidget);
+    });
+
+    testWidgets('zooming the browser as it is let go does no harm', (t) async {
+      addTearDown(t.view.reset);
+      await seed();
+      await pumpHome(t, db);
+      final g = await _hold(t, t.getCenter(_name('b', 'Beta')));
+      await _moveTo(t, g, t.getTopLeft(_section('a')) + const Offset(100, 5));
+      await g.up();
+      t.view.devicePixelRatio = t.view.devicePixelRatio * 1.1;
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);
+      expect(await positions(), [1024, 0, 3072]);
+    });
+
     testWidgets('Unfiled says it stays last', (t) async {
       await seed(notes: 0);
       await pumpHome(t, db);

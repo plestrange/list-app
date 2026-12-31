@@ -218,8 +218,8 @@ class _HomeSectionsState extends ConsumerState<HomeSections> {
   void _endDrag(String id, List<Folder> folders) {
     final drag = _drag;
     if (drag == null || drag.id != id) return;
-    final position = Scrollable.of(_headings[drag.id]!.currentContext!)
-        .position;
+    final scrollable = Scrollable.of(_headings[drag.id]!.currentContext!);
+    final position = scrollable.position;
     final gap = _pressedAt.containsKey(id) ? drag.gap : null;
     var shown = _shown;
     if (gap != null) {
@@ -248,9 +248,8 @@ class _HomeSectionsState extends ConsumerState<HomeSections> {
     // Has the list remember this place for when its tab is shown again: any
     // scrolling during the drag made it remember one in the folded list.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && position.context.notificationContext != null) {
-        position.didEndScroll();
-      }
+      // Its position now: zooming the browser makes it a new one.
+      if (scrollable.mounted) scrollable.position.didEndScroll();
     });
   }
 
@@ -435,6 +434,7 @@ class _HomeSectionsState extends ConsumerState<HomeSections> {
                   count: inIt.length,
                   open: open,
                   mode: mode,
+                  dragging: drag != null,
                   canReorder: folderList.isNotEmpty,
                   setSort: (mode) => _setSort(folder, mode),
                   pages: everyPage,
@@ -593,6 +593,7 @@ class _SectionHeader extends ConsumerWidget {
     required this.count,
     required this.open,
     required this.mode,
+    required this.dragging,
     required this.canReorder,
     required this.setSort,
     required this.pages,
@@ -605,6 +606,9 @@ class _SectionHeader extends ConsumerWidget {
   final int count;
   final bool open;
   final SortMode mode;
+
+  /// Whether a folder is being dragged, with every section folded for it.
+  final bool dragging;
 
   /// Whether there are folders to reorder.
   final bool canReorder;
@@ -659,9 +663,13 @@ class _SectionHeader extends ConsumerWidget {
     }
 
     return InkWell(
-      onTap: () => unawaited(
-        ref.read(collapsedSectionsProvider.notifier).toggle(f?.id ?? unfiledId),
-      ),
+      onTap: dragging
+          ? null
+          : () => unawaited(
+              ref
+                  .read(collapsedSectionsProvider.notifier)
+                  .toggle(f?.id ?? unfiledId),
+            ),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(8, 8, 0, 8),
         child: Row(

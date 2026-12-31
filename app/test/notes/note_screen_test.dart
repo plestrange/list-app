@@ -836,14 +836,21 @@ void main() {
         expect(await saved(), '- [ ] a\n- [ ] b');
       });
 
-      testWidgets('with Shift, or while a word is being composed, they are '
+      testWidgets('with Shift or the like, or while composing a word, they are '
           'left to the text', (tester) async {
         await openNote(tester, '- [ ] a\n- [ ] b');
         await tapText(tester, 'a');
-        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
-        await down(tester);
-        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
-        expect(field(tester), ' a');
+        for (final key in [
+          LogicalKeyboardKey.shiftLeft,
+          LogicalKeyboardKey.altLeft,
+          LogicalKeyboardKey.controlLeft,
+          LogicalKeyboardKey.metaLeft,
+        ]) {
+          await tester.sendKeyDownEvent(key);
+          await down(tester);
+          await tester.sendKeyUpEvent(key);
+          expect(field(tester), ' a', reason: key.debugName);
+        }
         controller(tester).value = const TextEditingValue(
           text: ' a',
           selection: TextSelection.collapsed(offset: 2),
