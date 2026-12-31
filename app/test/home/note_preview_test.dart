@@ -38,7 +38,15 @@ void main() {
   test('sub-items count too; a ticked item with an open one under it '
       'stays', () {
     expect(notePreview('- [ ] Party\n  - [x] cake'), '☐ Party\n+ 1 checked');
-    expect(notePreview('- [x] a\n  - [ ] b'), '☑ a\n☐ b');
+    expect(notePreview('- [x] a\n  - [ ] b'), '☑ a\n    ☐ b');
+  });
+
+  test('sub-items are indented by how deep they sit, however written', () {
+    expect(
+      notePreview('- [ ] a\n  - [ ] b\n    - [ ] c\n  - [ ] d\n- [ ] e'),
+      '☐ a\n    ☐ b\n        ☐ c\n    ☐ d\n☐ e',
+    );
+    expect(notePreview('- [ ] a\n\t- [ ] b'), '☐ a\n    ☐ b');
   });
 
   test('ticked tasks in fenced code are not counted as checked', () {

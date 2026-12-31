@@ -15,10 +15,12 @@ class PageCard extends StatelessWidget {
     required this.page,
     required this.onTap,
     this.isNew = false,
+    this.onLongPress,
   });
 
   final Page page;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
 
   /// Shared with me, and not opened yet.
   final bool isNew;
@@ -40,6 +42,7 @@ class PageCard extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
+          onLongPress: onLongPress,
           child: Padding(
             padding: const EdgeInsets.all(12),
             child: Column(

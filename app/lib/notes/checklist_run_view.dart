@@ -144,6 +144,57 @@ class _ChecklistRunViewState extends State<ChecklistRunView> {
     ),
   );
 
+  /// The rows' items from top to bottom, by position in the run.
+  List<int> get _rows => [
+    ...widget.run.open,
+    if (_expanded)
+      for (final row in widget.run.folded)
+        if (!row.label) row.at,
+  ];
+
+  /// Whether the ticked items show: asked for, or one is being edited.
+  bool get _expanded => _showChecked || _editsFolded;
+
+  bool get _editsFolded => widget.run.folded.any(
+    (row) =>
+        !row.label && widget.run.items[row.at].index == widget.editor.editing,
+  );
+
+  /// Down on an item's last line goes to the next item, and Up on its first to
+  /// the one before: each item is a field of its own, which the arrows don't
+  /// leave by themselves.
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    final down = event.logicalKey == LogicalKeyboardKey.arrowDown;
+    if (!down && event.logicalKey != LogicalKeyboardKey.arrowUp) {
+      return KeyEventResult.ignored;
+    }
+    final keys = HardwareKeyboard.instance;
+    final editor = widget.editor;
+    if (event is KeyUpEvent ||
+        keys.isShiftPressed ||
+        keys.isAltPressed ||
+        keys.isControlPressed ||
+        keys.isMetaPressed ||
+        !editor.leaves(down: down)) {
+      return KeyEventResult.ignored;
+    }
+    final items = widget.run.items;
+    final rows = _rows;
+    final at = rows.indexWhere((r) => items[r].index == editor.editing);
+    if (at < 0) return KeyEventResult.ignored;
+    final to = down ? at + 1 : at - 1;
+    if (to >= 0 && to < rows.length) {
+      editor.step(items[rows[to]].index, down: down);
+      return KeyEventResult.handled;
+    }
+    // With nowhere to go, the text may still move its cursor to its end.
+    final before = editor.editing;
+    editor.stepOut(before!, down: down);
+    return editor.editing == before
+        ? KeyEventResult.ignored
+        : KeyEventResult.handled;
+  }
+
   /// The item being edited. The guard space at its start stands in for the
   /// gap after the box.
   Widget _field(TextStyle? style) {
@@ -162,27 +213,32 @@ class _ChecklistRunViewState extends State<ChecklistRunView> {
           UndoTextIntent: DoNothingAction(),
           RedoTextIntent: DoNothingAction(),
         },
-        child: TextField(
-          key: editor.fieldKey,
-          controller: editor.field,
-          focusNode: editor.focus,
-          style: style,
-          // Wraps, but Enter is an action rather than a new line.
-          maxLines: null,
-          // The web's input for plain text is one line, which joins pasted lines.
-          keyboardType: kIsWeb ? TextInputType.multiline : TextInputType.text,
-          textInputAction: TextInputAction.next,
-          textCapitalization: TextCapitalization.sentences,
-          onEditingComplete: editor.enter,
-          // The note decides what a tap outside does; by default the web would
-          // end editing before the tap arrived.
-          onTapOutside: (_) {},
-          decoration: const InputDecoration(
-            isCollapsed: true,
-            // Laptops use a tighter density, which would shift the text up.
-            visualDensity: VisualDensity.standard,
-            contentPadding: EdgeInsets.symmetric(vertical: 6),
-            border: InputBorder.none,
+        child: Focus(
+          canRequestFocus: false,
+          skipTraversal: true,
+          onKeyEvent: _onKey,
+          child: TextField(
+            key: editor.fieldKey,
+            controller: editor.field,
+            focusNode: editor.focus,
+            style: style,
+            // Wraps, but Enter is an action rather than a new line.
+            maxLines: null,
+            // The web's input for plain text is one line, which joins pasted lines.
+            keyboardType: kIsWeb ? TextInputType.multiline : TextInputType.text,
+            textInputAction: TextInputAction.next,
+            textCapitalization: TextCapitalization.sentences,
+            onEditingComplete: editor.enter,
+            // The note decides what a tap outside does; by default the web would
+            // end editing before the tap arrived.
+            onTapOutside: (_) {},
+            decoration: const InputDecoration(
+              isCollapsed: true,
+              // Laptops use a tighter density, which would shift the text up.
+              visualDensity: VisualDensity.standard,
+              contentPadding: EdgeInsets.symmetric(vertical: 6),
+              border: InputBorder.none,
+            ),
           ),
         ),
       ),
@@ -221,10 +277,8 @@ class _ChecklistRunViewState extends State<ChecklistRunView> {
     final muted = theme.colorScheme.onSurfaceVariant;
     final run = widget.run;
     final folded = run.folded;
-    final editsFolded = folded.any(
-      (row) => !row.label && run.items[row.at].index == widget.editor.editing,
-    );
-    final expanded = _showChecked || editsFolded;
+    final editsFolded = _editsFolded;
+    final expanded = _expanded;
     final openStyle = theme.textTheme.bodyMedium;
     final labelStyle = openStyle?.copyWith(color: muted);
     final checkedStyle = labelStyle?.copyWith(

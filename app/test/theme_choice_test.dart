@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
+import 'contrast.dart';
 import 'fake_auth.dart';
 
 /// Storage that never works, as in a browser that blocks it.
@@ -62,7 +63,10 @@ void main() {
 
   test('a choice that cannot be stored still applies', () async {
     final c = ProviderContainer(
-      overrides: [themeStoreProvider.overrideWithValue(_BrokenStore())],
+      overrides: [
+        startThemeProvider.overrideWithValue(ThemeMode.system),
+        themeStoreProvider.overrideWithValue(_BrokenStore()),
+      ],
     );
     addTearDown(c.dispose);
     await c.read(themeChoiceProvider.notifier).pick(ThemeMode.dark);
@@ -74,7 +78,7 @@ void main() {
     await pumpApp(
       t,
       FakeAuth(user: null),
-      overrides: [startThemeProvider.overrideWithValue(ThemeMode.dark)],
+      startTheme: ThemeMode.dark,
       settle: false,
     );
     expect(_shown(t), Brightness.dark);
@@ -144,8 +148,39 @@ void main() {
     await pumpApp(t, FakeAuth(user: FakeAuth.signedInUser));
     await _openMenu(t);
     expect(t.takeException(), isNull);
+    // Shrunk as a whole: laid out at its full width, then scaled to the menu's.
+    final control = find.byType(SegmentedButton<ThemeMode>);
+    expect(t.getSize(control).width, greaterThan(t.getRect(control).width + 1));
+    final menu = t.getRect(find.byType(ThemeMenuEntry));
+    expect(t.getRect(control).left, greaterThanOrEqualTo(menu.left));
+    expect(t.getRect(control).right, lessThanOrEqualTo(menu.right));
     await t.tap(find.text('Dark'));
     await t.pumpAndSettle();
     expect(_shown(t), Brightness.dark);
+  });
+
+  test('a start without the stored choice fails, instead of ignoring it', () {
+    final c = ProviderContainer();
+    addTearDown(c.dispose);
+    expect(() => c.read(themeChoiceProvider), throwsA(anything));
+  });
+
+  testWidgets('the picked segment stands out from the others', (t) async {
+    for (final mode in [ThemeMode.light, ThemeMode.dark]) {
+      await t.pumpWidget(const SizedBox());
+      await pumpApp(t, FakeAuth(user: FakeAuth.signedInUser), startTheme: mode);
+      await _openMenu(t);
+      final scheme = Theme.of(t.element(find.byType(ThemeMenuEntry)))
+          .colorScheme;
+      final style = t
+          .widget<SegmentedButton<ThemeMode>>(
+            find.byType(SegmentedButton<ThemeMode>),
+          )
+          .style!;
+      final fill = style.backgroundColor!.resolve({WidgetState.selected})!;
+      final text = style.foregroundColor!.resolve({WidgetState.selected})!;
+      expect(contrastRatio(fill, scheme.surfaceContainer), greaterThan(3));
+      expect(contrastRatio(text, fill), greaterThan(4.5));
+    }
   });
 }

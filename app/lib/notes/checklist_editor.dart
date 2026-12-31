@@ -1,8 +1,10 @@
 import 'dart:math' as math;
 
+import 'package:flutter/rendering.dart' show RenderEditable;
 import 'package:flutter/widgets.dart';
 
 import 'checklist_edit.dart';
+import 'markdown_tasks.dart';
 
 // What a pasted line may bring along: a bullet or number, a box, or both.
 final _pastedMark = RegExp(
@@ -68,6 +70,70 @@ class ChecklistEditor extends ChangeNotifier {
   void edit(int index) {
     if (index == _editing) return;
     _begin(_settle(index)!);
+  }
+
+  RenderEditable? get _editable => focus.context
+      ?.findAncestorStateOfType<EditableTextState>()
+      ?.renderEditable;
+
+  /// Whether an arrow key would leave the item: the cursor is on its last line
+  /// for [down], or else its first. Not while text is selected, or a word is
+  /// being composed, when the arrows may be picking a suggestion.
+  bool leaves({required bool down}) {
+    final (value, editable) = (field.value, _editable);
+    if (_editing == null || editable == null) return false;
+    if (!value.selection.isValid || !value.selection.isCollapsed) return false;
+    if (value.composing.isValid && !value.composing.isCollapsed) return false;
+    final cursor = editable.getLocalRectForCaret(value.selection.extent);
+    final edge = editable.getLocalRectForCaret(
+      TextPosition(offset: down ? value.text.length : 0),
+    );
+    return (cursor.center.dy - edge.center.dy).abs() < cursor.height / 2;
+  }
+
+  /// Edits item [index], coming from the one above it, or from below when not
+  /// [down], with the cursor in the column it was in.
+  void step(int index, {required bool down}) {
+    final from = _editable;
+    final x = from
+        ?.localToGlobal(
+          from.getLocalRectForCaret(field.selection.extent).center,
+        )
+        .dx;
+    edit(index);
+    if (x == null) return;
+    // Once the field is in its new row.
+    final (item, value) = (_editing, field.value);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final to = _editable;
+      if (to == null || _editing != item || field.value != value) return;
+      final line = to
+          .getLocalRectForCaret(
+            TextPosition(offset: down ? 0 : value.text.length),
+          )
+          .center
+          .dy;
+      final at = to.getPositionForPoint(
+        Offset(x, to.localToGlobal(Offset(0, line)).dy),
+      );
+      field.selection = TextSelection.fromPosition(
+        at.offset < _guard.length ? const TextPosition(offset: 1) : at,
+      );
+    });
+  }
+
+  /// Edits the nearest unticked item of the checklists after the one holding
+  /// item [index], or before it when not [down], if there is one.
+  void stepOut(int index, {required bool down}) {
+    final open = [
+      for (final part in splitForView(shown))
+        if (part is ChecklistRun && !part.items.any((t) => t.index == index))
+          for (final at in part.open) part.items[at].index,
+    ];
+    final next = down
+        ? open.where((i) => i > index).firstOrNull
+        : open.where((i) => i < index).lastOrNull;
+    if (next != null) step(next, down: down);
   }
 
   /// Adds a blank item to the checklist holding item [index], and edits it.
