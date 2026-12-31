@@ -18,6 +18,7 @@ class ChecklistRunView extends StatefulWidget {
     required this.run,
     required this.editor,
     required this.markdownBuilder,
+    this.readOnly = false,
   });
 
   static const itemFieldKey = ValueKey('note-item');
@@ -27,6 +28,9 @@ class ChecklistRunView extends StatefulWidget {
 
   /// Renders an item's text (it may hold links or bold) in [style].
   final Widget Function(String text, TextStyle? style) markdownBuilder;
+
+  /// Nothing can be ticked, edited, added or moved.
+  final bool readOnly;
 
   @override
   State<ChecklistRunView> createState() => _ChecklistRunViewState();
@@ -47,7 +51,8 @@ class _ChecklistRunViewState extends State<ChecklistRunView> {
     if (_dragging == null) return;
     // Someone else's save, say: the dragged row may now be another item.
     final (before, now) = (old.run, widget.run);
-    if (before.items.first.index != now.items.first.index ||
+    if (widget.readOnly ||
+        before.items.first.index != now.items.first.index ||
         !listEquals(before.lines, now.lines)) {
       _list.currentState?.cancelReorder();
       _dragging = null;
@@ -95,14 +100,18 @@ class _ChecklistRunViewState extends State<ChecklistRunView> {
             value: item.checked,
             visualDensity: VisualDensity.compact,
             materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            onChanged: (_) => widget.editor.tick(item.index),
+            onChanged: widget.readOnly
+                ? null
+                : (_) => widget.editor.tick(item.index),
           ),
           Expanded(
             child: item.index == widget.editor.editing
                 ? _field(style)
                 : GestureDetector(
                     behavior: HitTestBehavior.opaque,
-                    onTap: () => widget.editor.edit(item.index),
+                    onTap: widget.readOnly
+                        ? null
+                        : () => widget.editor.edit(item.index),
                     child: Padding(
                       padding: const EdgeInsets.only(left: 4, top: 6),
                       child: widget.markdownBuilder(item.text, style),
@@ -297,14 +306,14 @@ class _ChecklistRunViewState extends State<ChecklistRunView> {
         at,
         run.items[at].checked ? checkedStyle : openStyle,
         key: key,
-        handle: _handle(row, muted),
+        handle: widget.readOnly ? null : _handle(row, muted),
       );
     }
 
     final below = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _addItem(labelStyle),
+        if (!widget.readOnly) _addItem(labelStyle),
         if (folded.isNotEmpty)
           Tooltip(
             message: expanded ? 'Hide checked' : 'Show checked',
@@ -339,24 +348,27 @@ class _ChecklistRunViewState extends State<ChecklistRunView> {
     );
     return SliverMainAxisGroup(
       slivers: [
-        SliverReorderableList(
-          key: _list,
-          itemCount: open.length,
-          itemBuilder: openRow,
-          onReorderStart: (row) {
-            widget.editor.hideHandles();
-            setState(() => _dragging = row);
-          },
-          onReorderEnd: _dropped,
-          onReorderItem: _moved,
-          // The dragged row is drawn above the page, away from its Material.
-          proxyDecorator: (child, _, _) => Material(
-            // A shadow alone doesn't show in dark mode.
-            color: theme.colorScheme.surfaceContainerHighest,
-            elevation: 4,
-            child: child,
+        if (widget.readOnly)
+          SliverList.builder(itemCount: open.length, itemBuilder: openRow)
+        else
+          SliverReorderableList(
+            key: _list,
+            itemCount: open.length,
+            itemBuilder: openRow,
+            onReorderStart: (row) {
+              widget.editor.hideHandles();
+              setState(() => _dragging = row);
+            },
+            onReorderEnd: _dropped,
+            onReorderItem: _moved,
+            // The dragged row is drawn above the page, away from its Material.
+            proxyDecorator: (child, _, _) => Material(
+              // A shadow alone doesn't show in dark mode.
+              color: theme.colorScheme.surfaceContainerHighest,
+              elevation: 4,
+              child: child,
+            ),
           ),
-        ),
         SliverToBoxAdapter(child: below),
       ],
     );

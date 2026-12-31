@@ -54,6 +54,31 @@ void main() {
     expect(await drafts.read('p1'), isNull);
   });
 
+  test('a draft that the saver before a sign-out clears is no longer counted', () async {
+    // Offline: saved, signed out and signed in again, which makes a new saver.
+    final (written, sent) = (Completer<void>(), Completer<void>());
+    pages.onSave = (_) => written.future;
+    final before = saver.save(page, 'new', baseSaveId: 's0', saveId: 's1');
+    await pumpEventQueue();
+    saver.dispose();
+    final now = NoteSaver(
+      pages,
+      drafts,
+      uid,
+      waitForPendingWrites: () => sent.future,
+    );
+    addTearDown(now.dispose);
+    final settled = now.reconcile();
+    await pumpEventQueue();
+    expect(now.hasDrafts.value, isTrue);
+    // Online.
+    written.complete();
+    await before;
+    sent.complete();
+    await settled;
+    expect(now.hasDrafts.value, isFalse);
+  });
+
   test('a confirmed save keeps a newer save\'s draft', () async {
     final first = Completer<void>();
     // The second save stays queued (offline).

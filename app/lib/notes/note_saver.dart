@@ -97,12 +97,10 @@ class NoteSaver {
            waitForPendingWrites ?? pages.waitForPendingWrites,
        _fetchFromServer = fetchFromServer ?? pages.fetchFromServer,
        _startTimer = startTimer ?? Timer.new {
-    // In turn with the draft writes and deletes, so none is missed.
     unawaited(
-      _serial(() async {
-        _draftPages.addAll([for (final d in await drafts.all()) d.pageId]);
-        _draftsChanged();
-      }).catchError((Object e) => debugPrint('Could not list drafts: $e')),
+      _countDrafts().catchError(
+        (Object e) => debugPrint('Could not list drafts: $e'),
+      ),
     );
   }
 
@@ -120,6 +118,9 @@ class NoteSaver {
 
   /// A document holds up to 1 MiB; this leaves room for the other fields.
   static const maxBodyBytes = 900000;
+
+  /// What a rescued note is called ([NoteRescued]).
+  static const rescuedTitle = 'Untitled (conflicted copy)';
 
   static bool isTooLong(String body) => utf8.encode(body).length > maxBodyBytes;
 
@@ -162,6 +163,17 @@ class NoteSaver {
   ValueListenable<bool> get hasDrafts => _hasDrafts;
 
   void _draftsChanged() => _hasDrafts.value = _draftPages.isNotEmpty;
+
+  /// Reads which pages have a draft, in turn with the draft writes and deletes, so
+  /// none is missed. The saver from before a sign-out may have cleared some of the
+  /// same account's.
+  Future<void> _countDrafts() => _serial(() async {
+    final kept = {for (final d in await drafts.all()) d.pageId};
+    _draftPages
+      ..clear()
+      ..addAll(kept);
+    _draftsChanged();
+  });
 
   /// Every draft write and delete goes through these two (inside [_serial]).
   Future<void> _writeDraft(NoteDraft draft) async {
@@ -335,6 +347,7 @@ class NoteSaver {
     // answered yet, and they settle themselves.
     final pending = await drafts.all();
     if (pending.isEmpty) {
+      await _countDrafts();
       _retryDelay = firstRetryDelay;
       return;
     }
@@ -373,6 +386,7 @@ class NoteSaver {
     }
     // Drafts written since the list was taken (a refused save whose copy
     // failed, while a retry joined this run) aren't settled by it: try again.
+    await _countDrafts();
     final known = {for (final d in pending) d.saveId};
     final newer = (await drafts.all()).any((d) => !known.contains(d.saveId));
     if (unreachable || newer) {
@@ -608,7 +622,7 @@ class NoteSaver {
         folderId: null,
         position: positionAfter(positions.isEmpty ? null : positions.last),
       ),
-      title: 'Untitled (conflicted copy)',
+      title: rescuedTitle,
       body: body,
     );
     await written;

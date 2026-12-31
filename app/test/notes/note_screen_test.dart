@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lists/data/page_repository.dart';
 import 'package:lists/notes/draft_store.dart';
+import 'package:lists/notes/link_opener.dart';
 import 'package:lists/notes/note_saver.dart';
 import 'package:lists/notes/note_screen.dart';
 
@@ -547,6 +548,66 @@ void main() {
     final doc = await _doc(_lastDb!, 'p1');
     expect(doc['body'], body);
     expect(doc['saveId'], 's0');
+  });
+
+  group('a tapped link', () {
+    Future<List<String>> tapLink(
+      WidgetTester tester,
+      String href, {
+      bool fails = false,
+    }) async {
+      final opened = <String>[];
+      final db = await memberDb();
+      await seedNote(db, 'p1', title: 'Plan', body: '[shop]($href)');
+      await pumpHome(
+        tester,
+        db,
+        overrides: [
+          linkOpenerProvider.overrideWithValue((uri) async {
+            opened.add('$uri');
+            if (fails) throw PlatformException(code: 'ACTIVITY_NOT_FOUND');
+            return true;
+          }),
+        ],
+      );
+      await _open(tester, 'Unfiled', 'Plan');
+      await tester.tap(find.text('shop'));
+      await tester.pumpAndSettle();
+      return opened;
+    }
+
+    for (final href in [
+      'http://example.com/a',
+      'https://example.com/a',
+      'HTTPS://example.com/a',
+      'mailto:a@example.com',
+      'MailTo:a@example.com',
+    ]) {
+      testWidgets('opens for $href', (tester) async {
+        final opened = await tapLink(tester, href);
+        expect(opened.single.toLowerCase(), href.toLowerCase());
+      });
+    }
+
+    for (final href in [
+      'tel:123',
+      'intent:x',
+      'INTENT:x',
+      'javascript:alert(1)',
+      'file:///etc/hosts',
+      'example.com/a',
+      '//example.com/a',
+    ]) {
+      testWidgets("doesn't open for $href", (tester) async {
+        expect(await tapLink(tester, href), isEmpty);
+      });
+    }
+
+    testWidgets("that can't be opened does nothing", (tester) async {
+      final opened = await tapLink(tester, 'https://example.com', fails: true);
+      expect(opened, hasLength(1));
+      expect(tester.takeException(), isNull);
+    });
   });
 
   group('editing a checklist in place', () {

@@ -23,13 +23,20 @@ mixin SharedPage<W extends ConsumerStatefulWidget> on ConsumerState<W> {
   /// The page as last seen, and for whom, while it is someone else's.
   ({Page page, String uid})? _theirs;
   bool _closing = false;
+  bool _left = false;
+
+  /// The note that has what I typed here, once that is known.
+  String? _keptIn;
+
+  /// Kept, as the news may come once the screen has closed.
+  late ScaffoldMessengerState _bars;
 
   /// The screen is on its way out, because I left the page or it is no longer shared
   /// with me: the page may be missing already.
   bool get closing => _closing;
 
   /// I'm leaving the page: its going isn't news.
-  void leaving() => _closing = true;
+  void leaving() => _closing = _left = true;
 
   @override
   void initState() {
@@ -39,6 +46,12 @@ mixin SharedPage<W extends ConsumerStatefulWidget> on ConsumerState<W> {
       (_, next) => _onSharedPage(next),
       fireImmediately: true,
     );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _bars = ScaffoldMessenger.of(context);
   }
 
   void _onSharedPage(AsyncValue<List<Page>> pages) {
@@ -62,11 +75,32 @@ mixin SharedPage<W extends ConsumerStatefulWidget> on ConsumerState<W> {
     if (page == null || _closing || !mounted) return;
     _closing = true;
     beforeClosing();
-    final messenger = ScaffoldMessenger.of(context);
     GoRouter.of(context).go('/');
+    _sayUnshared(page);
+  }
+
+  /// The page is no longer shared with me, and what I typed is now in my note [title]:
+  /// says so, once, closing the screen if it's still open. Does nothing for a page of
+  /// mine, or one I left.
+  void typingKept(String title) {
+    final page = _theirs?.page;
+    if (page == null || _left || _keptIn != null) return;
+    _keptIn = title;
+    if (_closing || !mounted) {
+      _sayUnshared(page);
+    } else {
+      closeUnshared();
+    }
+  }
+
+  void _sayUnshared(Page page) {
+    if (!_bars.mounted) return;
+    final unshared = '"${page.displayTitle}" is no longer shared with you';
     showListBar(
-      messenger,
-      '"${page.displayTitle}" is no longer shared with you',
+      _bars,
+      _keptIn == null
+          ? unshared
+          : '$unshared. What you typed is in "$_keptIn".',
     );
   }
 
