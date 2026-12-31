@@ -7,6 +7,7 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lists/data/page_repository.dart';
 import 'package:lists/home/page_card.dart';
+import 'package:lists/notes/link_opener.dart';
 import 'package:lists/notes/note_screen.dart';
 import 'package:lists/shopping/add_box.dart';
 import 'package:lists/shopping/entry_sheet.dart';
@@ -165,6 +166,33 @@ void main() {
       await t.pumpAndSettle();
       expect(moves(), isEmpty);
       semantics.dispose();
+    });
+
+    testWidgets('still opens links', (t) async {
+      await seedNote(
+        db,
+        'shared',
+        body: '[text](https://a.example)\n\n- [ ] [item](https://b.example)',
+        owner: sam,
+        sharedWith: [uid],
+      );
+      await trash();
+      final opened = <String>[];
+      await pumpHome(
+        t,
+        db,
+        overrides: [
+          linkOpenerProvider.overrideWithValue((uri) async {
+            opened.add(uri.host);
+            return true;
+          }),
+        ],
+      );
+      await open(t, Kind.note.path);
+      await t.tap(find.text('text'));
+      await t.tap(find.text('item'));
+      await t.pumpAndSettle();
+      expect(opened, ['a.example', 'b.example']);
     });
 
     testWidgets('still scrolls', (t) async {

@@ -6,7 +6,6 @@ import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../data/folder_repository.dart';
 import '../data/household_repository.dart';
@@ -27,6 +26,7 @@ import 'draft_store.dart';
 import 'checklist_editor.dart';
 import 'checklist_run_view.dart';
 import 'item_bar.dart';
+import 'link_opener.dart';
 import 'markdown_tasks.dart';
 import 'move_to_folder.dart';
 import 'note_saver.dart';
@@ -785,12 +785,8 @@ class _NoteScreenState extends ConsumerState<NoteScreen> with SharedPage {
 
   Widget _formatted(ThemeData theme) {
     final readOnly = _readOnly;
-    void onTapLink(String text, String? href, String title) {
-      final uri = href == null ? null : Uri.tryParse(href);
-      if (uri != null) {
-        unawaited(launchUrl(uri, mode: LaunchMode.externalApplication));
-      }
-    }
+    void onTapLink(String text, String? href, String title) =>
+        unawaited(openLink(ref.read(linkOpenerProvider), href));
 
     Widget image(Uri uri, String? title, String? alt) =>
         uri.scheme == 'https' || uri.scheme == 'http'

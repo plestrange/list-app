@@ -92,6 +92,55 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
   }
 
+  /// Whether every write has reached the server, those [notSyncedProvider] doesn't
+  /// watch (a list's items and aisles) included. Offline there is never an answer.
+  Future<bool> _allSent() async {
+    try {
+      await ref
+          .read(pageRepositoryProvider)
+          .waitForPendingWrites()
+          .timeout(const Duration(milliseconds: 500));
+      return true;
+    } on TimeoutException {
+      return false;
+    } on Object catch (e) {
+      debugPrint('Could not check for unsent writes: $e');
+      return true;
+    }
+  }
+
+  /// Signs out, asking first while something hasn't synced: it waits on this device
+  /// until this account signs in here again.
+  Future<void> _signOut() async {
+    final auth = ref.read(authServiceProvider);
+    final synced = !ref.read(notSyncedProvider) && await _allSent();
+    if (!mounted) return;
+    if (!synced) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Sign out?'),
+          content: const Text(
+            "Some changes haven't synced yet. They stay on this device and sync "
+            'when you sign in here again.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Sign out'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true) return;
+    }
+    await auth.signOut();
+  }
+
   /// The + button: makes [tab]'s kind of page in Unfiled, asking which on
   /// Everything.
   Widget _add(HomeTab tab) {
@@ -186,7 +235,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               ),
               const ThemeMenuEntry(),
               PopupMenuItem<void>(
-                onTap: () => unawaited(ref.read(authServiceProvider).signOut()),
+                onTap: () => unawaited(_signOut()),
                 child: const Text('Sign out'),
               ),
             ],
