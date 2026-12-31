@@ -204,6 +204,9 @@ class Page {
   /// Whether [uid] made it: only they may share, trash, convert or delete it.
   bool isOwnedBy(String uid) => ownerUid == uid;
 
+  /// Whether it is in its owner's Trash, where [uid] can only read it.
+  bool isReadOnlyFor(String uid) => inTrash && !isOwnedBy(uid);
+
   /// Whether it was shared with [uid], who hasn't opened it yet.
   bool isNewFor(String uid) => newFor.contains(uid);
 

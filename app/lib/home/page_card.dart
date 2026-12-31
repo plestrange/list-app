@@ -107,10 +107,33 @@ class PageCard extends StatelessWidget {
                     ],
                   ),
                 ),
+                if (page.inTrash) _inTrash(theme),
               ],
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  /// For a page in its owner's Trash, which still shows for the others on it.
+  Widget _inTrash(ThemeData theme) {
+    final muted = theme.colorScheme.onSurfaceVariant;
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Row(
+        spacing: 4,
+        children: [
+          Icon(Icons.delete_outline, size: 16, color: muted),
+          Expanded(
+            child: Text(
+              'In Trash',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelSmall?.copyWith(color: muted),
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -10,6 +10,7 @@ import '../data/page_repository.dart';
 import '../data/shopping_models.dart';
 import '../data/shopping_repository.dart';
 import '../folders/folder_list.dart' show currentUid;
+import '../short_date.dart';
 import 'item_key.dart';
 import 'list_bar.dart';
 import 'list_providers.dart';
@@ -109,6 +110,21 @@ class _EntrySheetState extends ConsumerState<EntrySheet> {
       onDetach: _save,
       onInactive: kIsWeb ? _save : null,
     );
+    ref.listenManual(allMyPagesProvider, (_, next) => _onPages(next.value));
+  }
+
+  /// Closes when the list goes to its owner's Trash, with whatever is over the sheet:
+  /// the list is then read-only. What changed is saved, as always.
+  void _onPages(List<Page>? pages) {
+    final uid = currentUid(ref);
+    final readOnly = (pages ?? const <Page>[]).any(
+      (p) => p.id == widget.listId && p.isReadOnlyFor(uid),
+    );
+    final route = ModalRoute.of(context);
+    if (!readOnly || route == null || !route.isActive) return;
+    Navigator.of(context)
+      ..popUntil((r) => r == route)
+      ..pop();
   }
 
   @override
@@ -236,21 +252,6 @@ class _EntrySheetState extends ConsumerState<EntrySheet> {
     );
   }
 
-  static const _months = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
-  ];
-
   /// "Added by Sam, 27 Dec"; without the date while the server's time is on its way.
   String _addedBy() {
     final entry = widget.entry;
@@ -261,9 +262,7 @@ class _EntrySheetState extends ConsumerState<EntrySheet> {
             entry.addedBy,
           );
     final at = entry.createdAt;
-    return at == null
-        ? 'Added by $who'
-        : 'Added by $who, ${at.day} ${_months[at.month - 1]}';
+    return at == null ? 'Added by $who' : 'Added by $who, ${shortDate(at)}';
   }
 
   /// Whether anyone else is on this list.

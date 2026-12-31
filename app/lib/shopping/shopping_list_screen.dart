@@ -15,6 +15,7 @@ import '../folders/trash_undo.dart';
 import '../notes/move_to_folder.dart';
 import '../sharing/share_menu.dart';
 import '../sharing/shared_page.dart';
+import '../sharing/trash_banner.dart';
 import 'add_box.dart';
 import 'entry_sheet.dart';
 import 'list_bar.dart';
@@ -129,7 +130,7 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen>
     final rules = ref.watch(aisleRulesProvider);
     final picked = ref.watch(storeFilterProvider(id));
     final stores = ref.watch(storesProvider);
-    ref.watch(othersProvider); // for the menu
+    ref.watch(othersProvider); // for the menu and the banner
 
     Page? page;
     for (final p in pages.value ?? const <Page>[]) {
@@ -156,7 +157,13 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen>
       for (final e in entries.value!)
         if (showsAt(store?.id, e.storeIds, all)) e,
     ], storeId: store?.id);
-    return _scaffold(page, sections, store, all);
+    return _scaffold(
+      page,
+      sections,
+      store,
+      all,
+      readOnly: page.isReadOnlyFor(currentUid(ref)),
+    );
   }
 
   Widget _message(Widget child) => Scaffold(
@@ -169,26 +176,29 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen>
     Page page,
     List<ListSection> sections,
     Store? store,
-    List<Store> stores,
-  ) => Scaffold(
+    List<Store> stores, {
+    required bool readOnly,
+  }) => Scaffold(
     appBar: AppBar(
       title: Text(page.displayTitle),
       actions: [
         PopupMenuButton<void>(
           tooltip: 'List menu',
           itemBuilder: (_) => [
-            PopupMenuItem<void>(
-              onTap: () => unawaited(_rename(page)),
-              child: const Text('Rename'),
-            ),
-            PopupMenuItem<void>(
-              onTap: () => unawaited(context.push('/list/${page.id}/aisles')),
-              child: const Text('Aisles'),
-            ),
-            PopupMenuItem<void>(
-              onTap: () => unawaited(context.push('/stores')),
-              child: const Text('Stores'),
-            ),
+            if (!readOnly) ...[
+              PopupMenuItem<void>(
+                onTap: () => unawaited(_rename(page)),
+                child: const Text('Rename'),
+              ),
+              PopupMenuItem<void>(
+                onTap: () => unawaited(context.push('/list/${page.id}/aisles')),
+                child: const Text('Aisles'),
+              ),
+              PopupMenuItem<void>(
+                onTap: () => unawaited(context.push('/stores')),
+                child: const Text('Stores'),
+              ),
+            ],
             PopupMenuItem<void>(
               onTap: () => unawaited(pickFolderAndMove(context, ref, page)),
               child: const Text('Move to folder'),
@@ -217,17 +227,27 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen>
     body: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (readOnly)
+          TrashBanner(
+            page: page,
+            ownerName: nameOf(
+              ref.read(othersProvider).value ?? const <Person>[],
+              page.ownerUid,
+            ),
+          ),
         StoreChips(
           listId: page.id,
           selected: store,
           onPick: ref.read(storeFilterProvider(page.id).notifier).pick,
         ),
         Expanded(
-          child: AddBox(
-            page: page,
-            store: store,
-            child: _items(page, sections, store, stores),
-          ),
+          child: readOnly
+              ? _items(page, sections, store, stores, readOnly: true)
+              : AddBox(
+                  page: page,
+                  store: store,
+                  child: _items(page, sections, store, stores, readOnly: false),
+                ),
         ),
       ],
     ),
@@ -237,8 +257,9 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen>
     Page page,
     List<ListSection> sections,
     Store? store,
-    List<Store> stores,
-  ) {
+    List<Store> stores, {
+    required bool readOnly,
+  }) {
     final theme = Theme.of(context);
     if (sections.isEmpty) {
       return Center(
@@ -269,7 +290,8 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen>
           ),
           SliverList.builder(
             itemCount: s.entries.length,
-            itemBuilder: (_, i) => _row(page, s.entries[i], store, stores),
+            itemBuilder: (_, i) =>
+                _row(page, s.entries[i], store, stores, readOnly: readOnly),
           ),
         ],
         const SliverToBoxAdapter(child: SizedBox(height: 88)),
@@ -281,8 +303,9 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen>
     Page page,
     ShoppingEntry entry,
     Store? store,
-    List<Store> stores,
-  ) {
+    List<Store> stores, {
+    required bool readOnly,
+  }) {
     // Filtered, the store is known already.
     final tagged = store == null
         ? taggedStores(entry.storeIds, stores).map((s) => s.name).join(', ')
@@ -296,18 +319,20 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen>
       leading: Checkbox(
         value: false,
         semanticLabel: 'Check off ${entry.name}',
-        onChanged: (_) => _check(entry),
+        onChanged: readOnly ? null : (_) => _check(entry),
       ),
       title: Text(entry.name),
       subtitle: details.isEmpty ? null : Text(details),
-      onTap: () => unawaited(
-        showEntrySheet(
-          context,
-          page: page,
-          entry: entry,
-          aisleOrder: page.aisleOrderFor(store?.id),
-        ),
-      ),
+      onTap: readOnly
+          ? null
+          : () => unawaited(
+              showEntrySheet(
+                context,
+                page: page,
+                entry: entry,
+                aisleOrder: page.aisleOrderFor(store?.id),
+              ),
+            ),
     );
   }
 }

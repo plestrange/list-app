@@ -121,6 +121,9 @@ class NoteSaver {
   /// A document holds up to 1 MiB; this leaves room for the other fields.
   static const maxBodyBytes = 900000;
 
+  /// What a rescued note is called ([NoteRescued]).
+  static const rescuedTitle = 'Untitled (conflicted copy)';
+
   static bool isTooLong(String body) => utf8.encode(body).length > maxBodyBytes;
 
   /// Draft reads and writes run one at a time, in the order asked, so a check
@@ -608,7 +611,7 @@ class NoteSaver {
         folderId: null,
         position: positionAfter(positions.isEmpty ? null : positions.last),
       ),
-      title: 'Untitled (conflicted copy)',
+      title: rescuedTitle,
       body: body,
     );
     await written;

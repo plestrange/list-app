@@ -7,6 +7,7 @@ import 'package:lists/auth/sign_in_screen.dart';
 import 'package:lists/data/models.dart';
 import 'package:lists/data/page_repository.dart';
 import 'package:lists/home_screen.dart';
+import 'package:lists/notes/note_saver.dart';
 import 'package:lists/notes/note_screen.dart';
 import 'package:lists/shopping/aisles_screen.dart';
 import 'package:lists/shopping/entry_sheet.dart';
@@ -41,6 +42,10 @@ void main() {
   });
 
   final message = find.text('"Grocery" is no longer shared with you');
+  final keptMessage = find.text(
+    '"Grocery" is no longer shared with you. '
+    'What you typed is in "Untitled (conflicted copy)".',
+  );
   final anyMessage = find.textContaining('no longer shared');
 
   Future<void> unshare() => db.doc('pages/shared').update({
@@ -48,14 +53,16 @@ void main() {
     'newFor': <String>[],
   });
 
-  /// Home shows, with the message once and nothing queued behind it.
-  Future<void> expectClosed(WidgetTester t) async {
+  /// Home shows, with the message once and nothing queued behind it: with [kept], the
+  /// one that says where my typing is.
+  Future<void> expectClosed(WidgetTester t, {bool kept = false}) async {
     await t.pumpAndSettle();
     expect(find.byType(HomeScreen), findsOneWidget);
     for (final screen in [NoteScreen, ShoppingListScreen, AislesScreen]) {
       expect(find.byType(screen), findsNothing);
     }
-    expect(message, findsOneWidget);
+    expect(message, kept ? findsNothing : findsOneWidget);
+    expect(keptMessage, kept ? findsOneWidget : findsNothing);
     await t.pump(const Duration(seconds: 6));
     await t.pumpAndSettle();
     expect(find.byType(SnackBar), findsNothing);
@@ -198,7 +205,7 @@ void main() {
       await type(t, 'mine');
       pages.denied = true;
       await unshare();
-      await expectClosed(t);
+      await expectClosed(t, kept: true);
       await expectKept('mine');
       expect(pages.saves, hasLength(1));
     });
@@ -223,7 +230,7 @@ void main() {
         c.completeError(const NoteConflict());
         await t.pumpAndSettle();
       }
-      await expectClosed(t);
+      await expectClosed(t, kept: true);
       await expectKept('one two three');
     });
 
@@ -240,12 +247,38 @@ void main() {
       await t.pump();
       await t.pump();
       expect(find.text('- [ ] milk'), findsNothing);
-      await expectClosed(t);
+      await expectClosed(t, kept: true);
       // Now it goes from the list as well: nothing more to say.
       await unshare();
       await t.pumpAndSettle();
       expect(anyMessage, findsNothing);
       await expectKept('one two');
+    });
+
+    testWidgets('and is announced though I went home before the refusal', (
+      t,
+    ) async {
+      await openNote(t);
+      final refusal = Completer<void>();
+      pages
+        ..denied = true
+        ..onSave = (_) => refusal.future;
+      await type(t, 'mine');
+      await t.pageBack();
+      await t.pumpAndSettle();
+      expect(anyMessage, findsNothing);
+      await unshare();
+      refusal.completeError(const NoteConflict());
+      await expectClosed(t, kept: true);
+      await expectKept('mine');
+    });
+
+    testWidgets("but text too long to save isn't said to be kept", (t) async {
+      await openNote(t);
+      await type(t, 'x' * (NoteSaver.maxBodyBytes + 1));
+      pages.denied = true;
+      await unshare();
+      await expectClosed(t);
     });
   });
 }

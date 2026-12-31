@@ -18,6 +18,7 @@ import '../folders/trash_undo.dart';
 import '../home/home_sections.dart' show pagesIn, placementAfter;
 import '../sharing/share_menu.dart';
 import '../sharing/shared_page.dart';
+import '../sharing/trash_banner.dart';
 import '../shopping/convert_note.dart';
 import '../shopping/list_bar.dart';
 import '../shopping/list_providers.dart' show aisleRulesProvider;
@@ -214,6 +215,9 @@ class _NoteScreenState extends ConsumerState<NoteScreen> with SharedPage {
     _shut = true;
   }
 
+  /// The page is in its owner's Trash, and not mine.
+  bool get _readOnly => _page?.isReadOnlyFor(currentUid(ref)) ?? false;
+
   bool get _unsavedTyping => _body.text != _savedBody;
 
   /// Runs the saves waiting for a pause now (each cancels its timer). The
@@ -233,7 +237,14 @@ class _NoteScreenState extends ConsumerState<NoteScreen> with SharedPage {
       if (_page == null) setState(() => _missing = true);
       return;
     }
+    final wasReadOnly = _readOnly;
     _page = page;
+    if (_readOnly && !wasReadOnly) {
+      // Kept: the rules still take it, and it's there if the page is restored.
+      _checklist.finish();
+      _saveNow();
+      _editing = false;
+    }
     if (!_loaded) {
       _firstLoad();
       return;
@@ -419,7 +430,7 @@ class _NoteScreenState extends ConsumerState<NoteScreen> with SharedPage {
     } else if (error is NoteRescued) {
       _refused = false;
       // The page may still be in the list for a moment, as it was before my typing.
-      closeUnshared();
+      typingKept(NoteSaver.rescuedTitle);
     } else if (error is CopyNotMade) {
       if (!_refused && !_shut) {
         _show(
@@ -636,7 +647,8 @@ class _NoteScreenState extends ConsumerState<NoteScreen> with SharedPage {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    ref.watch(othersProvider); // for the menu
+    // For the menu and the banner.
+    final others = ref.watch(othersProvider).value ?? const <Person>[];
     if (!_loaded) {
       return Scaffold(
         appBar: AppBar(),
@@ -653,19 +665,21 @@ class _NoteScreenState extends ConsumerState<NoteScreen> with SharedPage {
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) unawaited(_confirmDiscard());
       },
-      child: _scaffold(theme),
+      child: _scaffold(theme, others),
     );
   }
 
-  Widget _scaffold(ThemeData theme) {
+  Widget _scaffold(ThemeData theme, List<Person> others) {
+    final readOnly = _readOnly;
     return Scaffold(
       appBar: AppBar(
         actions: [
-          IconButton(
-            tooltip: _editing ? 'Done' : 'Edit',
-            icon: Icon(_editing ? Icons.check : Icons.edit_outlined),
-            onPressed: () => _setEditing(!_editing),
-          ),
+          if (!readOnly)
+            IconButton(
+              tooltip: _editing ? 'Done' : 'Edit',
+              icon: Icon(_editing ? Icons.check : Icons.edit_outlined),
+              onPressed: () => _setEditing(!_editing),
+            ),
           PopupMenuButton<void>(
             tooltip: 'Note menu',
             itemBuilder: (context) => [
@@ -698,9 +712,12 @@ class _NoteScreenState extends ConsumerState<NoteScreen> with SharedPage {
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (_page case final page? when readOnly)
+            TrashBanner(page: page, ownerName: nameOf(others, page.ownerUid)),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
             child: TextField(
+              readOnly: readOnly,
               key: NoteScreen.titleFieldKey,
               controller: _title,
               style: theme.textTheme.headlineSmall,
@@ -767,6 +784,7 @@ class _NoteScreenState extends ConsumerState<NoteScreen> with SharedPage {
   );
 
   Widget _formatted(ThemeData theme) {
+    final readOnly = _readOnly;
     void onTapLink(String text, String? href, String title) {
       final uri = href == null ? null : Uri.tryParse(href);
       if (uri != null) {
@@ -812,6 +830,7 @@ class _NoteScreenState extends ConsumerState<NoteScreen> with SharedPage {
           return ChecklistRunView(
             run: part,
             editor: _checklist,
+            readOnly: readOnly,
             markdownBuilder: (text, style) => markdown(text, style: style),
           );
         case MarkdownSegment(:final text, :final taskIndexes):
@@ -832,15 +851,15 @@ class _NoteScreenState extends ConsumerState<NoteScreen> with SharedPage {
               value: value,
               visualDensity: VisualDensity.compact,
               materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              onChanged: (_) => _checklist.tick(index),
+              onChanged: readOnly ? null : (_) => _checklist.tick(index),
             );
           }
 
           // The widget re-reads its text only when the text changes, keeping
           // its old boxes; key it by its task indexes so a remote edit that
-          // renumbers them builds fresh boxes.
+          // renumbers them builds fresh boxes, and so does turning read-only.
           return SliverToBoxAdapter(
-            key: ValueKey('md-$position-${taskIndexes.join(',')}'),
+            key: ValueKey('md-$position-$readOnly-${taskIndexes.join(',')}'),
             child: markdown(text, checkboxBuilder: checkbox),
           );
       }
@@ -848,8 +867,11 @@ class _NoteScreenState extends ConsumerState<NoteScreen> with SharedPage {
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: () =>
-          _checklist.editing == null ? _setEditing(true) : _checklist.finish(),
+      onTap: readOnly
+          ? null
+          : () => _checklist.editing == null
+                ? _setEditing(true)
+                : _checklist.finish(),
       child: CustomScrollView(
         // Builds every row, on screen or not: the field being edited must be
         // there to take the focus, and to keep it when scrolled away.
@@ -860,7 +882,7 @@ class _NoteScreenState extends ConsumerState<NoteScreen> with SharedPage {
             sliver: _checklist.shown.isEmpty
                 ? SliverToBoxAdapter(
                     child: Text(
-                      'Tap to write',
+                      readOnly ? 'Empty note' : 'Tap to write',
                       style: theme.textTheme.bodyLarge?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),

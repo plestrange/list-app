@@ -9,7 +9,9 @@ import '../data/page_repository.dart';
 import '../data/shopping_models.dart';
 import '../data/shopping_repository.dart';
 import '../folders/folder_dialogs.dart';
+import '../folders/folder_list.dart' show currentUid;
 import '../sharing/shared_page.dart';
+import '../sharing/trash_banner.dart';
 import 'list_bar.dart';
 import 'list_providers.dart';
 import 'list_sections.dart';
@@ -49,6 +51,7 @@ class _AislesScreenState extends ConsumerState<AislesScreen> with SharedPage {
     final rules = ref.watch(aisleRulesProvider);
     final filter = ref.watch(storeFilterProvider(_listId));
     final stores = ref.watch(storesProvider);
+    final others = ref.watch(othersProvider);
     // Waited for, so that no drag changes the wrong order.
     final (ready: storesReady, :store) = pickedStore(switch (_picked) {
       final picked? => AsyncData(picked.id),
@@ -62,6 +65,17 @@ class _AislesScreenState extends ConsumerState<AislesScreen> with SharedPage {
     if (page == null) {
       return _scaffold(
         pages.isLoading || closing ? _spinner : _message('List not found'),
+      );
+    }
+    if (page.isReadOnlyFor(currentUid(ref))) {
+      return _scaffold(
+        Align(
+          alignment: Alignment.topCenter,
+          child: TrashBanner(
+            page: page,
+            ownerName: nameOf(others.value ?? const <Person>[], page.ownerUid),
+          ),
+        ),
       );
     }
     if ([aisles, entries].any((s) => s.hasError && !s.hasValue)) {
