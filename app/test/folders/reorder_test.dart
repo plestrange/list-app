@@ -2,8 +2,11 @@ import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart' hide Page;
 import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lists/data/folder_repository.dart';
 import 'package:lists/home/collapsed_sections.dart';
+import 'package:lists/home/home_sections.dart';
 import 'package:lists/home/page_card.dart';
 import 'package:lists/home/reorder_tip.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
@@ -277,6 +280,69 @@ void main() {
       expect(find.text('Alpha 0'), findsOneWidget);
     });
 
+    testWidgets('the folders loading again mid-drag ends it', (t) async {
+      await seed();
+      await pumpHome(t, db);
+      final g = await _hold(t, t.getCenter(_name('b', 'Beta')));
+      ProviderScope.containerOf(t.element(find.byType(HomeSections)))
+          .invalidate(foldersProvider);
+      await t.pump();
+      await _letGo(t, g);
+      expect(find.text('Alpha 0'), findsOneWidget);
+      expect(await positions(), [1024, 2048, 3072]);
+    });
+
+    testWidgets('a second heading held at the same time does nothing', (
+      t,
+    ) async {
+      await seed(notes: 0);
+      await pumpHome(t, db);
+      final a = t.getCenter(_name('a', 'Alpha'));
+      final first = await t.startGesture(a, pointer: 11);
+      final second = await t.startGesture(
+        t.getCenter(_name('b', 'Beta')),
+        pointer: 12,
+      );
+      await t.pump(kLongPressTimeout + const Duration(milliseconds: 100));
+      await t.pump();
+      await _moveTo(
+        t,
+        first,
+        t.getBottomLeft(_section('c')) + const Offset(100, -5),
+      );
+      expect(_line, findsOneWidget);
+      await second.up();
+      await t.pump();
+      expect(_line, findsOneWidget);
+      await _letGo(t, first);
+      expect(await positions(), [4096, 2048, 3072]);
+    });
+
+    testWidgets('its place in the list is kept when changing tab after', (
+      t,
+    ) async {
+      await seed(notes: 40);
+      await pumpHome(t, db);
+      final scroll = t.state<ScrollableState>(_list).position;
+      scroll.jumpTo(scroll.maxScrollExtent);
+      await t.pumpAndSettle();
+      await t.scrollUntilVisible(_name('c', 'Gamma'), -300, scrollable: _list);
+      await t.pumpAndSettle();
+      final g = await _hold(t, t.getCenter(_name('c', 'Gamma')));
+      await _moveTo(t, g, t.getTopLeft(_list) + const Offset(100, 4));
+      await t.pump(const Duration(milliseconds: 40));
+      await _moveTo(t, g, t.getCenter(_section('b')) - const Offset(0, 10));
+      await _letGo(t, g);
+      final after = t.state<ScrollableState>(_list).position.pixels;
+      expect(after, greaterThan(1000));
+      await pickTab(t, 'Notes');
+      await pickTab(t, 'Everything');
+      expect(
+        t.state<ScrollableState>(_list).position.pixels,
+        closeTo(after, 1),
+      );
+    });
+
     testWidgets('Unfiled says it stays last', (t) async {
       await seed(notes: 0);
       await pumpHome(t, db);
@@ -305,6 +371,42 @@ void main() {
       expect(t.getCenter(_line).dx, closeTo(card('Alpha 0').left, 6));
       await _letGo(t, g);
       expect(_line, findsNothing);
+    });
+
+    Future<TestGesture> overSecond(WidgetTester t) async {
+      await seed();
+      await pumpHome(t, db);
+      final g = await _hold(t, t.getCenter(find.text('Alpha 0')));
+      await _moveTo(t, g, t.getCenter(find.text('Alpha 1')));
+      expect(_line, findsOneWidget);
+      return g;
+    }
+
+    testWidgets('the line goes when the dragged note is deleted', (t) async {
+      final g = await overSecond(t);
+      await db.doc('pages/a0').delete();
+      await t.pumpAndSettle();
+      expect(_line, findsNothing);
+      await _letGo(t, g);
+      expect(_line, findsNothing);
+    });
+
+    testWidgets('the line goes when the tab changes mid-drag', (t) async {
+      final g = await overSecond(t);
+      await t.tap(tabNamed('Notes'), pointer: 7);
+      await t.pumpAndSettle();
+      expect(_line, findsNothing);
+      await _letGo(t, g);
+      expect(_line, findsNothing);
+    });
+
+    testWidgets('a cancelled drag moves nothing', (t) async {
+      final g = await overSecond(t);
+      await g.cancel();
+      await t.pumpAndSettle();
+      expect(_line, findsNothing);
+      final page = await db.doc('pages/a0').get();
+      expect(page['folderPos'][uid]['position'], 1024);
     });
 
     testWidgets('holding one in a sorted folder offers Manual', (t) async {
@@ -354,9 +456,23 @@ void main() {
     });
 
     testWidgets('waits until there is something to reorder', (t) async {
+      // One note in a folder, one list outside it, and a note in Trash.
+      await seedFolder(db, 'a', 'Alpha', 1024);
+      await seedPage(db, 'p', 'One', folderId: 'a', position: 1024);
+      await seedPage(
+        db,
+        'gone',
+        'Gone',
+        folderId: 'a',
+        position: 2048,
+        trashed: true,
+      );
       await seedList(db);
       await pumpApp(t, signedIn(), db: db, tip: MemoryTipStore());
       expect(find.text(text), findsNothing);
+      await seedPage(db, 'q', 'Two', folderId: 'a', position: 3072);
+      await t.pumpAndSettle();
+      expect(find.text(text), findsOneWidget);
     });
 
     testWidgets('showing it does not throw off a folder drag', (t) async {

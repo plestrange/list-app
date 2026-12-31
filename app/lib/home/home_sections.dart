@@ -114,10 +114,9 @@ class _HomeSectionsState extends ConsumerState<HomeSections> {
 
   FolderDrag? _drag;
 
-  /// Where the finger went down on a heading, and whether the system has since
-  /// taken it away.
-  Offset? _pressedAt;
-  bool _cancelled = false;
+  /// Where a finger went down on each folder's heading, until the system takes
+  /// it away.
+  final _pressedAt = <String, Offset>{};
 
   /// The sections showing, in order.
   List<String> _shown = const [];
@@ -149,6 +148,8 @@ class _HomeSectionsState extends ConsumerState<HomeSections> {
 
   /// Folds the sections around the held heading of [id].
   void _startDrag(String id) {
+    // Two headings held at the same moment both start: the first one counts.
+    if (_drag != null) return;
     final heights = <String, double>{};
     final offsets = <String, double>{};
     double offsetOf(RenderBox box) =>
@@ -180,9 +181,10 @@ class _HomeSectionsState extends ConsumerState<HomeSections> {
     _scroller.start(scrollable);
   }
 
-  void _moveDrag(Offset to) {
+  void _moveDrag(String id, Offset to) {
+    if (_drag?.id != id) return;
     // A held finger is never quite still, and the heading may be at an edge.
-    final from = _pressedAt;
+    final from = _pressedAt[id];
     if (_scroller.pointer == null &&
         from != null &&
         (to - from).distance < kTouchSlop) {
@@ -212,13 +214,13 @@ class _HomeSectionsState extends ConsumerState<HomeSections> {
     if (to != drag.gap) setState(() => drag.gap = to);
   }
 
-  /// Moves the folder to where the line is, if there is one, and unfolds.
-  void _endDrag(List<Folder> folders) {
+  /// Moves folder [id] to where the line is, if there is one, and unfolds.
+  void _endDrag(String id, List<Folder> folders) {
     final drag = _drag;
-    if (drag == null) return;
+    if (drag == null || drag.id != id) return;
     final position = Scrollable.of(_headings[drag.id]!.currentContext!)
         .position;
-    final gap = _cancelled ? null : drag.gap;
+    final gap = _pressedAt.containsKey(id) ? drag.gap : null;
     var shown = _shown;
     if (gap != null) {
       final own = _shown.indexOf(drag.id);
@@ -243,6 +245,13 @@ class _HomeSectionsState extends ConsumerState<HomeSections> {
     final scroll = drag.unfoldedScroll(shown, position.pixels);
     setState(_forgetDrag);
     position.correctPixels(scroll);
+    // Has the list remember this place for when its tab is shown again: any
+    // scrolling during the drag made it remember one in the folded list.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && position.context.notificationContext != null) {
+        position.didEndScroll();
+      }
+    });
   }
 
   /// [folders] as last dropped, if that isn't stored yet.
@@ -296,19 +305,18 @@ class _HomeSectionsState extends ConsumerState<HomeSections> {
     final theme = Theme.of(context);
     return Listener(
       onPointerDown: (e) {
-        if (_drag != null) return;
-        _pressedAt = e.position;
-        _cancelled = false;
+        if (_drag == null) _pressedAt[folder.id] = e.position;
       },
-      onPointerCancel: (_) => _cancelled = true,
+      onPointerCancel: (_) => _pressedAt.remove(folder.id),
       child: LayoutBuilder(
         builder: (context, constraints) => LongPressDraggable<Folder>(
           data: folder,
           // One at a time.
           maxSimultaneousDrags: drag == null || drag.id == folder.id ? 1 : 0,
           onDragStarted: () => _startDrag(folder.id),
-          onDragUpdate: (details) => _moveDrag(details.globalPosition),
-          onDragEnd: (_) => _endDrag(folders),
+          onDragUpdate: (details) =>
+              _moveDrag(folder.id, details.globalPosition),
+          onDragEnd: (_) => _endDrag(folder.id, folders),
           // Set in from the left, so that the line and the names it moves past
           // stay in view.
           feedback: Padding(
@@ -368,6 +376,8 @@ class _HomeSectionsState extends ConsumerState<HomeSections> {
     // Not waiting on the collapsed sections: they're a device-only nicety, so
     // until (or unless) that read answers, every section shows expanded.
     if (folders.isLoading || pages.isLoading) {
+      // The held heading goes, and Flutter reports no end for that drag.
+      _forgetDrag();
       return const Center(child: CircularProgressIndicator());
     }
     final folderList = _inOrder(folders.value ?? const <Folder>[]);
@@ -385,7 +395,7 @@ class _HomeSectionsState extends ConsumerState<HomeSections> {
         if (shows(f.id)) f.id,
       if (shows(null)) unfiledId,
     ];
-    // Its heading is gone, and Flutter reports no end for that drag.
+    // As above: deleted from another device, say.
     if (_drag != null && !_shown.contains(_drag!.id)) _forgetDrag();
     final drag = _drag;
     final lastFolder = _shown.lastWhere(
@@ -499,7 +509,19 @@ class _HomeSectionsState extends ConsumerState<HomeSections> {
     }
 
     // Hidden while folded, as the sums for the drag expect.
-    final canMove = folderList.length > 1 || all.length > 1;
+    final canMove =
+        _shown.where((s) => s != unfiledId).length > 1 ||
+        _shown.any(
+          (s) =>
+              pagesIn(
+                all,
+                uid,
+                ids,
+                s == unfiledId ? null : s,
+                now,
+              ).where((p) => tab.shows(p.kind)).length >
+              1,
+        );
     if (drag != null) {
       slivers.add(
         SliverToBoxAdapter(

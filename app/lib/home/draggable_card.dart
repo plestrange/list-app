@@ -26,9 +26,9 @@ class DropLine extends StatelessWidget {
   );
 }
 
-/// Where a dragged card would land: on the card [id], taking its place, so
+/// Where the card [dragged] would land: on the card [id], taking its place, so
 /// [after] it when coming from before it.
-typedef CardLanding = ({String id, bool after});
+typedef CardLanding = ({String dragged, String id, bool after});
 
 /// In manual sort: long-press a card and drop it on another to move it there.
 /// Holding it near the top or bottom edge scrolls the list.
@@ -65,6 +65,9 @@ class _DraggableCardState extends State<DraggableCard>
   late final _scroller = EdgeScroller(onTick: _look);
   bool _dragging = false;
 
+  /// The system has taken the finger away: nothing moves.
+  bool _cancelled = false;
+
   // Kept alive while dragged: the grid would otherwise dispose this card once
   // it scrolls out of view, ending the drag's scrolling.
   @override
@@ -92,7 +95,7 @@ class _DraggableCardState extends State<DraggableCard>
         final to = widget.places[id];
         final from = widget.places[widget.pageId];
         if (id is String && to != null && from != null && to != from) {
-          landing = (id: id, after: to > from);
+          landing = (dragged: widget.pageId, id: id, after: to > from);
         }
         break;
       }
@@ -104,7 +107,7 @@ class _DraggableCardState extends State<DraggableCard>
     _look();
     final landing = widget.landing.value;
     _stop();
-    if (landing != null) widget.onDroppedOn(landing.id);
+    if (landing != null && !_cancelled) widget.onDroppedOn(landing.id);
   }
 
   void _stop() {
@@ -117,6 +120,14 @@ class _DraggableCardState extends State<DraggableCard>
   @override
   void dispose() {
     _scroller.stop();
+    if (_dragging) {
+      // Deleted from another device, say: Flutter reports no end for this drag,
+      // and the line would stay. Not now, as the other cards can't rebuild yet.
+      final (landing, id) = (widget.landing, widget.pageId);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (landing.value?.dragged == id) landing.value = null;
+      });
+    }
     super.dispose();
   }
 
@@ -148,21 +159,25 @@ class _DraggableCardState extends State<DraggableCard>
               ),
           ],
         ),
-        child: LongPressDraggable<String>(
-          data: widget.pageId,
-          onDragStarted: _start,
-          onDragUpdate: (details) {
-            _scroller.pointer = details.globalPosition;
-            _look();
-          },
-          onDragEnd: (_) => _end(),
-          feedback: Material(
-            color: Colors.transparent,
-            elevation: 6,
-            child: SizedBox(width: constraints.maxWidth, child: child),
+        child: Listener(
+          onPointerDown: (_) => _cancelled = false,
+          onPointerCancel: (_) => _cancelled = true,
+          child: LongPressDraggable<String>(
+            data: widget.pageId,
+            onDragStarted: _start,
+            onDragUpdate: (details) {
+              _scroller.pointer = details.globalPosition;
+              _look();
+            },
+            onDragEnd: (_) => _end(),
+            feedback: Material(
+              color: Colors.transparent,
+              elevation: 6,
+              child: SizedBox(width: constraints.maxWidth, child: child),
+            ),
+            childWhenDragging: Opacity(opacity: 0.3, child: child),
+            child: child,
           ),
-          childWhenDragging: Opacity(opacity: 0.3, child: child),
-          child: child,
         ),
       ),
     );
