@@ -10,10 +10,16 @@ const cardHeight = 148.0;
 /// A page on the home screen: its title (if any) and the start of its text, or
 /// what's still to buy on a shopping list.
 class PageCard extends StatelessWidget {
-  const PageCard({super.key, required this.page, required this.onTap});
+  const PageCard({
+    super.key,
+    required this.page,
+    required this.onTap,
+    this.onLongPress,
+  });
 
   final Page page;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -31,6 +37,7 @@ class PageCard extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
+          onLongPress: onLongPress,
           child: Padding(
             padding: const EdgeInsets.all(12),
             child: Column(
