@@ -295,7 +295,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Rename'), findsNothing);
     expect(find.text('Delete'), findsNothing);
-    expect(find.text('Reorder folders'), findsNothing);
+    expect(find.text('Reorder folders'), findsOneWidget);
     await tester.tap(find.text('Sort'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Last updated'));

@@ -60,7 +60,9 @@ final themeStoreProvider = Provider<ThemeStore>((ref) => PrefsThemeStore());
 
 /// What was stored when the app started. `main` reads it before the first frame,
 /// so the app never opens in one theme and switches to the other.
-final startThemeProvider = Provider<ThemeMode>((ref) => ThemeMode.system);
+final startThemeProvider = Provider<ThemeMode>(
+  (ref) => throw UnimplementedError('overridden in main'),
+);
 
 class ThemeChoice extends Notifier<ThemeMode> {
   @override
@@ -88,7 +90,7 @@ class ThemeMenuEntry extends PopupMenuEntry<void> {
   const ThemeMenuEntry({super.key});
 
   @override
-  double get height => kMinInteractiveDimension;
+  double get height => kMinInteractiveDimension + 8;
 
   @override
   bool represents(void value) => false;
@@ -107,6 +109,12 @@ class _ThemeMenuEntryState extends State<ThemeMenuEntry> {
       child: Consumer(
         builder: (context, ref, _) => SegmentedButton<ThemeMode>(
           showSelectedIcon: false,
+          // The app's usual selected fill is too faint on a white menu to be the
+          // only sign of which is picked.
+          style: SegmentedButton.styleFrom(
+            selectedBackgroundColor: Theme.of(context).colorScheme.primary,
+            selectedForegroundColor: Theme.of(context).colorScheme.onPrimary,
+          ),
           segments: const [
             ButtonSegment(value: ThemeMode.system, label: Text('Auto')),
             ButtonSegment(

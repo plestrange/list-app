@@ -1,11 +1,13 @@
 import 'dart:async';
 
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lists/home/collapsed_sections.dart';
 import 'package:lists/home/home_tab.dart';
+import 'package:lists/home/reorder_tip.dart';
 import 'package:lists/auth/auth_service.dart';
 import 'package:lists/data/firestore.dart';
 import 'package:lists/data/pending_deletes.dart';
@@ -93,6 +95,8 @@ Future<void> pumpApp(
   FilterStore? filter,
   TabStore? tab,
   ThemeStore? theme,
+  ThemeMode startTheme = ThemeMode.system,
+  TipStore? tip,
   bool settle = true,
   bool aisleRules = true,
 }) async {
@@ -115,6 +119,11 @@ Future<void> pumpApp(
           collapsed ?? MemoryCollapsedStore(),
         ),
         tabStoreProvider.overrideWithValue(tab ?? MemoryTabStore()),
+        startThemeProvider.overrideWithValue(startTheme),
+        // Already dismissed, unless a test is about it.
+        tipStoreProvider.overrideWithValue(
+          tip ?? MemoryTipStore(wasSeen: true),
+        ),
         themeStoreProvider.overrideWithValue(theme ?? MemoryThemeStore()),
         filterStoreProvider.overrideWithValue(filter ?? MemoryFilterStore()),
         // Assets never load under `flutter test --platform chrome`.
