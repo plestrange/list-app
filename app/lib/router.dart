@@ -10,6 +10,7 @@ import 'auth/sign_in_screen.dart';
 import 'data/membership.dart';
 import 'home_screen.dart';
 import 'notes/note_screen.dart';
+import 'page_column.dart';
 import 'search/search_screen.dart';
 import 'shopping/aisles_screen.dart';
 import 'shopping/shopping_list_screen.dart';
@@ -42,46 +43,34 @@ final routerProvider = Provider<GoRouter>((ref) {
       return at == target ? null : target;
     },
     routes: [
-      GoRoute(path: '/', builder: (context, state) => const HomeScreen()),
-      GoRoute(
-        path: '/note/:pageId',
-        builder: (context, state) => NoteScreen(
+      _page('/', (context, state) => const HomeScreen()),
+      _page(
+        '/note/:pageId',
+        (context, state) => NoteScreen(
           pageId: state.pathParameters['pageId']!,
           startEditing: state.uri.queryParameters['edit'] == '1',
         ),
       ),
-      GoRoute(
-        path: '/list/:pageId',
-        builder: (context, state) =>
+      _page(
+        '/list/:pageId',
+        (context, state) =>
             ShoppingListScreen(pageId: state.pathParameters['pageId']!),
       ),
-      GoRoute(
-        path: '/list/:pageId/aisles',
-        builder: (context, state) =>
+      _page(
+        '/list/:pageId/aisles',
+        (context, state) =>
             AislesScreen(pageId: state.pathParameters['pageId']!),
       ),
-      GoRoute(
-        path: '/stores',
-        builder: (context, state) => const StoresScreen(),
-      ),
-      GoRoute(path: '/trash', builder: (context, state) => const TrashScreen()),
-      GoRoute(
-        path: '/search',
-        builder: (context, state) => const SearchScreen(),
-      ),
-      GoRoute(
-        path: '/checking',
-        builder: (context, state) =>
+      _page('/stores', (context, state) => const StoresScreen()),
+      _page('/trash', (context, state) => const TrashScreen()),
+      _page('/search', (context, state) => const SearchScreen()),
+      _page(
+        '/checking',
+        (context, state) =>
             const Scaffold(body: Center(child: CircularProgressIndicator())),
       ),
-      GoRoute(
-        path: '/not-member',
-        builder: (context, state) => const NotMemberScreen(),
-      ),
-      GoRoute(
-        path: '/sign-in',
-        builder: (context, state) => const SignInScreen(),
-      ),
+      _page('/not-member', (context, state) => const NotMemberScreen()),
+      _page('/sign-in', (context, state) => const SignInScreen()),
     ],
   );
   ref.onDispose(() {
@@ -90,6 +79,12 @@ final routerProvider = Provider<GoRouter>((ref) {
   });
   return router;
 });
+
+/// A route whose screen keeps to the app's column.
+GoRoute _page(String path, GoRouterWidgetBuilder builder) => GoRoute(
+  path: path,
+  builder: (context, state) => PageColumn(child: builder(context, state)),
+);
 
 /// Tells the router to re-check its redirect on each event of [stream].
 class _StreamListenable extends ChangeNotifier {
