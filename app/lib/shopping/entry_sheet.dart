@@ -23,19 +23,23 @@ Future<void> showEntrySheet(
   required Page page,
   required ShoppingEntry entry,
   required List<String> aisleOrder,
-}) => showModalBottomSheet<void>(
-  context: context,
-  isScrollControlled: true,
-  useSafeArea: true,
-  showDragHandle: true,
-  builder: (_) => EntrySheet(
-    listId: page.id,
-    entry: entry,
-    aisleOrder: aisleOrder,
-    // The list's: the sheet's own context goes with it.
-    messenger: ScaffoldMessenger.of(context),
-  ),
-);
+}) {
+  // The list's, as the sheet's own context goes with it. Found now: the list may
+  // close while the sheet is still sliding away.
+  final messenger = ScaffoldMessenger.of(context);
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    showDragHandle: true,
+    builder: (_) => EntrySheet(
+      listId: page.id,
+      entry: entry,
+      aisleOrder: aisleOrder,
+      messenger: messenger,
+    ),
+  );
+}
 
 /// One item's name, note, aisle and stores. Whatever way it is closed, what changed is
 /// saved; only that is written, so an edit from the other phone isn't undone.
@@ -232,6 +236,40 @@ class _EntrySheetState extends ConsumerState<EntrySheet> {
     );
   }
 
+  static const _months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+
+  /// "Added by Sam, 27 Dec"; without the date while the server's time is on its way.
+  String _addedBy() {
+    final entry = widget.entry;
+    final who = entry.addedBy == currentUid(ref)
+        ? 'you'
+        : nameOf(
+            ref.watch(othersProvider).value ?? const <Person>[],
+            entry.addedBy,
+          );
+    final at = entry.createdAt;
+    return at == null
+        ? 'Added by $who'
+        : 'Added by $who, ${at.day} ${_months[at.month - 1]}';
+  }
+
+  /// Whether anyone else is on this list.
+  bool _isShared() => (ref.watch(allMyPagesProvider).value ?? const <Page>[])
+      .any((p) => p.id == widget.listId && p.sharedWith.isNotEmpty);
+
   Widget _stores(List<Store> stores) {
     final theme = Theme.of(context);
     final muted = theme.textTheme.bodySmall?.copyWith(
@@ -314,6 +352,13 @@ class _EntrySheetState extends ConsumerState<EntrySheet> {
           if (ref.watch(storesProvider).value case final stores?
               when stores.isNotEmpty)
             _stores(stores),
+          if (_isShared())
+            Text(
+              _addedBy(),
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [

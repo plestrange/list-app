@@ -468,6 +468,7 @@ class _HomeSectionsState extends ConsumerState<HomeSections> {
             delegate: SliverChildBuilderDelegate((context, i) {
               final card = PageCard(
                 page: sorted[i],
+                isNew: sorted[i].isNewFor(uid),
                 onTap: () => unawaited(context.push(sorted[i].path)),
                 onLongPress: mode == SortMode.manual
                     ? null

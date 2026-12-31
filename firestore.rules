@@ -95,8 +95,8 @@ service cloud.firestore {
     }
 
     // The household and its stores. Who may use it is decided by householdId in their
-    // members document, which only the owner sets; memberUids records who has joined and
-    // grants nothing.
+    // members document, which only the owner sets. memberUids records who has joined: it
+    // gives no access here, but pages can be shared only with the people in it.
     match /households/{hid} {
       function isMyHousehold() {
         return isMember() && householdOf(request.auth.uid) == hid;

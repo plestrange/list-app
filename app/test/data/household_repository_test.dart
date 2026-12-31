@@ -308,6 +308,31 @@ void main() {
     expect(names.values.any((c) => c.hasListener), isFalse);
   });
 
+  test('someone whose name the rules refuse is no longer in the household, and '
+      'is left out', () async {
+    final names = {
+      'u2': StreamController<String>(),
+      'u3': StreamController<String>(),
+    };
+    final seen = <List<String>>[];
+    final sub = peopleFrom(
+      Stream.value({'u2', 'u3'}),
+      (uid) => names[uid]!.stream,
+    ).listen((people) => seen.add([for (final p in people) p.name]));
+    final refused = FirebaseException(
+      plugin: 'cloud_firestore',
+      code: 'permission-denied',
+    );
+    names['u2']!.addError(refused);
+    names['u3']!.add('Kim');
+    await pumpEventQueue();
+    expect(seen.last, ['Kim']);
+    names['u3']!.addError(refused);
+    await pumpEventQueue();
+    expect(seen.last, isEmpty, reason: 'also once the name was known');
+    await sub.cancel();
+  });
+
   test('nameOf is the name, or Someone when not among them', () {
     const others = [Person(uid: 'u2', name: 'Sam')];
     expect(nameOf(others, 'u2'), 'Sam');

@@ -61,7 +61,9 @@ String nameOf(List<Person> others, String uid) {
 
 /// The people in the latest set of [uids], in uid order, each with the latest name
 /// from [nameFor]. Says nothing until every one has a name or an error; a person
-/// whose name can't be read is "Someone", and doesn't hide the rest.
+/// whose name can't be read is "Someone", and doesn't hide the rest. One whose name
+/// the rules refuse is left out: they're no longer in the household, though
+/// memberUids still lists them.
 @visibleForTesting
 Stream<List<Person>> peopleFrom(
   Stream<Set<String>> uids,
@@ -70,17 +72,18 @@ Stream<List<Person>> peopleFrom(
   late final StreamController<List<Person>> controller;
   StreamSubscription<Set<String>>? uidsSubscription;
   final subscriptions = <String, StreamSubscription<String>>{};
-  final names = <String, String>{};
+  // Null for someone the rules refuse.
+  final names = <String, String?>{};
 
   void emit() {
     if (!subscriptions.keys.every(names.containsKey)) return;
     controller.add([
       for (final uid in subscriptions.keys.toList()..sort())
-        Person(uid: uid, name: names[uid]!),
+        if (names[uid] case final name?) Person(uid: uid, name: name),
     ]);
   }
 
-  void setName(String uid, String name) {
+  void setName(String uid, String? name) {
     names[uid] = name;
     emit();
   }
@@ -93,7 +96,12 @@ Stream<List<Person>> peopleFrom(
     for (final uid in now.difference(subscriptions.keys.toSet())) {
       subscriptions[uid] = nameFor(uid).listen(
         (name) => setName(uid, name),
-        onError: (Object _) => setName(uid, _someone),
+        onError: (Object e) => setName(
+          uid,
+          e is FirebaseException && e.code == 'permission-denied'
+              ? null
+              : _someone,
+        ),
       );
     }
     emit();
@@ -254,7 +262,8 @@ final storesProvider = StreamProvider<List<Store>>(
       _inHousehold(ref, ref.watch(householdRepositoryProvider).watchStores),
 );
 
-/// The other people in the household; none without one. Loading until it is known
+/// The other people in the household, who are those a page may be shared with; none
+/// without one. Loading until it is known
 /// whether there is one, and what everybody is called.
 final othersProvider = StreamProvider<List<Person>>((ref) {
   final uid = ref.watch(currentUserProvider.select((u) => u.value?.uid));

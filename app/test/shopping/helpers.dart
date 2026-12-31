@@ -21,15 +21,18 @@ Future<void> seedList(
   List<(String, String, String)> aisles = listAisles,
   String? folderId,
   double position = 1024,
+  String owner = uid,
+  List<String> sharedWith = const [],
+  List<String> newFor = const [],
 }) async {
   final page = db.collection('pages').doc(id);
   final at = Timestamp.fromDate(DateTime(2026, 1, 1));
   await page.set({
     'kind': 'shopping',
     'title': title,
-    'ownerUid': uid,
-    'sharedWith': <String>[],
-    'newFor': <String>[],
+    'ownerUid': owner,
+    'sharedWith': sharedWith,
+    'newFor': newFor,
     'folderPos': {
       uid: {'folderId': folderId, 'position': position},
     },
@@ -57,6 +60,8 @@ Future<void> seedEntry(
   DateTime? checkedAt,
   String checkedBy = uid,
   List<String>? storeIds,
+  String addedBy = uid,
+  DateTime? createdAt,
 }) => entriesOf(db, listId).doc(name).set({
   'name': name,
   'aisleId': aisleId,
@@ -64,10 +69,10 @@ Future<void> seedEntry(
   'checked': checkedAt != null,
   if (checkedAt != null) 'checkedAt': Timestamp.fromDate(checkedAt),
   'position': 1024,
-  'addedBy': uid,
+  'addedBy': addedBy,
   'checkedBy': checkedAt == null ? '' : checkedBy,
   'storeIds': ?storeIds,
-  'createdAt': Timestamp.fromDate(DateTime(2026, 1, 1)),
+  'createdAt': Timestamp.fromDate(createdAt ?? DateTime(2026, 1, 1)),
   'updatedAt': Timestamp.fromDate(DateTime(2026, 1, 1)),
 });
 

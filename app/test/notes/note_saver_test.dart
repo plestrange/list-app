@@ -497,17 +497,20 @@ void main() {
         refusals.add(c);
         return c.future;
       };
-      final results = <Future<void>>[];
+      final results = <Future<Object?>>[];
       for (final (i, body) in ['one', 'two', 'three'].indexed) {
         results.add(
-          saver.save(page, body, baseSaveId: 's$i', saveId: 's${i + 1}'),
+          saver
+              .save(page, body, baseSaveId: 's$i', saveId: 's${i + 1}')
+              .then<Object?>((_) => null, onError: (Object e) => e),
         );
         await pumpEventQueue();
       }
       for (final c in refusals) {
         c.completeError(const NoteConflict());
       }
-      await Future.wait(results); // quietly
+      // One of them made the note, and says so.
+      expect((await Future.wait(results)).nonNulls, [isA<NoteRescued>()]);
       expect(pages.created, ['rescue-s3']);
       final note = (await pagesTitled(db, 'Untitled (conflicted copy)')).single;
       expect(note['body'], 'three');
@@ -519,8 +522,72 @@ void main() {
 
     test('so does one refused because the page is gone', () async {
       await db.doc('pages/p1').delete();
-      expect(await refusedSave(), isNull);
+      expect(await refusedSave(), isA<NoteRescued>());
       expect(pages.created, ['rescue-s1']);
+    });
+
+    group('typing on after it was unshared,', () {
+      setUp(() async {
+        await seedShared(owner: 'u2', sharedWith: [uid]);
+        saver = NoteSaver(
+          pages,
+          drafts,
+          uid,
+          waitForPendingWrites: () async {},
+          fetchFromServer: (id) async => id == 'p1'
+              ? throw firebaseError('permission-denied')
+              : await pages.fetchFromServer(id),
+        );
+        pages.onSave = (_) async => throw const NoteConflict();
+      });
+
+      Future<Object?> save(String body, int n) => saver
+          .save(page, body, baseSaveId: 's${n - 1}', saveId: 's$n')
+          .then<Object?>((_) => null, onError: (Object e) => e);
+
+      Future<List<Object?>> rescued() async => [
+        for (final n in await pagesTitled(db, 'Untitled (conflicted copy)'))
+          n['body'],
+      ];
+
+      test('while its text is being rescued, makes one note', () async {
+        final confirmed = Completer<void>();
+        pages.onCreateWritten = () => confirmed.future;
+        final saves = [save('one', 1)];
+        await pumpEventQueue();
+        expect(pages.created, ['rescue-s1']);
+        // Two more, the first of them refused before the second is made.
+        saves.add(save('two', 2));
+        await pumpEventQueue();
+        saves.add(save('three', 3));
+        await pumpEventQueue();
+        confirmed.complete();
+        await Future.wait(saves);
+        expect(await rescued(), ['three']);
+        expect(await drafts.all(), isEmpty);
+      });
+
+      test('once its text was rescued, goes into the same note', () async {
+        for (final (i, body) in ['one', 'two', 'three'].indexed) {
+          expect(await save(body, i + 1), isA<NoteRescued>());
+          expect(await rescued(), [body]);
+        }
+        expect(await drafts.all(), isEmpty);
+      });
+
+      for (final (what, change) in <(String, Map<String, Object?>)>[
+        ('edited', {'body': 'one, edited', 'saveId': 'e1'}),
+        ('put in Trash', {'deletedAt': DateTime(2026, 12, 30)}),
+      ]) {
+        test('leaves a rescued note alone that was since $what', () async {
+          await save('one', 1);
+          await db.doc('pages/rescue-s1').update(change);
+          await save('two', 2);
+          final body = change['body'] ?? 'one';
+          expect(await rescued(), unorderedEquals([body, 'two']));
+          expect(await drafts.all(), isEmpty);
+        });
+      }
     });
 
     test("a save refused while the fetch can't reach the server keeps the "

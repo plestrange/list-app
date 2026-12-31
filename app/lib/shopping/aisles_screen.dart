@@ -9,6 +9,7 @@ import '../data/page_repository.dart';
 import '../data/shopping_models.dart';
 import '../data/shopping_repository.dart';
 import '../folders/folder_dialogs.dart';
+import '../sharing/shared_page.dart';
 import 'list_bar.dart';
 import 'list_providers.dart';
 import 'list_sections.dart';
@@ -27,7 +28,10 @@ class AislesScreen extends ConsumerStatefulWidget {
   ConsumerState<AislesScreen> createState() => _AislesScreenState();
 }
 
-class _AislesScreenState extends ConsumerState<AislesScreen> {
+class _AislesScreenState extends ConsumerState<AislesScreen> with SharedPage {
+  @override
+  String get sharedPageId => widget.pageId;
+
   late final _repo = ref.read(shoppingRepositoryProvider);
 
   /// The store chosen here (a null ID = All), apart from the list's own filter; null
@@ -56,7 +60,9 @@ class _AislesScreenState extends ConsumerState<AislesScreen> {
       if (p.id == _listId && p.kind == PageKind.shopping) page = p;
     }
     if (page == null) {
-      return _scaffold(pages.isLoading ? _spinner : _message('List not found'));
+      return _scaffold(
+        pages.isLoading || closing ? _spinner : _message('List not found'),
+      );
     }
     if ([aisles, entries].any((s) => s.hasError && !s.hasValue)) {
       return _scaffold(_message("Couldn't load the aisles"));

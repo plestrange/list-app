@@ -13,6 +13,8 @@ import '../folders/folder_dialogs.dart';
 import '../folders/folder_list.dart' show currentUid;
 import '../folders/trash_undo.dart';
 import '../notes/move_to_folder.dart';
+import '../sharing/share_menu.dart';
+import '../sharing/shared_page.dart';
 import 'add_box.dart';
 import 'entry_sheet.dart';
 import 'list_bar.dart';
@@ -32,7 +34,11 @@ class ShoppingListScreen extends ConsumerStatefulWidget {
   ConsumerState<ShoppingListScreen> createState() => _ShoppingListScreenState();
 }
 
-class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
+class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen>
+    with SharedPage {
+  @override
+  String get sharedPageId => widget.pageId;
+
   final _history = CheckHistory();
   late final ShoppingRepository _repo;
   late ScaffoldMessengerState _messenger;
@@ -123,6 +129,7 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
     final rules = ref.watch(aisleRulesProvider);
     final picked = ref.watch(storeFilterProvider(id));
     final stores = ref.watch(storesProvider);
+    ref.watch(othersProvider); // for the menu
 
     Page? page;
     for (final p in pages.value ?? const <Page>[]) {
@@ -130,7 +137,7 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
     }
     if (page == null) {
       return _message(
-        pages.isLoading
+        pages.isLoading || closing
             ? const CircularProgressIndicator()
             : const Text('List not found'),
       );
@@ -186,16 +193,23 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
               onTap: () => unawaited(pickFolderAndMove(context, ref, page)),
               child: const Text('Move to folder'),
             ),
-            PopupMenuItem<void>(
-              onTap: () => unawaited(
-                trashAndLeave(
-                  context,
-                  ref.read(pageRepositoryProvider),
-                  page.id,
-                ),
-              ),
-              child: const Text('Delete'),
+            ...sharingItems(
+              context,
+              ref,
+              page,
+              beforeLeaving: () async => leaving(),
             ),
+            if (page.isOwnedBy(currentUid(ref)))
+              PopupMenuItem<void>(
+                onTap: () => unawaited(
+                  trashAndLeave(
+                    context,
+                    ref.read(pageRepositoryProvider),
+                    page.id,
+                  ),
+                ),
+                child: const Text('Delete'),
+              ),
           ],
         ),
       ],
