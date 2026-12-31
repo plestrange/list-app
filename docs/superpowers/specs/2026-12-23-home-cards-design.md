@@ -25,7 +25,7 @@ Keep's staggered grid was ruled out by the owner: cards are all the same size.
 
 **Cards:** two per row, all the same height, on the phone and the web.
 - A titled note: its title in bold, then the first lines of its text. An untitled note: its text from the top, no "Untitled" heading. A note with neither title nor text: "Untitled", muted.
-- The preview is plain text: `- [ ]` / `- [x]` lines show as ☐ / ☑, and heading (`#`), bullet (`-`, `*`, `+`) and quote (`>`) marks at the start of a line are dropped. Numbered lists keep their numbers. Runs of blank lines become one. Text is cut at the card's edge.
+- The preview is plain text: `- [ ]` / `- [x]` lines show as ☐ / ☑, and heading (`#`), bullet (`-`, `*`, `+`) and quote (`>`) marks at the start of a line are dropped. Numbered lists keep their numbers. A checklist's sub-items are indented (added 2026-12-30). Runs of blank lines become one. Text is cut at the card's edge.
 - Tap opens the note. In manual sort, long-press and drag a card onto another to move it there, within its section. Other sort modes order the cards as before. Deleting a note is on the note screen. *(Builder's call: no menu on cards, to keep them clean.)*
 
 **Later:** Stage 4 adds the bottom tabs (Everything, Notes, Lists; Lists shows shopping lists only), shopping-list cards (items still to buy) and **Convert to shopping list** for notes. Round 2 adds the Recipes tab (no folders, tag filter).
