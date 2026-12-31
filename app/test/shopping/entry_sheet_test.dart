@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart' show FieldValue;
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart' show FilterChip, TextField;
 import 'package:flutter/widgets.dart' show AppLifecycleState;
@@ -7,6 +8,7 @@ import 'package:lists/shopping/entry_sheet.dart';
 import 'package:lists/shopping/item_key.dart';
 
 import '../folders/helpers.dart';
+import '../sharing/helpers.dart';
 import 'helpers.dart';
 
 void main() {
@@ -498,6 +500,43 @@ void main() {
       expect(find.text('Any store'), findsNothing);
       await tapStore(t, 'Costco'); // leaves only the deleted store's tag
       expect(find.text('Any store'), findsOneWidget);
+    });
+  });
+
+  group('who added it:', () {
+    final added = find.textContaining('Added by');
+
+    testWidgets('on a shared list, the other person or me, and when', (
+      t,
+    ) async {
+      await seedSam(db);
+      await seedList(db, sharedWith: [sam]);
+      final on27 = DateTime(2026, 12, 27, 23, 59);
+      await seedEntry(db, 'tea', addedBy: sam, createdAt: on27);
+      await seedEntry(db, 'rice', createdAt: on27);
+      await openSheet(t, 'tea');
+      expect(find.text('Added by Sam, 27 Dec'), findsOneWidget);
+      await done(t);
+      await t.tap(find.text('rice'));
+      await t.pumpAndSettle();
+      expect(find.text('Added by you, 27 Dec'), findsOneWidget);
+    });
+
+    testWidgets('without the date while that is on its way', (t) async {
+      await seedSam(db);
+      await seedList(db, sharedWith: [sam]);
+      await entriesOf(db)
+          .doc('milk')
+          .update({'addedBy': sam, 'createdAt': FieldValue.delete()});
+      await openSheet(t);
+      expect(find.text('Added by Sam'), findsOneWidget);
+    });
+
+    testWidgets('not on a private list', (t) async {
+      await seedSam(db);
+      await openSheet(t);
+      expect(find.text('Done'), findsOneWidget);
+      expect(added, findsNothing);
     });
   });
 }

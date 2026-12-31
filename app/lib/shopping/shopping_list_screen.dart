@@ -14,6 +14,7 @@ import '../folders/folder_list.dart' show currentUid;
 import '../folders/trash_undo.dart';
 import '../notes/move_to_folder.dart';
 import '../sharing/share_menu.dart';
+import '../sharing/shared_page.dart';
 import 'add_box.dart';
 import 'entry_sheet.dart';
 import 'list_bar.dart';
@@ -33,7 +34,11 @@ class ShoppingListScreen extends ConsumerStatefulWidget {
   ConsumerState<ShoppingListScreen> createState() => _ShoppingListScreenState();
 }
 
-class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
+class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen>
+    with SharedPage {
+  @override
+  String get sharedPageId => widget.pageId;
+
   final _history = CheckHistory();
   late final ShoppingRepository _repo;
   late ScaffoldMessengerState _messenger;

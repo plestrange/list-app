@@ -60,6 +60,8 @@ Future<void> seedEntry(
   DateTime? checkedAt,
   String checkedBy = uid,
   List<String>? storeIds,
+  String addedBy = uid,
+  DateTime? createdAt,
 }) => entriesOf(db, listId).doc(name).set({
   'name': name,
   'aisleId': aisleId,
@@ -67,10 +69,10 @@ Future<void> seedEntry(
   'checked': checkedAt != null,
   if (checkedAt != null) 'checkedAt': Timestamp.fromDate(checkedAt),
   'position': 1024,
-  'addedBy': uid,
+  'addedBy': addedBy,
   'checkedBy': checkedAt == null ? '' : checkedBy,
   'storeIds': ?storeIds,
-  'createdAt': Timestamp.fromDate(DateTime(2026, 1, 1)),
+  'createdAt': Timestamp.fromDate(createdAt ?? DateTime(2026, 1, 1)),
   'updatedAt': Timestamp.fromDate(DateTime(2026, 1, 1)),
 });
 

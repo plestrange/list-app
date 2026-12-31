@@ -232,6 +232,40 @@ class _EntrySheetState extends ConsumerState<EntrySheet> {
     );
   }
 
+  static const _months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+
+  /// "Added by Sam, 27 Dec"; without the date while the server's time is on its way.
+  String _addedBy() {
+    final entry = widget.entry;
+    final who = entry.addedBy == currentUid(ref)
+        ? 'you'
+        : nameOf(
+            ref.watch(othersProvider).value ?? const <Person>[],
+            entry.addedBy,
+          );
+    final at = entry.createdAt;
+    return at == null
+        ? 'Added by $who'
+        : 'Added by $who, ${at.day} ${_months[at.month - 1]}';
+  }
+
+  /// Whether anyone else is on this list.
+  bool _isShared() => (ref.watch(allMyPagesProvider).value ?? const <Page>[])
+      .any((p) => p.id == widget.listId && p.sharedWith.isNotEmpty);
+
   Widget _stores(List<Store> stores) {
     final theme = Theme.of(context);
     final muted = theme.textTheme.bodySmall?.copyWith(
@@ -314,6 +348,13 @@ class _EntrySheetState extends ConsumerState<EntrySheet> {
           if (ref.watch(storesProvider).value case final stores?
               when stores.isNotEmpty)
             _stores(stores),
+          if (_isShared())
+            Text(
+              _addedBy(),
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [

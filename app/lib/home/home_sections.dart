@@ -156,6 +156,7 @@ class HomeSections extends ConsumerWidget {
             delegate: SliverChildBuilderDelegate((context, i) {
               final card = PageCard(
                 page: sorted[i],
+                isNew: sorted[i].isNewFor(uid),
                 onTap: () => unawaited(context.push(sorted[i].path)),
               );
               if (mode != SortMode.manual) {

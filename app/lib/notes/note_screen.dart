@@ -17,6 +17,7 @@ import '../folders/folder_list.dart' show currentUid;
 import '../folders/trash_undo.dart';
 import '../home/home_sections.dart' show pagesIn, placementAfter;
 import '../sharing/share_menu.dart';
+import '../sharing/shared_page.dart';
 import '../shopping/convert_note.dart';
 import '../shopping/list_bar.dart';
 import '../shopping/list_providers.dart' show aisleRulesProvider;
@@ -55,7 +56,10 @@ class NoteScreen extends ConsumerStatefulWidget {
   ConsumerState<NoteScreen> createState() => _NoteScreenState();
 }
 
-class _NoteScreenState extends ConsumerState<NoteScreen> {
+class _NoteScreenState extends ConsumerState<NoteScreen> with SharedPage {
+  @override
+  String get sharedPageId => widget.pageId;
+
   final _title = TextEditingController();
   final _body = TextEditingController();
   late final _checklist = ChecklistEditor(

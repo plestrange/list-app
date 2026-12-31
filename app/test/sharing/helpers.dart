@@ -1,4 +1,6 @@
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
+import 'package:flutter/widgets.dart' show Icon;
+import 'package:flutter_test/flutter_test.dart';
 
 import '../folders/helpers.dart';
 import '../notes/helpers.dart';
@@ -15,6 +17,11 @@ Future<void> seedSam(FakeFirebaseFirestore db, {String? name = 'Sam'}) async {
   });
   if (name != null) await db.doc('users/$sam').set({'name': name});
 }
+
+/// The icon on the card of a page more than one person is on.
+final sharedMark = find.byWidgetPredicate(
+  (w) => w is Icon && w.semanticLabel == 'Shared',
+);
 
 /// A page to share: a note or a shopping list, with the same tests for both.
 enum Kind {
