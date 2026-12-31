@@ -102,6 +102,7 @@ Future<void> seedNote(
   double position = 1024,
   String owner = uid,
   List<String> sharedWith = const [],
+  List<String> newFor = const [],
 }) => db.collection('pages').doc(id).set({
   'kind': 'note',
   'title': title,
@@ -111,7 +112,7 @@ Future<void> seedNote(
   'baseSaveId': saveId,
   'lastSaveBy': lastSaveBy ?? {owner: saveId},
   'sharedWith': sharedWith,
-  'newFor': <String>[],
+  'newFor': newFor,
   'folderPos': {
     uid: {'folderId': folderId, 'position': position},
   },

@@ -9,12 +9,14 @@ import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../data/folder_repository.dart';
+import '../data/household_repository.dart';
 import '../data/models.dart';
 import '../data/page_repository.dart';
 import '../data/shopping_repository.dart';
 import '../folders/folder_list.dart' show currentUid;
 import '../folders/trash_undo.dart';
 import '../home/home_sections.dart' show pagesIn, placementAfter;
+import '../sharing/share_menu.dart';
 import '../shopping/convert_note.dart';
 import '../shopping/list_bar.dart';
 import '../shopping/list_providers.dart' show aisleRulesProvider;
@@ -492,16 +494,32 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
     await trashAndLeave(context, _pages, page.id);
   }
 
-  /// Whether there is anything for [_convert] to put on a list. Not while the
-  /// note is too long to save: what was typed would be lost.
+  /// Sends what was typed, so that leaving doesn't overtake it.
+  Future<void> _beforeLeaving() async {
+    _checklist.finish();
+    _saveNow();
+    await _saver.sent();
+  }
+
+  /// Whether the note is mine and there is anything for [_convert] to put on a list.
+  /// Not while the note is too long to save: what was typed would be lost. Nor while
+  /// it isn't known who in the household a shared note's list can be shared with.
   bool get _canConvert {
-    if (_tooLong) return false;
+    final page = _page;
+    if (_tooLong || page == null || !page.isOwnedBy(currentUid(ref))) {
+      return false;
+    }
+    final others = ref.read(othersProvider);
+    if (page.sharedWith.isNotEmpty && (others.isLoading || !others.hasValue)) {
+      return false;
+    }
     final (:toBuy, :remembered, leftBehind: _) = readChecklist(_body.text);
     return toBuy.isNotEmpty || remembered.isNotEmpty;
   }
 
   /// Makes a shopping list of this note's checklist, in its place, moves the
-  /// note to Trash and opens the list. The note itself doesn't change: a page's
+  /// note to Trash and opens the list, which is shared with the same people. The
+  /// note itself doesn't change: a page's
   /// kind never does.
   Future<void> _convert() async {
     final rules = await ref.read(aisleRulesProvider.future);
@@ -532,6 +550,11 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
     // Read again: the text may have changed under the dialog.
     final read = readChecklist(_body.text);
     final aisles = made.groceryAisles ? rules : null;
+    // The rules refuse a list shared with anyone who has left the household.
+    final sharedWith = [
+      for (final person in ref.read(othersProvider).value ?? const <Person>[])
+        if (page.sharedWith.contains(person.uid)) person.uid,
+    ];
     final listId = ref
         .read(shoppingRepositoryProvider)
         .createList(
@@ -556,6 +579,7 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
               (name: name, ruleAisle: aisles?.match(name)),
           ],
           remembered: read.remembered,
+          sharedWith: sharedWith,
         );
     // Only now that the list is on its way. Never waited for: offline, these
     // writes don't complete.
@@ -573,6 +597,10 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
       'Converted. The note is in Trash',
       onUndo: () {
         write(pages.restorePage(page.id));
+        // Or it would stay behind on their phones, in my Trash.
+        for (final person in sharedWith) {
+          write(pages.unsharePage(listId, person));
+        }
         write(pages.trashPage(listId));
         if (router.state.uri.path == '/list/$listId') {
           unawaited(router.pushReplacement('/note/${page.id}'));
@@ -584,6 +612,7 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    ref.watch(othersProvider); // for the menu
     if (!_loaded) {
       return Scaffold(
         appBar: AppBar(),
@@ -625,10 +654,19 @@ class _NoteScreenState extends ConsumerState<NoteScreen> {
                   onTap: () => unawaited(_convert()),
                   child: const Text('Convert to shopping list'),
                 ),
-              PopupMenuItem<void>(
-                onTap: () => unawaited(_delete()),
-                child: const Text('Delete'),
-              ),
+              if (_page case final page?) ...[
+                ...sharingItems(
+                  this.context,
+                  ref,
+                  page,
+                  beforeLeaving: _beforeLeaving,
+                ),
+                if (page.isOwnedBy(currentUid(ref)))
+                  PopupMenuItem<void>(
+                    onTap: () => unawaited(_delete()),
+                    child: const Text('Delete'),
+                  ),
+              ],
             ],
           ),
         ],

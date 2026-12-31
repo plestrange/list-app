@@ -13,6 +13,7 @@ import '../folders/folder_dialogs.dart';
 import '../folders/folder_list.dart' show currentUid;
 import '../folders/trash_undo.dart';
 import '../notes/move_to_folder.dart';
+import '../sharing/share_menu.dart';
 import 'add_box.dart';
 import 'entry_sheet.dart';
 import 'list_bar.dart';
@@ -123,6 +124,7 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
     final rules = ref.watch(aisleRulesProvider);
     final picked = ref.watch(storeFilterProvider(id));
     final stores = ref.watch(storesProvider);
+    ref.watch(othersProvider); // for the menu
 
     Page? page;
     for (final p in pages.value ?? const <Page>[]) {
@@ -186,16 +188,18 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen> {
               onTap: () => unawaited(pickFolderAndMove(context, ref, page)),
               child: const Text('Move to folder'),
             ),
-            PopupMenuItem<void>(
-              onTap: () => unawaited(
-                trashAndLeave(
-                  context,
-                  ref.read(pageRepositoryProvider),
-                  page.id,
+            ...sharingItems(context, ref, page),
+            if (page.isOwnedBy(currentUid(ref)))
+              PopupMenuItem<void>(
+                onTap: () => unawaited(
+                  trashAndLeave(
+                    context,
+                    ref.read(pageRepositoryProvider),
+                    page.id,
+                  ),
                 ),
+                child: const Text('Delete'),
               ),
-              child: const Text('Delete'),
-            ),
           ],
         ),
       ],

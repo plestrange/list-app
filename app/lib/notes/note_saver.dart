@@ -196,6 +196,40 @@ class NoteSaver {
     required String saveId,
   }) async {
     if (isTooLong(body)) throw const NoteTooLong();
+    final sending = Completer<void>();
+    _unsent.add(sending.future);
+    void sent() {
+      if (_unsent.remove(sending.future)) sending.complete();
+    }
+
+    try {
+      await _save(
+        page,
+        body,
+        baseSaveId: baseSaveId,
+        saveId: saveId,
+        onSent: sent,
+      );
+    } finally {
+      sent();
+    }
+  }
+
+  /// The saves not sent yet: each writes its draft first.
+  final _unsent = <Future<void>>{};
+
+  /// Completes once every [save] made so far has been sent, or couldn't be. A write to
+  /// the page made right after a save would otherwise overtake it.
+  Future<void> sent() => Future.wait([..._unsent]);
+
+  /// [save], calling [onSent] once the save is on its way.
+  Future<void> _save(
+    Page page,
+    String body, {
+    required String baseSaveId,
+    required String saveId,
+    required void Function() onSent,
+  }) async {
     // The draft is written first, with nothing awaited before it but the
     // check that it may be (an app closing may give it only moments).
     final pending = await _serial(() async {
@@ -217,13 +251,15 @@ class NoteSaver {
       throw DraftPending(pending, copy: copy);
     }
     try {
-      await pages.saveNoteBody(
+      final written = pages.saveNoteBody(
         page.id,
         body,
         uid: uid,
         baseSaveId: baseSaveId,
         saveId: saveId,
       );
+      onSent();
+      await written;
     } on NoteConflict {
       // Any draft is fine here: a newer one in the same chain is refused too.
       final ConflictCopied? copy;

@@ -144,7 +144,7 @@ Made on first sign-in. Readable by that person and the other member of their hou
 
 ### `households/{hid}`
 
-One per home. There are no invites: a person may create the household, or add themselves to `memberUids`, only if their own `members` document names it. Readable by the people whose `members` document names it; `memberUids` is a record of who has joined, not what grants access *(changed 2026-12-24)*. A create may only be `memberUids: [request.auth.uid]` plus `updatedAt` (exactly what the join write sends), and an update may only add `request.auth.uid` (or leave the list unchanged, since the app repeats the join on every sign-in), never remove anyone; removing someone is done in the console, like `members`.
+One per home. There are no invites: a person may create the household, or add themselves to `memberUids`, only if their own `members` document names it. Readable by the people whose `members` document names it; `memberUids` is a record of who has joined. It doesn't grant access to the household *(changed 2026-12-24)*, but a page can be shared only with the people in it. A create may only be `memberUids: [request.auth.uid]` plus `updatedAt` (exactly what the join write sends), and an update may only add `request.auth.uid` (or leave the list unchanged, since the app repeats the join on every sign-in), never remove anyone; removing someone is done in the console, like `members`: take them out of `memberUids` as well as deleting their `members` document, or the rules would still let a page be shared with them (the app no longer offers them).
 
 | Field | Type | Notes |
 |---|---|---|

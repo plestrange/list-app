@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lists/data/household_repository.dart';
 import 'package:lists/data/models.dart' show Placement;
 import 'package:lists/data/page_repository.dart';
 import 'package:lists/data/shopping_repository.dart';
@@ -14,6 +17,7 @@ import 'package:lists/shopping/shopping_list_screen.dart';
 
 import '../fake_auth.dart';
 import '../folders/helpers.dart';
+import '../sharing/helpers.dart';
 import '../shopping/helpers.dart' show entriesOf, open, topOf;
 import 'helpers.dart';
 
@@ -83,15 +87,19 @@ void main() {
     await seedFolder(db, 'a', 'Home', 1024);
   });
 
-  Future<void> seedCostco({String title = 'Costco', String body = _text}) =>
-      seedNote(
-        db,
-        'costco',
-        title: title,
-        body: body,
-        folderId: 'a',
-        position: 2048,
-      );
+  Future<void> seedCostco({
+    String title = 'Costco',
+    String body = _text,
+    List<String> sharedWith = const [],
+  }) => seedNote(
+    db,
+    'costco',
+    title: title,
+    body: body,
+    folderId: 'a',
+    position: 2048,
+    sharedWith: sharedWith,
+  );
 
   Future<void> tap(WidgetTester t, Finder finder) async {
     await t.tap(finder);
@@ -325,6 +333,50 @@ void main() {
     expect((await list())['folderPos'], {
       uid: {'folderId': null, 'position': 5120},
     });
+  });
+
+  testWidgets('the list of a shared note is shared with the same people, and '
+      'with no one after Undo', (t) async {
+    await seedSam(db);
+    // u3 has left the household: the rules would refuse the whole list.
+    await seedCostco(sharedWith: [sam, 'u3']);
+    await openNote(t);
+    await openDialog(t);
+    await tap(t, button);
+    var made = await list();
+    expect(
+      [made['sharedWith'], made['newFor']],
+      [
+        [sam],
+        [sam],
+      ],
+    );
+    await tap(t, find.text('Undo'));
+    made = await list();
+    expect([made['sharedWith'], made['newFor']], [isEmpty, isEmpty]);
+    expect(made.data(), contains('deletedAt'));
+    expect((await note())['sharedWith'], [sam, 'u3']);
+  });
+
+  testWidgets('a shared note can be converted only once it is known who is in '
+      'the household', (t) async {
+    await seedCostco(sharedWith: [sam]);
+    final others = StreamController<List<Person>>();
+    addTearDown(() => others.close().ignore());
+    await openNote(
+      t,
+      overrides: [othersProvider.overrideWith((ref) => others.stream)],
+    );
+    await tap(t, find.byTooltip('Note menu'));
+    expect(find.text('Move to folder'), findsOneWidget);
+    expect(item, findsNothing);
+    await t.tapAt(const Offset(5, 500));
+    await t.pumpAndSettle();
+    others.add(const [Person(uid: sam, name: 'Sam')]);
+    await t.pumpAndSettle();
+    await openDialog(t);
+    await tap(t, button);
+    expect((await list())['sharedWith'], [sam]);
   });
 
   testWidgets('without the aisle rules only No aisles is offered', (t) async {
