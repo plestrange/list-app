@@ -656,6 +656,141 @@ void main() {
       expect(field(tester), ' b');
     });
 
+    group('arrow keys', () {
+      Future<void> press(WidgetTester tester, LogicalKeyboardKey key) async {
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> down(WidgetTester tester) =>
+          press(tester, LogicalKeyboardKey.arrowDown);
+      Future<void> up(WidgetTester tester) =>
+          press(tester, LogicalKeyboardKey.arrowUp);
+      TextEditingController controller(WidgetTester tester) =>
+          tester.widget<TextField>(item()).controller!;
+
+      testWidgets('Down and Up go through the items, and stop at the ends', (
+        tester,
+      ) async {
+        await openNote(tester, '- [ ] a\n  - [ ] b\n- [ ] c');
+        await tapText(tester, 'a');
+        await down(tester);
+        expect(field(tester), ' b');
+        await down(tester);
+        expect(field(tester), ' c');
+        await down(tester);
+        expect(field(tester), ' c');
+        await up(tester);
+        await up(tester);
+        expect(field(tester), ' a');
+        await up(tester);
+        expect(field(tester), ' a');
+        await _waitForSave(tester);
+        expect(await saved(), '- [ ] a\n  - [ ] b\n- [ ] c');
+      });
+
+      testWidgets('the cursor keeps its column', (tester) async {
+        await openNote(tester, '- [ ] abcdef\n- [ ] ghijkl\n- [ ] mn');
+        await tapText(tester, 'abcdef');
+        controller(tester).selection = const TextSelection.collapsed(offset: 4);
+        await tester.pumpAndSettle();
+        await down(tester);
+        expect(field(tester), ' ghijkl');
+        expect(controller(tester).selection.baseOffset, 4);
+        await down(tester);
+        expect(controller(tester).selection.baseOffset, 3); // the end of mn
+      });
+
+      testWidgets('in a wrapped item, only its last line leads down and its '
+          'first up', (tester) async {
+        final long = List.filled(40, 'word').join(' ');
+        await openNote(tester, '- [ ] a\n- [ ] $long\n- [ ] c');
+        await tapText(tester, 'a');
+        controller(tester).selection = const TextSelection.collapsed(offset: 1);
+        await tester.pumpAndSettle();
+        await down(tester);
+        expect(field(tester), ' $long');
+        expect(controller(tester).selection.baseOffset, lessThan(5));
+        await down(tester);
+        expect(field(tester), ' $long');
+        controller(tester).selection = TextSelection.collapsed(
+          offset: long.length + 1,
+        );
+        await tester.pumpAndSettle();
+        await up(tester);
+        expect(field(tester), ' $long');
+        controller(tester).selection = TextSelection.collapsed(
+          offset: long.length + 1,
+        );
+        await tester.pumpAndSettle();
+        await down(tester);
+        expect(field(tester), ' c');
+        await up(tester);
+        // From below, into its last line.
+        expect(field(tester), ' $long');
+        expect(
+          controller(tester).selection.baseOffset,
+          greaterThan(long.length ~/ 2),
+        );
+      });
+
+      testWidgets('folded ticked items are skipped, shown ones are not', (
+        tester,
+      ) async {
+        await openNote(tester, '- [ ] a\n- [x] b\n- [ ] c');
+        await tapText(tester, 'a');
+        await down(tester);
+        expect(field(tester), ' c');
+        await down(tester);
+        expect(field(tester), ' c');
+        await tester.tap(find.byTooltip('Show checked'));
+        await tester.pumpAndSettle();
+        expect(field(tester), ' c');
+        await down(tester);
+        expect(field(tester), ' b');
+        await up(tester);
+        expect(field(tester), ' c');
+      });
+
+      testWidgets('they cross a heading to the next checklist', (tester) async {
+        await openNote(tester, '- [ ] a\n\n# More\n\n- [x] b\n- [ ] c');
+        await tapText(tester, 'a');
+        await down(tester);
+        expect(field(tester), ' c');
+        await up(tester);
+        expect(field(tester), ' a');
+      });
+
+      testWidgets('leaving a blank new item removes it', (tester) async {
+        await openNote(tester, '- [ ] a\n- [ ] b');
+        await tapText(tester, 'a');
+        await enter(tester);
+        expect(field(tester), ' ');
+        await down(tester);
+        expect(field(tester), ' b');
+        await _waitForSave(tester);
+        expect(await saved(), '- [ ] a\n- [ ] b');
+      });
+
+      testWidgets('with Shift, or while a word is being composed, they are '
+          'left to the text', (tester) async {
+        await openNote(tester, '- [ ] a\n- [ ] b');
+        await tapText(tester, 'a');
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await down(tester);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        expect(field(tester), ' a');
+        controller(tester).value = const TextEditingValue(
+          text: ' a',
+          selection: TextSelection.collapsed(offset: 2),
+          composing: TextRange(start: 1, end: 2),
+        );
+        await tester.pump();
+        await down(tester);
+        expect(field(tester), ' a');
+      });
+    });
+
     testWidgets('tapping outside while editing only stops editing', (
       tester,
     ) async {
