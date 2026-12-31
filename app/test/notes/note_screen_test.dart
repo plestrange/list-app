@@ -701,6 +701,87 @@ void main() {
         expect(controller(tester).selection.baseOffset, 3); // the end of mn
       });
 
+      group('through a shorter item', () {
+        Future<void> start(WidgetTester tester) async {
+          await openNote(tester, '- [ ] abcdef\n- [ ] mn\n- [ ] ghijkl');
+          await tapText(tester, 'abcdef');
+          controller(tester).selection = const TextSelection.collapsed(
+            offset: 6,
+          );
+          await tester.pumpAndSettle();
+        }
+
+        int cursor(WidgetTester tester) =>
+            controller(tester).selection.baseOffset;
+
+        testWidgets('the cursor goes back to its column', (tester) async {
+          await start(tester);
+          await down(tester);
+          expect(cursor(tester), 3);
+          await down(tester);
+          expect(field(tester), ' ghijkl');
+          expect(cursor(tester), 6);
+          await up(tester);
+          await up(tester);
+          expect(field(tester), ' abcdef');
+          expect(cursor(tester), 6);
+        });
+
+        testWidgets('also when pressed faster than the screen is drawn', (
+          tester,
+        ) async {
+          await start(tester);
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+          await tester.pumpAndSettle();
+          expect(field(tester), ' ghijkl');
+          expect(cursor(tester), 6);
+        });
+
+        testWidgets('but not after typing or moving sideways', (tester) async {
+          await start(tester);
+          await down(tester);
+          await tester.enterText(item(), ' mno');
+          await tester.pumpAndSettle();
+          await down(tester);
+          expect(cursor(tester), 4);
+
+          await up(tester);
+          controller(tester).selection = const TextSelection.collapsed(
+            offset: 2,
+          );
+          await tester.pumpAndSettle();
+          await down(tester);
+          expect(cursor(tester), 2);
+        });
+
+        testWidgets('nor after an indent, which moves the cursor across', (
+          tester,
+        ) async {
+          await openNote(tester, '- [ ] abcdef\n- [ ] ghijkl\n- [ ] mnopqrst');
+          await tapText(tester, 'abcdef');
+          controller(tester).selection = const TextSelection.collapsed(
+            offset: 4,
+          );
+          await tester.pumpAndSettle();
+          await down(tester);
+          expect(cursor(tester), 4);
+          await press(tester, LogicalKeyboardKey.tab);
+          await down(tester);
+          expect(field(tester), ' mnopqrst');
+          expect(cursor(tester), greaterThan(4));
+        });
+
+        testWidgets('nor after clicking an item', (tester) async {
+          await start(tester);
+          await down(tester);
+          await tapText(tester, 'abcdef');
+          await tapText(tester, 'mn');
+          await down(tester);
+          expect(cursor(tester), 3);
+        });
+      });
+
       testWidgets('in a wrapped item, only its last line leads down and its '
           'first up', (tester) async {
         final long = List.filled(40, 'word').join(' ');
@@ -772,14 +853,21 @@ void main() {
         expect(await saved(), '- [ ] a\n- [ ] b');
       });
 
-      testWidgets('with Shift, or while a word is being composed, they are '
+      testWidgets('with Shift or the like, or while composing a word, they are '
           'left to the text', (tester) async {
         await openNote(tester, '- [ ] a\n- [ ] b');
         await tapText(tester, 'a');
-        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
-        await down(tester);
-        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
-        expect(field(tester), ' a');
+        for (final key in [
+          LogicalKeyboardKey.shiftLeft,
+          LogicalKeyboardKey.altLeft,
+          LogicalKeyboardKey.controlLeft,
+          LogicalKeyboardKey.metaLeft,
+        ]) {
+          await tester.sendKeyDownEvent(key);
+          await down(tester);
+          await tester.sendKeyUpEvent(key);
+          expect(field(tester), ' a', reason: key.debugName);
+        }
         controller(tester).value = const TextEditingValue(
           text: ' a',
           selection: TextSelection.collapsed(offset: 2),
