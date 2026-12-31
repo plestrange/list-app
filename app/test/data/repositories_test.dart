@@ -19,6 +19,51 @@ Future<Map<String, Object?>> _data(
   String path,
 ) async => (await db.doc(path).get()).data()!;
 
+/// The repository, its query for pages shared with me answered by [shared].
+class _SharedAnswer extends PageRepository {
+  _SharedAnswer(super.db, this.shared);
+
+  final Stream<QuerySnapshot<Map<String, Object?>>> shared;
+
+  @override
+  Stream<QuerySnapshot<Map<String, Object?>>> sharedSnapshots(
+    String uid, {
+    bool includeMetadataChanges = false,
+  }) => shared;
+}
+
+Stream<QuerySnapshot<Map<String, Object?>>> _fails(String code) =>
+    Stream.error(FirebaseException(plugin: 'cloud_firestore', code: code));
+
+/// A query's answer that says only whether it has writes on their way.
+class _Pending implements QuerySnapshot<Map<String, Object?>> {
+  _Pending(this._pending);
+
+  final bool _pending;
+
+  @override
+  SnapshotMetadata get metadata => _PendingMetadata(_pending);
+
+  @override
+  Object? noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _PendingMetadata implements SnapshotMetadata {
+  _PendingMetadata(this.hasPendingWrites);
+
+  @override
+  final bool hasPendingWrites;
+
+  @override
+  bool get isFromCache => false;
+}
+
+void _silenceLog() {
+  final original = debugPrint;
+  debugPrint = (message, {wrapWidth}) {};
+  addTearDown(() => debugPrint = original);
+}
+
 void main() {
   late FakeFirebaseFirestore db;
   late PageRepository pages;
@@ -196,6 +241,162 @@ void main() {
     }
     final list = await pages.watchMyPages(uid).first;
     expect(list.map((p) => p.id).toSet(), {'a', 'b'});
+  });
+
+  group('shared pages', () {
+    final stamp = Timestamp.fromDate(DateTime(2026, 1, 2, 3, 4, 5));
+    const theirPlace = {'folderId': 'theirs', 'position': 5};
+
+    Future<void> seed(
+      String id, {
+      String owner = uid,
+      List<String> sharedWith = const [],
+      List<String> newFor = const [],
+    }) => db.collection('pages').doc(id).set({
+      'kind': 'note',
+      'title': id,
+      'ownerUid': owner,
+      'sharedWith': sharedWith,
+      'newFor': newFor,
+      'folderPos': {'u2': theirPlace},
+      'body': '',
+      'saveId': 's',
+      'createdAt': stamp,
+      'updatedAt': stamp,
+    });
+
+    Set<String> ids(List<Page> list) => {for (final p in list) p.id};
+
+    test('watchMyPages gives my pages and those shared with me, each once, '
+        'and nothing until both queries have answered', () async {
+      await seed('mine');
+      await seed('lent', sharedWith: ['u2']);
+      await seed('theirs', owner: 'u2', sharedWith: [uid]);
+      await seed('private', owner: 'u2');
+      final list = await pages.watchMyPages(uid).first;
+      expect(list, hasLength(3));
+      expect(ids(list), {'mine', 'lent', 'theirs'});
+
+      final shared = StreamController<QuerySnapshot<Map<String, Object?>>>();
+      final seen = <List<Page>>[];
+      final sub = _SharedAnswer(
+        db,
+        shared.stream,
+      ).watchMyPages(uid).listen(seen.add);
+      await pumpEventQueue();
+      expect(seen, isEmpty);
+      // An answer naming one of mine again doesn't list it twice.
+      shared.add(await db.collection('pages').get());
+      await pumpEventQueue();
+      expect(seen.single, hasLength(4));
+      await sub.cancel();
+      expect(shared.hasListener, isFalse);
+    });
+
+    test('a page unshared from me drops out; one shared with me '
+        'appears', () async {
+      await seed('a', owner: 'u2', sharedWith: [uid]);
+      await seed('b', owner: 'u2');
+      final seen = <Set<String>>[];
+      final sub = pages.watchMyPages(uid).listen((l) => seen.add(ids(l)));
+      await pumpEventQueue();
+      expect(seen.last, {'a'});
+      await pages.unsharePage('a', uid);
+      await pages.sharePage('b', uid);
+      await pumpEventQueue();
+      expect(seen.last, {'b'});
+      await sub.cancel();
+    });
+
+    test('a refused shared query counts as no shared pages; another error '
+        'passes on', () async {
+      _silenceLog();
+      await seed('mine');
+      PageRepository refused() =>
+          _SharedAnswer(db, _fails('permission-denied'));
+      expect(ids(await refused().watchMyPages(uid).first), {'mine'});
+      final errors = <Object>[];
+      final sub = refused()
+          .watchPendingWrites(uid)
+          .listen((_) {}, onError: errors.add);
+      await pumpEventQueue();
+      expect(errors, isEmpty);
+      await sub.cancel();
+      await expectLater(
+        _SharedAnswer(db, _fails('internal')).watchMyPages(uid),
+        emitsThrough(emitsError(isA<FirebaseException>())),
+      );
+    });
+
+    test('share, unshare, leave and open write only sharedWith and '
+        'newFor', () async {
+      await seed('p');
+      final before = await _data(db, 'pages/p');
+      Future<void> expectSharing(
+        List<String> sharedWith,
+        List<String> newFor,
+      ) async {
+        await pumpEventQueue();
+        expect(await _data(db, 'pages/p'), {
+          ...before,
+          'sharedWith': sharedWith,
+          'newFor': newFor,
+        });
+      }
+
+      await pages.sharePage('p', 'u2');
+      await expectSharing(['u2'], ['u2']);
+      await pages.markOpened('p', 'u2');
+      await expectSharing(['u2'], []);
+      await pages.sharePage('p', 'u3');
+      await pages.unsharePage('p', 'u2');
+      await expectSharing(['u3'], ['u3']);
+      pages.leavePage('p', 'u3');
+      await expectSharing([], []);
+    });
+
+    test('leaving is tracked until confirmed, though the page is gone from '
+        'the list', () async {
+      await seed('p', owner: 'u2', sharedWith: [uid]);
+      final flips = <bool>[];
+      final sub = pages.deletes.changes.listen(flips.add);
+      pages.leavePage('p', uid);
+      expect(pages.deletes.any, isTrue);
+      await pumpEventQueue();
+      expect(flips, [true, false]);
+      expect(await pages.watchMyPages(uid).first, isEmpty);
+      await sub.cancel();
+    });
+
+    test('the sync mark is on while a write to a shared page is '
+        'pending', () async {
+      final shared = StreamController<QuerySnapshot<Map<String, Object?>>>();
+      final seen = <bool>[];
+      final sub = _SharedAnswer(
+        db,
+        shared.stream,
+      ).watchPendingWrites(uid).listen(seen.add);
+      shared.add(_Pending(true));
+      await pumpEventQueue();
+      expect(seen.last, isTrue);
+      shared.add(_Pending(false));
+      await pumpEventQueue();
+      expect(seen.last, isFalse);
+      await sub.cancel();
+    });
+
+    test('createNote with sharedWith puts the same people in newFor', () async {
+      final id = await pages.createNote(
+        uid,
+        placement: const Placement(folderId: null, position: 1024),
+        sharedWith: ['u2'],
+      );
+      await pumpEventQueue();
+      final d = await _data(db, 'pages/$id');
+      expect(d['sharedWith'], ['u2']);
+      expect(d['newFor'], ['u2']);
+      expect((d['folderPos']! as Map).keys, [uid]);
+    });
   });
 
   test('watchMyPages returns pages of every kind; myPagesProvider only those '

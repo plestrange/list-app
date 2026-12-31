@@ -310,6 +310,35 @@ void main() {
     expect((await milk())['aisleId'], 'dairy');
   });
 
+  group('Undo on an item the other person added', () {
+    setUp(() async {
+      await db.doc('pages/groceries').update({
+        'sharedWith': ['u2'],
+      });
+      await entriesOf(db).doc('milk').update({'addedBy': 'u2'});
+    });
+
+    testWidgets('keeps who added it', (t) async {
+      await openSheet(t);
+      await t.tap(find.text('Delete'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Undo'));
+      await t.pumpAndSettle();
+      expect((await milk())['addedBy'], 'u2');
+    });
+
+    testWidgets("is mine if they're off the list by then", (t) async {
+      await openSheet(t);
+      await t.tap(find.text('Delete'));
+      await t.pumpAndSettle();
+      await db.doc('pages/groceries').update({'sharedWith': <String>[]});
+      await t.pumpAndSettle();
+      await t.tap(find.text('Undo'));
+      await t.pumpAndSettle();
+      expect((await milk())['addedBy'], uid);
+    });
+  });
+
   testWidgets('the Deleted bar goes by itself', (t) async {
     await openSheet(t);
     await t.tap(find.text('Delete'));

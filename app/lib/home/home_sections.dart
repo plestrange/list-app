@@ -27,16 +27,17 @@ import 'page_card.dart';
 import 'reorder_folders_dialog.dart';
 import 'reorder_tip.dart';
 
-/// The pages shown in a section: not in Trash, in [folderId] (null = Unfiled,
-/// which also takes pages whose folder is gone).
+/// The pages shown in a section at [now]: those [Page.showsFor] me, in [folderId]
+/// (null = Unfiled, which also takes pages whose folder is gone).
 List<Page> pagesIn(
   List<Page> pages,
   String uid,
   Set<String> folderIds,
   String? folderId,
+  DateTime now,
 ) => [
   for (final p in pages)
-    if (!p.inTrash && p.folderIdFor(uid, folderIds) == folderId) p,
+    if (p.showsFor(uid, now) && p.folderIdFor(uid, folderIds) == folderId) p,
 ];
 
 /// Makes a note at the end of [folderId] (null = Unfiled) and opens it for
@@ -375,9 +376,10 @@ class _HomeSectionsState extends ConsumerState<HomeSections> {
     final shut = collapsed.value ?? const <String>{};
     final unfiledSort = ref.watch(unfiledSortProvider).value ?? SortMode.manual;
 
+    final now = DateTime.now();
     bool shows(String? folderId) =>
         tab == HomeTab.everything ||
-        pagesIn(all, uid, ids, folderId).any((p) => tab.shows(p.kind));
+        pagesIn(all, uid, ids, folderId, now).any((p) => tab.shows(p.kind));
     _shown = [
       for (final f in folderList)
         if (shows(f.id)) f.id,
@@ -395,7 +397,7 @@ class _HomeSectionsState extends ConsumerState<HomeSections> {
     void section(Folder? folder) {
       final id = folder?.id ?? unfiledId;
       if (!_shown.contains(id)) return;
-      final everyKind = pagesIn(all, uid, ids, folder?.id);
+      final everyKind = pagesIn(all, uid, ids, folder?.id, now);
       final inIt = [
         for (final p in everyKind)
           if (tab.shows(p.kind)) p,
@@ -426,7 +428,7 @@ class _HomeSectionsState extends ConsumerState<HomeSections> {
                   canReorder: folderList.isNotEmpty,
                   setSort: (mode) => _setSort(folder, mode),
                   pages: everyPage,
-                  inFolder: pagesIn(everyPage, uid, ids, folder?.id),
+                  inFolder: pagesIn(everyPage, uid, ids, folder?.id, now),
                 ),
               ),
             ),

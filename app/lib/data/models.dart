@@ -201,6 +201,24 @@ class Page {
     return at != null && !at.isAfter(now.subtract(trashKeep));
   }
 
+  /// Whether [uid] made it: only they may share, trash, convert or delete it.
+  bool isOwnedBy(String uid) => ownerUid == uid;
+
+  /// Whether it was shared with [uid], who hasn't opened it yet.
+  bool isNewFor(String uid) => newFor.contains(uid);
+
+  /// Everyone who can open it but [uid].
+  List<String> othersOn(String uid) => [
+    for (final person in {ownerUid, ...sharedWith})
+      if (person != uid) person,
+  ];
+
+  /// Whether it may be listed for [uid], one of the people on it, outside the Trash
+  /// screen. In its owner's Trash it still shows for the others, until it may be
+  /// emptied.
+  bool showsFor(String uid, DateTime now) =>
+      !inTrash || (!isOwnedBy(uid) && !trashExpired(now));
+
   /// Where this page sits for [uid], or null (Unfiled, after the positioned pages).
   Placement? placementFor(String uid) => folderPos[uid];
 

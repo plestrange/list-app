@@ -99,7 +99,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       final folders = ref.read(foldersProvider).value ?? const <Folder>[];
       final pages = ref.read(allMyPagesProvider).value ?? const <Page>[];
       final ids = {for (final f in folders) f.id};
-      return pagesIn(pages, currentUid(ref), ids, null);
+      return pagesIn(pages, currentUid(ref), ids, null, DateTime.now());
     }
 
     void note() => unawaited(newNoteIn(ref, context, null, unfiled()));

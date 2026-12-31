@@ -365,6 +365,210 @@ void main() {
     expect(copies.single['body'], 'v2');
   });
 
+  group('on a shared note', () {
+    Future<Page> seedShared({
+      required String owner,
+      required List<String> sharedWith,
+    }) async {
+      await seedNote(
+        db,
+        'p1',
+        title: 'Shopping ideas',
+        body: 'milk',
+        folderId: 'f',
+        owner: owner,
+        sharedWith: sharedWith,
+      );
+      return page = await loadPage(db, 'p1');
+    }
+
+    Future<Object?> refusedSave() {
+      pages.onSave = (_) async => throw const NoteConflict();
+      return saver
+          .save(page, 'milk, eggs', baseSaveId: 's0', saveId: 's1')
+          .then<Object?>((_) => null, onError: (Object e) => e);
+    }
+
+    void expectSharedWith(Map<String, Object?> note, List<String> people) {
+      expect(note['ownerUid'], uid);
+      expect(note['sharedWith'], people);
+      expect(note['newFor'], people);
+    }
+
+    test('a conflicted copy is shared with everyone else on the '
+        'original', () async {
+      for (final (owner, sharedWith) in [
+        ('u2', [uid]),
+        (uid, ['u2']),
+      ]) {
+        await db.doc('pages/copy-s1').delete();
+        await seedShared(owner: owner, sharedWith: sharedWith);
+        expect(await refusedSave(), isA<ConflictCopied>());
+        final copy = (await pagesTitled(db, _copyTitle)).single;
+        expect(copy['body'], 'milk, eggs');
+        expectSharedWith(copy, ['u2']);
+      }
+    });
+
+    test('so is one made by copyText, and one made by reconcile', () async {
+      await seedShared(owner: 'u2', sharedWith: [uid]);
+      final copy = await saver.copyText(page, 'typed');
+      await pumpEventQueue();
+      expectSharedWith((await db.doc('pages/${copy.copyId}').get()).data()!, [
+        'u2',
+      ]);
+
+      await drafts.write(
+        const NoteDraft(
+          pageId: 'p1',
+          body: 'left over',
+          baseSaveId: 's0',
+          saveId: 's9',
+        ),
+      );
+      await saver.reconcile();
+      expectSharedWith((await db.doc('pages/copy-s9').get()).data()!, ['u2']);
+    });
+
+    test('a copy of a private note stays private', () async {
+      expect(await refusedSave(), isA<ConflictCopied>());
+      expectSharedWith((await pagesTitled(db, _copyTitle)).single, []);
+    });
+
+    test('a copy goes by who is on the note now, not when it was '
+        'opened', () async {
+      await seedShared(owner: uid, sharedWith: ['u2']);
+      await pages.unsharePage('p1', 'u2');
+      expect(await refusedSave(), isA<ConflictCopied>());
+      expectSharedWith((await pagesTitled(db, _copyTitle)).single, []);
+    });
+
+    test("a copy the rules won't share is made private", () async {
+      await seedShared(owner: 'u2', sharedWith: [uid]);
+      final landed = Completer<void>();
+      final written = <Object?>[];
+      pages.onWriteNew = (fields) async {
+        written.add(fields['sharedWith']);
+        if ((fields['sharedWith']! as List).isNotEmpty) {
+          throw firebaseError('permission-denied');
+        }
+        await landed.future;
+      };
+      final outcome = refusedSave();
+      await pumpEventQueue();
+      expect(written, [
+        ['u2'],
+        <String>[],
+      ]);
+      expect((await drafts.read('p1'))?.saveId, 's1');
+      landed.complete();
+      expect(await outcome, isA<ConflictCopied>());
+      expect(await drafts.read('p1'), isNull);
+      final copy = (await db.doc('pages/copy-s1').get()).data()!;
+      expect(copy['body'], 'milk, eggs');
+      expectSharedWith(copy, []);
+    });
+
+    test('only a refusal is tried again without sharing', () async {
+      await seedShared(owner: 'u2', sharedWith: [uid]);
+      var writes = 0;
+      pages.onWriteNew = (_) async {
+        writes++;
+        throw firebaseError('unavailable');
+      };
+      expect(await refusedSave(), isA<CopyNotMade>());
+      expect(writes, 1);
+      expect((await drafts.read('p1'))?.saveId, 's1');
+    });
+
+    test("a save refused because I'm no longer on the page becomes one private "
+        'note', () async {
+      await seedShared(owner: 'u2', sharedWith: [uid]);
+      saver = NoteSaver(
+        pages,
+        drafts,
+        uid,
+        waitForPendingWrites: () async {},
+        fetchFromServer: (id) async => throw firebaseError('permission-denied'),
+      );
+      final refusals = <Completer<void>>[];
+      pages.onSave = (_) {
+        final c = Completer<void>();
+        refusals.add(c);
+        return c.future;
+      };
+      final results = <Future<void>>[];
+      for (final (i, body) in ['one', 'two', 'three'].indexed) {
+        results.add(
+          saver.save(page, body, baseSaveId: 's$i', saveId: 's${i + 1}'),
+        );
+        await pumpEventQueue();
+      }
+      for (final c in refusals) {
+        c.completeError(const NoteConflict());
+      }
+      await Future.wait(results); // quietly
+      expect(pages.created, ['rescue-s3']);
+      final note = (await pagesTitled(db, 'Untitled (conflicted copy)')).single;
+      expect(note['body'], 'three');
+      expectSharedWith(note, []);
+      expect(((note['folderPos']! as Map)[uid] as Map)['folderId'], isNull);
+      expect(await pagesTitled(db, _copyTitle), isEmpty);
+      expect(await drafts.read('p1'), isNull);
+    });
+
+    test('so does one refused because the page is gone', () async {
+      await db.doc('pages/p1').delete();
+      expect(await refusedSave(), isNull);
+      expect(pages.created, ['rescue-s1']);
+    });
+
+    test("a save refused while the fetch can't reach the server keeps the "
+        'draft and retries', () async {
+      await seedShared(owner: 'u2', sharedWith: [uid]);
+      final timers = <FakeTimer>[];
+      var online = false;
+      saver = NoteSaver(
+        pages,
+        drafts,
+        uid,
+        waitForPendingWrites: () async {},
+        fetchFromServer: (id) async => id != 'p1' || online
+            ? pages.fetchFromServer(id)
+            : throw firebaseError('unavailable'),
+        startTimer: (delay, callback) {
+          final t = FakeTimer(delay, callback);
+          timers.add(t);
+          return t;
+        },
+      );
+      expect(await refusedSave(), isA<CopyNotMade>());
+      expect(pages.created, isEmpty);
+      expect((await drafts.read('p1'))?.body, 'milk, eggs');
+
+      online = true;
+      timers.single.fire();
+      await pumpEventQueue();
+      expect(await drafts.read('p1'), isNull);
+      expectSharedWith((await pagesTitled(db, _copyTitle)).single, ['u2']);
+    });
+
+    test("a refused save whose text is already kept doesn't ask the "
+        'server', () async {
+      saver = NoteSaver(
+        pages,
+        drafts,
+        uid,
+        fetchFromServer: (_) async => throw firebaseError('unavailable'),
+      );
+      pages.onSave = (_) async {
+        await drafts.delete('p1'); // an earlier refusal made the copy
+        throw const NoteConflict();
+      };
+      await saver.save(page, 'milk, eggs', baseSaveId: 's0', saveId: 's1');
+    });
+  });
+
   group('reconcile after a restart', () {
     Future<void> draft(String pageId, String body, String saveId) =>
         drafts.write(

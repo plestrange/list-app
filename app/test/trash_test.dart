@@ -103,7 +103,10 @@ void main() {
     await _trashedAt(db, 'exact', now.subtract(const Duration(days: 30)));
     await _trashedAt(db, 'new', now.subtract(const Duration(days: 29)));
     await _trashedAt(db, 'theirs', now.subtract(const Duration(days: 45)));
-    await db.collection('pages').doc('theirs').update({'ownerUid': 'other'});
+    await db.collection('pages').doc('theirs').update({
+      'ownerUid': 'other',
+      'sharedWith': [uid],
+    });
     await db.collection('pages').doc('pending').update({'deletedAt': null});
 
     final n = await PageRepository(db).purgeExpired(uid, now: now);
@@ -285,6 +288,25 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Kept'), findsOneWidget);
     expect(find.text('Expired'), findsNothing);
+  });
+
+  testWidgets("a shared page in its owner's Trash stays in its folder on my "
+      "home, and isn't in my Trash", (tester) async {
+    final db = await memberDb();
+    await seedFolder(db, 'f', 'Ideas', 1024);
+    await seedNote(db, 'a', title: 'Theirs', folderId: 'f');
+    await db.doc('pages/a').update({
+      'ownerUid': 'u2',
+      'sharedWith': [uid],
+    });
+    final now = DateTime.now();
+    await _trashedAt(db, 'a', now.subtract(const Duration(days: 2)));
+    await pumpHome(tester, db);
+    expect(find.text('Theirs'), findsOneWidget);
+    expect(find.text('1 page'), findsOneWidget);
+    await tester.tap(find.byTooltip('Trash'));
+    await tester.pumpAndSettle();
+    expect(find.text('Trash is empty'), findsOneWidget);
   });
 
   testWidgets('Trash lists trashed pages newest first, says "Pages in Trash '

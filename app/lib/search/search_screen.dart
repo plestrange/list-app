@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../data/page_repository.dart';
+import '../folders/folder_list.dart' show currentUid;
 import 'search.dart';
 
 /// Searches every page as you type, on the device (no Firestore query).
@@ -22,7 +23,12 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final pages = ref.watch(myPagesProvider).value ?? const [];
-    final hits = searchPages(pages, _query);
+    final hits = searchPages(
+      pages,
+      _query,
+      uid: currentUid(ref),
+      now: DateTime.now(),
+    );
     return Scaffold(
       appBar: AppBar(
         title: TextField(

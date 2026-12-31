@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/material.dart' hide Page;
 import 'package:flutter_test/flutter_test.dart';
@@ -24,6 +25,11 @@ Future<Page> _page(
   return Page.fromSnapshot(await db.collection('pages').doc(id).get());
 }
 
+final _now = DateTime(2026, 6, 1);
+
+List<SearchHit> _search(List<Page> pages, String query) =>
+    searchPages(pages, query, uid: uid, now: _now);
+
 void main() {
   test('searchPages matches title or body ignoring case, skips trashed '
       'pages, and returns a snippet around the first match', () async {
@@ -35,23 +41,35 @@ void main() {
       await _page(db, 'x', title: 'No hit', body: 'nothing'),
       await _page(db, 'gone', title: 'Tomato', trashed: true),
     ];
-    final hits = searchPages(pages, 'tomato');
+    final hits = _search(pages, 'tomato');
     expect(hits.map((h) => h.page.id), ['t']);
     expect(
-      searchPages(pages, 'needle').single.snippet,
+      _search(pages, 'needle').single.snippet,
       '…${'a' * 39} NEEDLE ${'b' * 39}…',
     );
-    final short = searchPages([
+    final short = _search([
       await _page(db, 's', body: 'buy milk today'),
     ], 'MILK');
     expect(short.single.snippet, 'buy milk today');
+  });
+
+  test("a shared page in its owner's Trash is still found", () async {
+    final db = FakeFirebaseFirestore();
+    await _page(db, 'theirs', title: 'Tomato');
+    await db.doc('pages/theirs').update({
+      'ownerUid': 'u2',
+      'sharedWith': [uid],
+      'deletedAt': Timestamp.fromDate(_now.subtract(const Duration(days: 2))),
+    });
+    final page = await loadPage(db, 'theirs');
+    expect(_search([page], 'tomato').single.page.id, 'theirs');
   });
 
   test('a snippet never splits an emoji, and offsets survive İ', () async {
     final db = FakeFirebaseFirestore();
     for (var pad = 38; pad <= 42; pad++) {
       final body = '${'😀' * 30}${'x' * pad}milk${'x' * pad}${'😀' * 30}';
-      final snippet = searchPages([
+      final snippet = _search([
         await _page(db, 'e$pad', body: body),
       ], 'MILK').single.snippet;
       expect(snippet, contains('milk'));
@@ -70,7 +88,7 @@ void main() {
         }
       }
     }
-    final istanbul = searchPages([
+    final istanbul = _search([
       await _page(db, 'i', body: '${'İ' * 60}stanbul ... milk'),
     ], 'milk');
     expect(istanbul.single.snippet, contains('milk'));
@@ -79,8 +97,8 @@ void main() {
   test('an empty query returns nothing', () async {
     final db = FakeFirebaseFirestore();
     final pages = [await _page(db, 'a', title: 'Soup')];
-    expect(searchPages(pages, ''), isEmpty);
-    expect(searchPages(pages, '   '), isEmpty);
+    expect(_search(pages, ''), isEmpty);
+    expect(_search(pages, '   '), isEmpty);
   });
 
   testWidgets('typing finds notes and tapping one opens it', (tester) async {
