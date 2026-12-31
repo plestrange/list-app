@@ -755,6 +755,23 @@ void main() {
           expect(cursor(tester), 2);
         });
 
+        testWidgets('nor after an indent, which moves the cursor across', (
+          tester,
+        ) async {
+          await openNote(tester, '- [ ] abcdef\n- [ ] ghijkl\n- [ ] mnopqrst');
+          await tapText(tester, 'abcdef');
+          controller(tester).selection = const TextSelection.collapsed(
+            offset: 4,
+          );
+          await tester.pumpAndSettle();
+          await down(tester);
+          expect(cursor(tester), 4);
+          await press(tester, LogicalKeyboardKey.tab);
+          await down(tester);
+          expect(field(tester), ' mnopqrst');
+          expect(cursor(tester), greaterThan(4));
+        });
+
         testWidgets('nor after clicking an item', (tester) async {
           await start(tester);
           await down(tester);

@@ -263,6 +263,8 @@ class ChecklistEditor extends ChangeNotifier {
       _write(next.body, now: true);
     }
     _editing = next.index;
+    // The cursor has moved across with its item.
+    _column = null;
     notifyListeners();
   }
 
