@@ -243,6 +243,41 @@ void main() {
       await unshare();
       await expectKept(t, '- [ ] brea');
     });
+
+    testWidgets('an item opened while the one before slides away', (t) async {
+      await seedEntry(db, 'eggs', listId: 'shared');
+      await openMilk(t);
+      await t.tap(find.text('Done'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 60));
+      await t.tap(find.text('eggs'));
+      await t.pump();
+      expect(find.byType(EntrySheet), findsNWidgets(2));
+      await t.enterText(find.byKey(EntrySheet.noteFieldKey).last, 'two');
+      await unshare();
+      await expectKept(t, '- [ ] eggs (two)');
+    });
+
+    testWidgets('but not when I leave the list', (t) async {
+      await pumpHome(t, db);
+      await open(t, Kind.list.path);
+      await t.enterText(find.byKey(AddBox.fieldKey), 'brea');
+      await t.pump();
+      await t.tap(find.byTooltip(Kind.list.menu));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Leave'));
+      await t.pumpAndSettle();
+      await t.tap(find.widgetWithText(FilledButton, 'Leave'));
+      await t.pumpAndSettle();
+      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(find.text('You left "Grocery"'), findsOneWidget);
+      expect(anyMessage, findsNothing);
+      final mine = await db
+          .collection('pages')
+          .where('ownerUid', isEqualTo: uid)
+          .get();
+      expect(mine.docs, isEmpty);
+    });
   });
 
   group('typing not saved yet becomes one private note', () {
