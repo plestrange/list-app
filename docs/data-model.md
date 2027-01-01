@@ -6,7 +6,7 @@ This file is the durable, versionable record. The [data model page](https://clau
 
 The diagram is a [Mermaid](https://mermaid.js.org/) `erDiagram`, which GitHub renders. Mermaid can't group collections by zone, so the page has a hand-laid, colour-coded version.
 
-_Last updated: 2026-12-30_
+_Last updated: 2027-01-01_
 
 ## Conventions
 

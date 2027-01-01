@@ -338,7 +338,7 @@ void main() {
   testWidgets('the list of a shared note is shared with the same people, and '
       'with no one after Undo', (t) async {
     await seedSam(db);
-    // u3 has left the household: the rules would refuse the whole list.
+    // u3 has left the household: the rules would refuse sharing it with them.
     await seedCostco(sharedWith: [sam, 'u3']);
     await openNote(t);
     await openDialog(t);
