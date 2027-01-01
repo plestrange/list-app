@@ -4,6 +4,7 @@ import 'package:flutter/material.dart' hide Page;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../data/folder_repository.dart';
 import '../data/household_repository.dart';
 import '../data/models.dart';
 import '../data/page_repository.dart';
@@ -12,6 +13,7 @@ import '../data/shopping_repository.dart';
 import '../folders/folder_dialogs.dart';
 import '../folders/folder_list.dart' show currentUid;
 import '../folders/trash_undo.dart';
+import '../home/home_sections.dart' show pagesIn, placementAfter;
 import '../notes/move_to_folder.dart';
 import '../sharing/share_menu.dart';
 import '../sharing/shared_page.dart';
@@ -40,9 +42,16 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen>
   @override
   String get sharedPageId => widget.pageId;
 
+  /// What is being typed in the add box.
+  final _adding = TextEditingController();
+  final _sheet = GlobalKey<EntrySheetState>();
+
   final _history = CheckHistory();
   late final ShoppingRepository _repo;
   late ScaffoldMessengerState _messenger;
+
+  /// The list as last shown.
+  Page? _shown;
 
   /// The Checked bar, while it shows.
   ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? _bar;
@@ -60,8 +69,42 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen>
     _messenger = ScaffoldMessenger.of(context);
   }
 
+  /// Keeps what I was typing, here or in an item's sheet, in a private note: the list
+  /// no longer takes it.
+  @override
+  void beforeClosing() {
+    final page = _shown;
+    final adding = _adding.text.trim();
+    final typed = [?_sheet.currentState?.typed, if (adding.isNotEmpty) adding];
+    if (page == null || typed.isEmpty) return;
+    final uid = currentUid(ref);
+    final folders = ref.read(foldersProvider).value ?? const <Folder>[];
+    final title = 'Typed in ${page.displayTitle}';
+    final made = ref
+        .read(pageRepositoryProvider)
+        .createNote(
+          uid,
+          placement: placementAfter(
+            pagesIn(
+              ref.read(allMyPagesProvider).value ?? const <Page>[],
+              uid,
+              {for (final f in folders) f.id},
+              null,
+              DateTime.now(),
+            ),
+            uid,
+            null,
+          ),
+          title: title,
+          body: [for (final item in typed) '- [ ] $item'].join('\n'),
+        );
+    // Said after the aisles screen, if it's over this one, has said its own.
+    unawaited(made.then((_) => typingKept(title)));
+  }
+
   @override
   void dispose() {
+    _adding.dispose();
     // Its history goes with this screen. Not at once: the tree is locked here.
     scheduleMicrotask(() {
       if (_messenger.mounted) _bar?.close();
@@ -136,6 +179,7 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen>
     for (final p in pages.value ?? const <Page>[]) {
       if (p.id == id && p.kind == PageKind.shopping) page = p;
     }
+    if (page != null) _shown = page;
     if (page == null) {
       return _message(
         pages.isLoading || closing
@@ -245,6 +289,7 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen>
               ? _items(page, sections, store, stores, readOnly: true)
               : AddBox(
                   page: page,
+                  controller: _adding,
                   store: store,
                   child: _items(page, sections, store, stores, readOnly: false),
                 ),
@@ -331,6 +376,7 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen>
                 page: page,
                 entry: entry,
                 aisleOrder: page.aisleOrderFor(store?.id),
+                sheetKey: _sheet,
               ),
             ),
     );

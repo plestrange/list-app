@@ -306,6 +306,21 @@ void main() {
       expect((await milk())['checked'], isFalse);
     });
 
+    testWidgets('keeps a half-typed item for when it is restored', (t) async {
+      await openShared(t, Kind.list);
+      await t.enterText(find.byKey(AddBox.fieldKey), 'brea');
+      await trash();
+      await t.pumpAndSettle();
+      expect(find.byKey(AddBox.fieldKey), findsNothing);
+      await restore();
+      await t.pumpAndSettle();
+      expect(find.widgetWithText(TextField, 'brea'), findsOneWidget);
+      expect(
+        await entriesOf(db, 'shared').doc('brea').get().then((d) => d.exists),
+        isFalse,
+      );
+    });
+
     testWidgets('can still be filtered by store', (t) async {
       await trash();
       await openShared(t, Kind.list);

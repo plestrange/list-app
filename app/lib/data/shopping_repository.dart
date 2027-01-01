@@ -43,8 +43,11 @@ class ShoppingRepository {
   ///
   /// It starts with the items [toBuy], each in the starter aisle whose key is its
   /// `ruleAisle` (else in Other). Those and the names in [remembered] are remembered,
-  /// without an aisle: nobody chose one. It is shared with [sharedWith] from the
-  /// start, and new for them.
+  /// without an aisle: nobody chose one.
+  ///
+  /// It is made private, then shared with [sharedWith], and new for them, by writes of
+  /// their own: the rules refuse sharing with someone who has left the household, and
+  /// the list must be kept even then.
   String createList(
     String uid, {
     required Placement placement,
@@ -63,8 +66,8 @@ class ShoppingRepository {
         'kind': PageKind.shopping.name,
         'title': title,
         'ownerUid': uid,
-        'sharedWith': sharedWith,
-        'newFor': sharedWith,
+        'sharedWith': <String>[],
+        'newFor': <String>[],
         'folderPos': {uid: placement.toMap()},
         'defaultAisleOrder': [for (final (ref, _) in aisles) ref.id],
         'createdAt': FieldValue.serverTimestamp(),
@@ -102,6 +105,14 @@ class ShoppingRepository {
     _pending.track(batch.commit());
     for (final name in [for (final item in toBuy) item.name, ...remembered]) {
       rememberItem(page.id, _cleanName(name));
+    }
+    for (final person in sharedWith) {
+      _pending.track(
+        page.update({
+          'sharedWith': FieldValue.arrayUnion([person]),
+          'newFor': FieldValue.arrayUnion([person]),
+        }),
+      );
     }
     return page.id;
   }

@@ -468,41 +468,36 @@ void main() {
       expectSharedWith((await pagesTitled(db, _copyTitle)).single, []);
     });
 
-    test("a copy the rules won't share is made private", () async {
+    test("a copy the rules won't share stays, private", () async {
       await seedShared(owner: 'u2', sharedWith: [uid]);
-      final landed = Completer<void>();
-      final written = <Object?>[];
-      pages.onWriteNew = (fields) async {
-        written.add(fields['sharedWith']);
-        if ((fields['sharedWith']! as List).isNotEmpty) {
-          throw firebaseError('permission-denied');
-        }
-        await landed.future;
-      };
-      final outcome = refusedSave();
+      pages.onShare = () async => throw firebaseError('permission-denied');
+      expect(await refusedSave(), isA<ConflictCopied>());
       await pumpEventQueue();
-      expect(written, [
-        ['u2'],
-        <String>[],
-      ]);
-      expect((await drafts.read('p1'))?.saveId, 's1');
-      landed.complete();
-      expect(await outcome, isA<ConflictCopied>());
       expect(await drafts.read('p1'), isNull);
       final copy = (await db.doc('pages/copy-s1').get()).data()!;
       expect(copy['body'], 'milk, eggs');
       expectSharedWith(copy, []);
     });
 
-    test('only a refusal is tried again without sharing', () async {
+    // Sent by an app started again since, they get no second try.
+    test('a copy is written private and shared after, so that its text never '
+        'depends on the sharing', () async {
       await seedShared(owner: 'u2', sharedWith: [uid]);
-      var writes = 0;
-      pages.onWriteNew = (_) async {
-        writes++;
-        throw firebaseError('unavailable');
-      };
+      final written = <Object?>[];
+      pages.onWriteNew = (fields) async => written.add(fields['sharedWith']);
+      final copy = await saver.copyText(page, 'typed');
+      expect(await refusedSave(), isA<ConflictCopied>());
+      await pumpEventQueue();
+      expect(written, [isEmpty, isEmpty]);
+      for (final id in [copy.copyId, 'copy-s1']) {
+        expectSharedWith((await db.doc('pages/$id').get()).data()!, ['u2']);
+      }
+    });
+
+    test("a copy that can't be written keeps the draft", () async {
+      await seedShared(owner: 'u2', sharedWith: [uid]);
+      pages.onWriteNew = (_) async => throw firebaseError('unavailable');
       expect(await refusedSave(), isA<CopyNotMade>());
-      expect(writes, 1);
       expect((await drafts.read('p1'))?.saveId, 's1');
     });
 

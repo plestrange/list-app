@@ -9,6 +9,7 @@ import 'package:lists/data/page_repository.dart';
 import 'package:lists/home_screen.dart';
 import 'package:lists/notes/note_saver.dart';
 import 'package:lists/notes/note_screen.dart';
+import 'package:lists/shopping/add_box.dart';
 import 'package:lists/shopping/aisles_screen.dart';
 import 'package:lists/shopping/entry_sheet.dart';
 import 'package:lists/shopping/shopping_list_screen.dart';
@@ -163,6 +164,84 @@ void main() {
       await unshare();
       await expectClosed(t);
       expect(find.byType(StoresScreen), findsNothing);
+    });
+  });
+
+  group('what I was typing on a list is kept in one private note', () {
+    setUp(() async {
+      await Kind.list.seed(db, owner: sam, sharedWith: [uid]);
+      await seedEntry(db, 'milk', listId: 'shared');
+    });
+
+    /// Home shows, saying where my typing is, and the only page I own holds [body].
+    Future<void> expectKept(WidgetTester t, String body) async {
+      await t.pumpAndSettle();
+      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(
+        find.text(
+          '"Grocery" is no longer shared with you. '
+          'What you typed is in "Typed in Grocery".',
+        ),
+        findsOneWidget,
+      );
+      expect(message, findsNothing);
+      final mine = await db
+          .collection('pages')
+          .where('ownerUid', isEqualTo: uid)
+          .get();
+      final note = mine.docs.single;
+      expect(note['kind'], 'note');
+      expect(note['title'], 'Typed in Grocery');
+      expect(note['body'], body);
+      expect(note['sharedWith'], isEmpty);
+      expect((note['folderPos'] as Map)[uid], containsPair('folderId', null));
+    }
+
+    Future<void> openMilk(WidgetTester t) async {
+      await pumpHome(t, db);
+      await open(t, Kind.list.path);
+      await t.tap(find.text('milk'));
+      await t.pumpAndSettle();
+    }
+
+    testWidgets("an item's new name and note", (t) async {
+      await openMilk(t);
+      await t.enterText(find.byKey(EntrySheet.nameFieldKey), 'oat milk');
+      await t.enterText(find.byKey(EntrySheet.noteFieldKey), 'two');
+      await unshare();
+      await expectKept(t, '- [ ] oat milk (two)');
+    });
+
+    testWidgets('even once sent, as the app went to the background', (t) async {
+      await openMilk(t);
+      await t.enterText(find.byKey(EntrySheet.noteFieldKey), 'two');
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        t.binding.handleAppLifecycleStateChanged(state);
+      }
+      await unshare();
+      await expectKept(t, '- [ ] milk (two)');
+    });
+
+    testWidgets('a half-typed item', (t) async {
+      await pumpHome(t, db);
+      await open(t, Kind.list.path);
+      await t.enterText(find.byKey(AddBox.fieldKey), ' brea ');
+      await unshare();
+      await expectKept(t, '- [ ] brea');
+    });
+
+    testWidgets('a half-typed item, with the aisles over the list', (t) async {
+      await pumpHome(t, db);
+      await open(t, Kind.list.path);
+      await t.enterText(find.byKey(AddBox.fieldKey), 'brea');
+      await open(t, '${Kind.list.path}/aisles');
+      await unshare();
+      await expectKept(t, '- [ ] brea');
     });
   });
 

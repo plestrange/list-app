@@ -20,11 +20,16 @@ class AddBox extends ConsumerStatefulWidget {
   const AddBox({
     super.key,
     required this.page,
+    required this.controller,
     required this.store,
     required this.child,
   });
 
   final Page page;
+
+  /// What is being typed. The list's, which outlives this box: it goes while the list
+  /// is in Trash.
+  final TextEditingController controller;
 
   /// The store the list is filtered to, which what's added gets tagged with; null =
   /// All.
@@ -38,18 +43,20 @@ class AddBox extends ConsumerStatefulWidget {
 }
 
 class _AddBoxState extends ConsumerState<AddBox> {
-  final _text = TextEditingController();
+  late final _text = widget.controller;
   final _focus = FocusNode();
 
   @override
   void initState() {
     super.initState();
-    _text.addListener(() => setState(() {}));
+    _text.addListener(_typed);
   }
+
+  void _typed() => setState(() {});
 
   @override
   void dispose() {
-    _text.dispose();
+    _text.removeListener(_typed);
     _focus.dispose();
     super.dispose();
   }
