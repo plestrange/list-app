@@ -44,7 +44,10 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen>
 
   /// What is being typed in the add box.
   final _adding = TextEditingController();
-  final _sheet = GlobalKey<EntrySheetState>();
+
+  /// The item's sheet opened last. A new key for each: one can be opened while the one
+  /// before is still sliding away.
+  GlobalKey<EntrySheetState>? _sheet;
 
   final _history = CheckHistory();
   late final ShoppingRepository _repo;
@@ -75,7 +78,7 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen>
   void beforeClosing() {
     final page = _shown;
     final adding = _adding.text.trim();
-    final typed = [?_sheet.currentState?.typed, if (adding.isNotEmpty) adding];
+    final typed = [?_sheet?.currentState?.typed, if (adding.isNotEmpty) adding];
     if (page == null || typed.isEmpty) return;
     final uid = currentUid(ref);
     final folders = ref.read(foldersProvider).value ?? const <Folder>[];
@@ -376,7 +379,7 @@ class _ShoppingListScreenState extends ConsumerState<ShoppingListScreen>
                 page: page,
                 entry: entry,
                 aisleOrder: page.aisleOrderFor(store?.id),
-                sheetKey: _sheet,
+                sheetKey: _sheet = GlobalKey(),
               ),
             ),
     );

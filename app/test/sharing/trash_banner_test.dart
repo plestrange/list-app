@@ -315,10 +315,8 @@ void main() {
       await restore();
       await t.pumpAndSettle();
       expect(find.widgetWithText(TextField, 'brea'), findsOneWidget);
-      expect(
-        await entriesOf(db, 'shared').doc('brea').get().then((d) => d.exists),
-        isFalse,
-      );
+      final entries = await entriesOf(db, 'shared').get();
+      expect([for (final e in entries.docs) e['name']], ['milk', 'soap']);
     });
 
     testWidgets('can still be filtered by store', (t) async {
