@@ -56,6 +56,40 @@ class _CountedBatch implements WriteBatch {
   Object? noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+/// Refuses a batch that makes a page already shared, as the rules do when one of its
+/// people has left the household.
+class _RefusesShared extends FakeFirebaseFirestore {
+  @override
+  WriteBatch batch() => _RefusingBatch(super.batch());
+}
+
+class _RefusingBatch implements WriteBatch {
+  _RefusingBatch(this._batch);
+
+  final WriteBatch _batch;
+  bool _refused = false;
+
+  @override
+  void set<T>(DocumentReference<T> document, T data, [SetOptions? options]) {
+    if (data case {'sharedWith': List(isNotEmpty: true)}) _refused = true;
+    _batch.set(document, data, options);
+  }
+
+  @override
+  Future<void> commit() async {
+    if (_refused) {
+      throw FirebaseException(
+        plugin: 'cloud_firestore',
+        code: 'permission-denied',
+      );
+    }
+    await _batch.commit();
+  }
+
+  @override
+  Object? noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() {
   late FakeFirebaseFirestore db;
   late PendingDeletes pending;
@@ -623,6 +657,25 @@ void main() {
     expect(d['sharedWith'], ['u2']);
     expect(d['newFor'], ['u2']);
   });
+
+  test(
+    'createList makes the list private and shares it after, so that it never '
+    'depends on the sharing',
+    () async {
+      db = _RefusesShared();
+      final id = ShoppingRepository(db).createList(
+        uid,
+        placement: const Placement(folderId: null, position: 1024),
+        toBuy: const [(name: 'milk', ruleAisle: null)],
+        sharedWith: ['u2'],
+      );
+      final d = await data('pages/$id');
+      expect(d?['sharedWith'], ['u2']);
+      expect(d?['newFor'], ['u2']);
+      final entries = await db.collection('pages/$id/shoppingEntries').get();
+      expect([for (final e in entries.docs) e['name']], ['milk']);
+    },
+  );
 
   test('restoreEntry gives an untagged entry back without storeIds', () async {
     final id = repo.addEntry(list, uid, name: 'Milk', position: 1024);

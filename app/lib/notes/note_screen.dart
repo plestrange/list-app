@@ -585,7 +585,7 @@ class _NoteScreenState extends ConsumerState<NoteScreen> with SharedPage {
     // Read again: the text may have changed under the dialog.
     final read = readChecklist(_body.text);
     final aisles = made.groceryAisles ? rules : null;
-    // The rules refuse a list shared with anyone who has left the household.
+    // The rules refuse sharing it with anyone who has left the household.
     final sharedWith = [
       for (final person in ref.read(othersProvider).value ?? const <Person>[])
         if (page.sharedWith.contains(person.uid)) person.uid,

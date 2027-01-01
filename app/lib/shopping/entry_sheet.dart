@@ -18,12 +18,14 @@ import 'list_sections.dart';
 import 'new_aisle.dart';
 import 'store_filter.dart';
 
-/// Opens [entry] of the list [page] for editing.
+/// Opens [entry] of the list [page] for editing. [sheetKey] gives the list
+/// [EntrySheetState.typed].
 Future<void> showEntrySheet(
   BuildContext context, {
   required Page page,
   required ShoppingEntry entry,
   required List<String> aisleOrder,
+  required GlobalKey<EntrySheetState> sheetKey,
 }) {
   // The list's, as the sheet's own context goes with it. Found now: the list may
   // close while the sheet is still sliding away.
@@ -34,6 +36,7 @@ Future<void> showEntrySheet(
     useSafeArea: true,
     showDragHandle: true,
     builder: (_) => EntrySheet(
+      key: sheetKey,
       listId: page.id,
       entry: entry,
       aisleOrder: aisleOrder,
@@ -67,10 +70,10 @@ class EntrySheet extends ConsumerStatefulWidget {
   static const aisleFieldKey = ValueKey('entry-aisle');
 
   @override
-  ConsumerState<EntrySheet> createState() => _EntrySheetState();
+  ConsumerState<EntrySheet> createState() => EntrySheetState();
 }
 
-class _EntrySheetState extends ConsumerState<EntrySheet> {
+class EntrySheetState extends ConsumerState<EntrySheet> {
   late final _repo = ref.read(shoppingRepositoryProvider);
   late final _name = TextEditingController(text: widget.entry.name);
   late final _note = TextEditingController(text: widget.entry.note);
@@ -140,6 +143,17 @@ class _EntrySheetState extends ConsumerState<EntrySheet> {
   String get _typedName {
     final name = _name.text.trim();
     return name.isEmpty ? _savedName : name;
+  }
+
+  /// The item as it reads here, "milk (two)", if its name or note was changed since the
+  /// sheet opened, even if that has been sent: once the list is no longer shared with
+  /// me, the server may have refused it.
+  String? get typed {
+    final (name, note) = (_typedName, _note.text.trim());
+    if (_deleted || (name == widget.entry.name && note == widget.entry.note)) {
+      return null;
+    }
+    return note.isEmpty ? name : '$name ($note)';
   }
 
   /// Writes what changed since the last save, to the entry only: a name may be

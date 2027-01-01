@@ -55,6 +55,27 @@ void main() {
     expect((await remembered('oat milk'))!.containsKey('aisleId'), isFalse);
   });
 
+  testWidgets('another item opened while the sheet slides away is its own', (
+    t,
+  ) async {
+    await seedEntry(db, 'eggs', aisleId: 'dairy');
+    await openSheet(t);
+    await t.enterText(find.byKey(EntrySheet.nameFieldKey), 'oat milk');
+    await t.tap(find.text('Done'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 60));
+    await t.tap(find.text('eggs'));
+    await t.pumpAndSettle();
+    expect(find.byType(EntrySheet), findsOneWidget);
+    expect(
+      t.widget<TextField>(find.byKey(EntrySheet.nameFieldKey)).controller!.text,
+      'eggs',
+    );
+    await done(t);
+    expect((await milk())['name'], 'oat milk');
+    expect((await entriesOf(db).doc('eggs').get())['name'], 'eggs');
+  });
+
   testWidgets('swiping the sheet away keeps the edit', (t) async {
     await openSheet(t);
     await t.enterText(find.byKey(EntrySheet.noteFieldKey), 'organic');

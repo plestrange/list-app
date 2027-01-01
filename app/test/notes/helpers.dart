@@ -44,6 +44,15 @@ class ScriptedPages extends PageRepository {
   /// database's own confirmation; the document is written only if it completes.
   Future<void> Function(Map<String, Object?> fields)? onWriteNew;
 
+  /// When set, answers each sharing of a page; it is shared only if this completes.
+  Future<void> Function()? onShare;
+
+  @override
+  Future<void> sharePage(String id, String uid) async {
+    await onShare?.call();
+    await super.sharePage(id, uid);
+  }
+
   /// The IDs of notes created, in order.
   final created = <String>[];
 

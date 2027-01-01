@@ -344,7 +344,7 @@ document.getElementById("can").innerHTML = CAN.map(r => `<tr>${r.map(c => `<td s
 const S5 = [
   ["Only people who have joined your household can be put in sharedWith.", "The rules check it against memberUids. That is also how the app finds your partner: memberUids, then their name from users."],
   ["Sharing a page again puts it back where they had it.", "Their folderPos entry stays after you unshare, since only they may change it. It gets the \"new\" badge again."],
-  ["A page can be created already shared.", "Needed for the conflicted copy of a shared note. Converting a shared note uses it too: the new list is shared with the same person."],
+  ["A page can be created already shared.", "The rules allow it, but the app no longer does it: a conflicted copy, or a list converted from a shared note, is made private and then shared with the same person, so it is kept even if the sharing is refused."],
   ["Undoing a delete keeps who added the item.", "Today the rules refuse to bring back an item your partner added. They will accept addedBy naming either person on the page."],
   ["The server checks the 30 days before a page is deleted for good.", "Today only the app does, by the phone's clock. Goes in its own small PR."],
 ];

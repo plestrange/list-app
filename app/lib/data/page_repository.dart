@@ -138,9 +138,12 @@ class PageRepository {
 
   /// [createNote], also returning the write's Future: it completes when the
   /// server confirms the note (never, while offline) and fails if refused.
-  /// If the rules won't let it be shared (someone in [sharedWith] has left the
-  /// household), it is written again, private: its text matters more. [id] picks the document ID (default: a random one), so making the same
-  /// note twice writes one document.
+  ///
+  /// The note is made private and shared by writes of their own, queued right behind
+  /// it. The rules refuse sharing with someone who has left the household, and the
+  /// text must be kept even then, and even if the app has been closed since. [id]
+  /// picks the document ID (default: a random one), so making the same note twice
+  /// writes one document.
   (String id, Future<void> written) createNoteWithAck(
     String uid, {
     String? id,
@@ -151,7 +154,7 @@ class PageRepository {
   }) {
     final ref = _pages.doc(id);
     final saveId = newSaveId();
-    Future<void> write(List<String> people) => writeNew(ref, {
+    final written = writeNew(ref, {
       'kind': PageKind.note.name,
       'title': title,
       'ownerUid': uid,
@@ -159,17 +162,17 @@ class PageRepository {
       'saveId': saveId,
       'baseSaveId': saveId,
       'lastSaveBy': {uid: saveId},
-      'sharedWith': people,
-      'newFor': people,
+      'sharedWith': <String>[],
+      'newFor': <String>[],
       'folderPos': {uid: placement.toMap()},
       'createdAt': FieldValue.serverTimestamp(),
       'updatedAt': FieldValue.serverTimestamp(),
     });
-    var written = write(sharedWith);
-    if (sharedWith.isNotEmpty) {
-      written = written.onError<FirebaseException>(
-        (_, _) => write(const []),
-        test: (e) => e.code == 'permission-denied',
+    for (final person in sharedWith) {
+      unawaited(
+        sharePage(ref.id, person).catchError(
+          (Object e) => debugPrint('Could not share the new note: $e'),
+        ),
       );
     }
     return (ref.id, written);
