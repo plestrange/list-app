@@ -267,7 +267,7 @@ void main() {
   testWidgets('a checklist item being typed is kept', (t) async {
     await seedCostco();
     await openNote(t);
-    await tap(t, find.text('Add item'));
+    await tap(t, find.text('Add item').last);
     // The field's first space is a guard, not part of the item.
     await t.enterText(find.byKey(NoteScreen.itemFieldKey), ' tea');
     await t.pump();

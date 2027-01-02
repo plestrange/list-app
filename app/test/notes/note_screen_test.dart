@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart' show RenderEditable, RenderParagraph;
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
@@ -620,7 +621,9 @@ void main() {
     Future<String> saved() async =>
         (await _doc(_lastDb!, 'p1'))['body']! as String;
     Future<void> tapText(WidgetTester tester, String text) async {
-      await tester.tap(find.text(text));
+      final found = find.text(text);
+      // The one at the end, which every checklist has.
+      await tester.tap(text == 'Add item' ? found.last : found);
       await tester.pumpAndSettle();
     }
 
@@ -654,9 +657,52 @@ void main() {
       expect(_body, findsNothing);
     });
 
-    testWidgets('+ Add item shows above the fold on a list that is all '
+    testWidgets('the top Add item adds above the others, in the order typed', (
+      tester,
+    ) async {
+      await openNote(tester, '- [ ] a\n- [ ] b');
+      final add = find.text('Add item');
+      expect(add, findsNWidgets(2));
+      expect(
+        tester.getTopLeft(add.first).dy,
+        lessThan(tester.getTopLeft(find.text('a')).dy),
+      );
+      await tester.tap(add.first);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(item()).dy,
+        lessThan(tester.getTopLeft(find.text('a')).dy),
+      );
+      await tester.enterText(item(), ' x');
+      await enter(tester);
+      await tester.enterText(item(), ' y');
+      await tapText(tester, 'Done');
+      await _waitForSave(tester);
+      expect(await saved(), '- [ ] x\n- [ ] y\n- [ ] a\n- [ ] b');
+    });
+
+    testWidgets('a screen reader tells the two Add items apart', (
+      tester,
+    ) async {
+      await openNote(tester, '- [ ] a');
+      expect(find.bySemanticsLabel('Add item at the top'), findsOneWidget);
+      expect(find.bySemanticsLabel('Add item'), findsOneWidget);
+    });
+
+    testWidgets('each checklist has its own top Add item', (tester) async {
+      await openNote(tester, '- [ ] a\n\nText\n\n- [ ] b');
+      expect(find.text('Add item'), findsNWidgets(4));
+      await tester.tap(find.text('Add item').at(2));
+      await tester.pumpAndSettle();
+      await tester.enterText(item(), ' x');
+      await _waitForSave(tester);
+      expect(await saved(), '- [ ] a\n\nText\n\n- [ ] x\n- [ ] b');
+    });
+
+    testWidgets('+ Add item shows once, above the fold, on a list that is all '
         'ticked', (tester) async {
       await openNote(tester, '- [x] a');
+      expect(find.text('Add item'), findsOneWidget);
       expect(
         tester.getTopLeft(find.text('Add item')).dy,
         lessThan(tester.getTopLeft(find.text('✓ 1 checked')).dy),
@@ -1200,6 +1246,136 @@ void main() {
       }),
     );
 
+    testWidgets(
+      'an item looks the same shown and edited, wrapped or not',
+      (tester) async {
+        const long = 'a b c d e f g h i j k l m n o p q r s t u v w x y z';
+        await openNote(tester, '- [ ] milk\n- [ ] $long\n- [ ] eggs');
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+
+        /// Where each line of an item's text is, [skip] characters in.
+        List<Rect> lines(RenderBox box, int length, {int skip = 0}) {
+          final selection = TextSelection(
+            baseOffset: skip,
+            extentOffset: skip + length,
+          );
+          final boxes = switch (box) {
+            // Measured as a field does by itself.
+            final RenderParagraph p => p.getBoxesForSelection(
+              selection,
+              boxHeightStyle: EditableText.defaultSelectionHeightStyle,
+            ),
+            final RenderEditable e => e.getBoxesForSelection(selection),
+            _ => throw StateError('$box'),
+          };
+          return [
+            for (final b in boxes)
+              b.toRect().shift(box.localToGlobal(Offset.zero)),
+          ];
+        }
+
+        // A word more fits every 29 pixels, so at some of these widths one would fit
+        // only without the cursor.
+        for (var width = 400.0; width < 430; width++) {
+          tester.view.physicalSize = Size(width, 800);
+          await tester.pumpAndSettle();
+          for (final text in ['milk', long]) {
+            final shown = lines(
+              tester.renderObject(
+                find.descendant(
+                  of: find.text(text),
+                  matching: find.byType(RichText),
+                  matchRoot: true,
+                ),
+              ),
+              text.length,
+            );
+            final next = tester.getTopLeft(find.text('eggs')).dy;
+            await tapText(tester, text);
+            final editable = tester
+                .state<EditableTextState>(
+                  find.descendant(
+                    of: item(),
+                    matching: find.byType(EditableText),
+                  ),
+                )
+                .renderEditable;
+            // The cursor beside the guard is as tall as elsewhere.
+            final (first, second) = (
+              editable.getLocalRectForCaret(const TextPosition(offset: 1)),
+              editable.getLocalRectForCaret(const TextPosition(offset: 2)),
+            );
+            expect(first.top, closeTo(second.top, 0.5));
+            expect(first.height, closeTo(second.height, 0.5));
+            final edited = lines(
+              editable,
+              text.length,
+              skip: 1, // the guard
+            );
+            final reason = '"$text" at $width';
+            expect(edited, hasLength(shown.length), reason: reason);
+            for (final (i, line) in shown.indexed) {
+              expect(edited[i].left, closeTo(line.left, 0.25), reason: reason);
+              expect(
+                edited[i].right,
+                closeTo(line.right, 0.25),
+                reason: reason,
+              );
+              expect(edited[i].top, closeTo(line.top, 0.25), reason: reason);
+            }
+            expect(
+              tester.getTopLeft(find.text('eggs')).dy,
+              moreOrLessEquals(next),
+              reason: reason,
+            );
+            await tapText(tester, 'Done');
+          }
+        }
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.android,
+        TargetPlatform.macOS,
+      }),
+    );
+
+    testWidgets('a word being composed is underlined', (tester) async {
+      await openNote(tester, '- [ ] milk');
+      await tapText(tester, 'milk');
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: ' oat milk',
+          selection: TextSelection.collapsed(offset: 4),
+          composing: TextRange(start: 1, end: 4),
+        ),
+      );
+      await tester.pump();
+      final editable = tester
+          .state<EditableTextState>(
+            find.descendant(of: item(), matching: find.byType(EditableText)),
+          )
+          .renderEditable;
+      final underlined = <String>[];
+      editable.text!.visitChildren((span) {
+        if (span is TextSpan &&
+            span.style?.decoration == TextDecoration.underline) {
+          underlined.add(span.text!);
+        }
+        return true;
+      });
+      expect(underlined, ['oat']);
+      expect(editable.text!.toPlainText(), ' oat milk');
+    });
+
+    testWidgets('an empty item is as tall as the others', (tester) async {
+      await openNote(tester, '- [ ] milk');
+      await tapText(tester, 'milk');
+      final height = tester.getSize(item()).height;
+      await tapText(tester, 'Add item');
+      expect(field(tester), ' ');
+      expect(tester.getSize(item()).height, moreOrLessEquals(height));
+    });
+
     testWidgets('a hidden keyboard comes back for the next item', (
       tester,
     ) async {
@@ -1231,7 +1407,9 @@ void main() {
         tester,
         [for (var i = 0; i < 60; i++) '- [ ] item $i'].join('\n'),
       );
-      await tester.ensureVisible(find.text('Add item', skipOffstage: false));
+      await tester.ensureVisible(
+        find.text('Add item', skipOffstage: false).last,
+      );
       await tester.pumpAndSettle();
       await tapText(tester, 'Add item');
       for (var i = 0; i < 5; i++) {
@@ -1371,7 +1549,7 @@ void main() {
       for (final (next, expected) in [
         (handle('d'), '- [ ] b\n- [ ] a\n- [ ] c\n- [ ] d'),
         (find.byType(Checkbox).last, '- [ ] b\n- [ ] a\n- [ ] c\n- [x] d'),
-        (find.text('Add item'), '- [ ] b\n- [ ] a\n- [ ] c\n- [ ] d'),
+        (find.text('Add item').last, '- [ ] b\n- [ ] a\n- [ ] c\n- [ ] d'),
       ]) {
         await openNote(tester, '- [ ] a\n- [ ] b\n- [ ] c\n- [ ] d');
         final gesture = await lift(tester, handle('a'), 38);
@@ -1384,6 +1562,21 @@ void main() {
         await tester.pumpAndSettle();
         await tester.pumpWidget(const SizedBox());
       }
+    });
+
+    testWidgets('an item can be dragged after an edit has ended', (
+      tester,
+    ) async {
+      await openNote(tester, '- [ ] a\n- [ ] b\n- [ ] c');
+      await tester.tap(find.text('b'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+      final gesture = await lift(tester, handle('a'), 38);
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(await saved(), '- [ ] b\n- [ ] a\n- [ ] c');
     });
 
     testWidgets('a quick flick moves an item', (tester) async {

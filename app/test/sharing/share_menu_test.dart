@@ -211,7 +211,7 @@ void main() {
     );
     await open(t, Kind.note.path);
     await t.enterText(find.byKey(NoteScreen.titleFieldKey), 'Food');
-    await tap(t, find.text('Add item'));
+    await tap(t, find.text('Add item').last);
     // The field's first space is a guard, not part of the item.
     await t.enterText(find.byKey(NoteScreen.itemFieldKey), ' tea');
     await t.pump();
