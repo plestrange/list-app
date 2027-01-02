@@ -78,9 +78,16 @@ class ChecklistEditor extends ChangeNotifier {
     _begin(_settle(index)!);
   }
 
-  RenderEditable? get _editable => focus.context
-      ?.findAncestorStateOfType<EditableTextState>()
-      ?.renderEditable;
+  /// The field on screen, if there is one. Until the next field is built, the
+  /// focus still points at the last one, which may have gone.
+  EditableTextState? get _fieldState {
+    final context = focus.context;
+    return context == null || !context.mounted
+        ? null
+        : context.findAncestorStateOfType<EditableTextState>();
+  }
+
+  RenderEditable? get _editable => _fieldState?.renderEditable;
 
   /// Whether an arrow key would leave the item: the cursor is on its last line
   /// for [down], or else its first. Not while text is selected, or a word is
@@ -223,9 +230,7 @@ class ChecklistEditor extends ChangeNotifier {
   /// Hides the cursor's handle and the copy and paste menu, which can't follow
   /// an item being dragged.
   void hideHandles() {
-    // Once editing has ended, the focus still points at the field that has gone.
-    if (_editing == null) return;
-    focus.context?.findAncestorStateOfType<EditableTextState>()?.hideToolbar();
+    _fieldState?.hideToolbar();
   }
 
   /// Ends editing, removing the item if it's blank.
@@ -292,9 +297,7 @@ class ChecklistEditor extends ChangeNotifier {
   void _showKeyboard() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_editing == null) return;
-      focus.context
-          ?.findAncestorStateOfType<EditableTextState>()
-          ?.requestKeyboard();
+      _fieldState?.requestKeyboard();
     });
   }
 
