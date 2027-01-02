@@ -1579,6 +1579,44 @@ void main() {
       expect(await saved(), '- [ ] b\n- [ ] a\n- [ ] c');
     });
 
+    testWidgets('a drag can start just as another item is tapped, after an '
+        'edit has ended', (tester) async {
+      await openNote(tester, '- [ ] a\n- [ ] b\n- [ ] c');
+      await tester.tap(find.text('b'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+      final gesture = await tester.startGesture(tester.getCenter(handle('a')));
+      await tester.pump(const Duration(milliseconds: 50));
+      // All before the next frame, which puts the field in c's row.
+      await tester.tap(find.text('c'));
+      await gesture.moveBy(const Offset(0, 19));
+      expect(tester.takeException(), isNull);
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 30));
+        await gesture.moveBy(const Offset(0, 4));
+      }
+      await tester.pump(const Duration(milliseconds: 30));
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(await saved(), '- [ ] b\n- [ ] a\n- [ ] c');
+    });
+
+    testWidgets('an arrow key and then Done, before the next frame', (
+      tester,
+    ) async {
+      await openNote(tester, '- [ ] a\n- [ ] b');
+      await tester.tap(find.text('a'));
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(field(), findsNothing);
+      expect(await saved(), '- [ ] a\n- [ ] b');
+    });
+
     testWidgets('a quick flick moves an item', (tester) async {
       await openNote(tester, '- [ ] a\n- [ ] b\n- [ ] c');
       final gesture = await tester.startGesture(tester.getCenter(handle('a')));
