@@ -681,6 +681,14 @@ void main() {
       expect(await saved(), '- [ ] x\n- [ ] y\n- [ ] a\n- [ ] b');
     });
 
+    testWidgets('a screen reader tells the two Add items apart', (
+      tester,
+    ) async {
+      await openNote(tester, '- [ ] a');
+      expect(find.bySemanticsLabel('Add item at the top'), findsOneWidget);
+      expect(find.bySemanticsLabel('Add item'), findsOneWidget);
+    });
+
     testWidgets('each checklist has its own top Add item', (tester) async {
       await openNote(tester, '- [ ] a\n\nText\n\n- [ ] b');
       expect(find.text('Add item'), findsNWidgets(4));
@@ -1554,6 +1562,21 @@ void main() {
         await tester.pumpAndSettle();
         await tester.pumpWidget(const SizedBox());
       }
+    });
+
+    testWidgets('an item can be dragged after an edit has ended', (
+      tester,
+    ) async {
+      await openNote(tester, '- [ ] a\n- [ ] b\n- [ ] c');
+      await tester.tap(find.text('b'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+      final gesture = await lift(tester, handle('a'), 38);
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(await saved(), '- [ ] b\n- [ ] a\n- [ ] c');
     });
 
     testWidgets('a quick flick moves an item', (tester) async {
