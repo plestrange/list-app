@@ -262,8 +262,8 @@ class _ChecklistRunViewState extends State<ChecklistRunView> {
     );
   }
 
-  Widget _addItem(TextStyle? style) => InkWell(
-    onTap: () => widget.editor.add(widget.run.items.first.index),
+  Widget _addItem(TextStyle? style, {bool atTop = false}) => InkWell(
+    onTap: () => widget.editor.add(widget.run.items.first.index, atTop: atTop),
     child: Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Row(
@@ -273,7 +273,13 @@ class _ChecklistRunViewState extends State<ChecklistRunView> {
             child: Icon(Icons.add, color: style?.color, size: 20),
           ),
           const SizedBox(width: 4),
-          Expanded(child: Text('Add item', style: style)),
+          Expanded(
+            child: Text(
+              'Add item',
+              style: style,
+              semanticsLabel: atTop ? 'Add item at the top' : null,
+            ),
+          ),
         ],
       ),
     ),
@@ -356,6 +362,10 @@ class _ChecklistRunViewState extends State<ChecklistRunView> {
     );
     return SliverMainAxisGroup(
       slivers: [
+        // So that a long list needn't be scrolled to its end. With no open items
+        // the two would sit together.
+        if (!widget.readOnly && open.isNotEmpty)
+          SliverToBoxAdapter(child: _addItem(labelStyle, atTop: true)),
         if (widget.readOnly)
           SliverList.builder(itemCount: open.length, itemBuilder: openRow)
         else

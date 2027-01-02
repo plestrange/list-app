@@ -148,8 +148,9 @@ class ChecklistEditor extends ChangeNotifier {
     if (next != null) step(next, down: down);
   }
 
-  /// Adds a blank item to the checklist holding item [index], and edits it.
-  void add(int index) {
+  /// Adds a blank item to the end of the checklist holding item [index], or to
+  /// its top when [atTop], and edits it.
+  void add(int index, {bool atTop = false}) {
     var other = index;
     if (index == _editing && _isBlank) {
       // This line is about to go: name the checklist by another of its items.
@@ -160,7 +161,7 @@ class ChecklistEditor extends ChangeNotifier {
     }
     // Settling may change the note, so it comes before reading it.
     final settled = _settle(other)!;
-    final added = addItem(_read(), settled);
+    final added = addItem(_read(), settled, atTop: atTop);
     _overlay = added.body;
     _begin(added.index);
   }

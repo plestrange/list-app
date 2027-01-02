@@ -621,7 +621,9 @@ void main() {
     Future<String> saved() async =>
         (await _doc(_lastDb!, 'p1'))['body']! as String;
     Future<void> tapText(WidgetTester tester, String text) async {
-      await tester.tap(find.text(text));
+      final found = find.text(text);
+      // The one at the end, which every checklist has.
+      await tester.tap(text == 'Add item' ? found.last : found);
       await tester.pumpAndSettle();
     }
 
@@ -655,9 +657,44 @@ void main() {
       expect(_body, findsNothing);
     });
 
-    testWidgets('+ Add item shows above the fold on a list that is all '
+    testWidgets('the top Add item adds above the others, in the order typed', (
+      tester,
+    ) async {
+      await openNote(tester, '- [ ] a\n- [ ] b');
+      final add = find.text('Add item');
+      expect(add, findsNWidgets(2));
+      expect(
+        tester.getTopLeft(add.first).dy,
+        lessThan(tester.getTopLeft(find.text('a')).dy),
+      );
+      await tester.tap(add.first);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(item()).dy,
+        lessThan(tester.getTopLeft(find.text('a')).dy),
+      );
+      await tester.enterText(item(), ' x');
+      await enter(tester);
+      await tester.enterText(item(), ' y');
+      await tapText(tester, 'Done');
+      await _waitForSave(tester);
+      expect(await saved(), '- [ ] x\n- [ ] y\n- [ ] a\n- [ ] b');
+    });
+
+    testWidgets('each checklist has its own top Add item', (tester) async {
+      await openNote(tester, '- [ ] a\n\nText\n\n- [ ] b');
+      expect(find.text('Add item'), findsNWidgets(4));
+      await tester.tap(find.text('Add item').at(2));
+      await tester.pumpAndSettle();
+      await tester.enterText(item(), ' x');
+      await _waitForSave(tester);
+      expect(await saved(), '- [ ] a\n\nText\n\n- [ ] x\n- [ ] b');
+    });
+
+    testWidgets('+ Add item shows once, above the fold, on a list that is all '
         'ticked', (tester) async {
       await openNote(tester, '- [x] a');
+      expect(find.text('Add item'), findsOneWidget);
       expect(
         tester.getTopLeft(find.text('Add item')).dy,
         lessThan(tester.getTopLeft(find.text('✓ 1 checked')).dy),
@@ -1362,7 +1399,9 @@ void main() {
         tester,
         [for (var i = 0; i < 60; i++) '- [ ] item $i'].join('\n'),
       );
-      await tester.ensureVisible(find.text('Add item', skipOffstage: false));
+      await tester.ensureVisible(
+        find.text('Add item', skipOffstage: false).last,
+      );
       await tester.pumpAndSettle();
       await tapText(tester, 'Add item');
       for (var i = 0; i < 5; i++) {
@@ -1502,7 +1541,7 @@ void main() {
       for (final (next, expected) in [
         (handle('d'), '- [ ] b\n- [ ] a\n- [ ] c\n- [ ] d'),
         (find.byType(Checkbox).last, '- [ ] b\n- [ ] a\n- [ ] c\n- [x] d'),
-        (find.text('Add item'), '- [ ] b\n- [ ] a\n- [ ] c\n- [ ] d'),
+        (find.text('Add item').last, '- [ ] b\n- [ ] a\n- [ ] c\n- [ ] d'),
       ]) {
         await openNote(tester, '- [ ] a\n- [ ] b\n- [ ] c\n- [ ] d');
         final gesture = await lift(tester, handle('a'), 38);

@@ -221,6 +221,34 @@ void main() {
     expect(note.body, '- [ ] a');
   });
 
+  test('adding at the top, then Enter, keeps the order typed', () {
+    final note = _Note('- [ ] a\n- [ ] b');
+    note.editor.add(0, atTop: true);
+    expect(note.writes, isEmpty);
+    expect(note.editor.shown, '- [ ] \n- [ ] a\n- [ ] b');
+    expect(note.editor.editing, 0);
+    note.type('x');
+    note.editor.enter();
+    note.type('y');
+    expect(note.body, '- [ ] x\n- [ ] y\n- [ ] a\n- [ ] b');
+  });
+
+  test('adding at the top and at the end keeps one blank item', () {
+    final note = _Note('- [ ] a');
+    note.editor.add(0, atTop: true);
+    note.editor.add(0, atTop: true);
+    expect(note.editor.shown, '- [ ] \n- [ ] a');
+    expect(note.editor.editing, 0);
+    note.editor.add(0);
+    expect(note.editor.shown, '- [ ] a\n- [ ] ');
+    expect(note.editor.editing, 1);
+    note.editor.add(0, atTop: true);
+    expect(note.editor.shown, '- [ ] \n- [ ] a');
+    note.editor.finish();
+    expect(note.body, '- [ ] a');
+    expect(note.writes, isEmpty);
+  });
+
   test('pasting lines makes items', () {
     final note = _Note('- [ ] a');
     note.editor.add(0);

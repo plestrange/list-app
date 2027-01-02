@@ -27,6 +27,22 @@ void main() {
     ));
   });
 
+  test('addItem at the top goes above everything, at the top level', () {
+    expect(addItem('Text\n\n- [x] a\n  - [ ] b\n- [ ] c', 1, atTop: true), (
+      body: 'Text\n\n- [ ] \n- [x] a\n  - [ ] b\n- [ ] c',
+      index: 0,
+    ));
+    // The second checklist's own top, with its marker.
+    expect(addItem('- [ ] a\n\nText\n\n* [ ] b', 1, atTop: true), (
+      body: '- [ ] a\n\nText\n\n* [ ] \n* [ ] b',
+      index: 1,
+    ));
+    expect(addItem('- [ ] a\r\n- [ ] b', 1, atTop: true), (
+      body: '- [ ] \r\n- [ ] a\r\n- [ ] b',
+      index: 0,
+    ));
+  });
+
   test('splitItem', () {
     expect(splitItem('- [ ] ab\n- [ ] c', 0, 'a', 'b'), (
       body: '- [ ] a\n- [ ] b\n- [ ] c',
@@ -145,6 +161,7 @@ void main() {
         }
 
         check('add', addItem(body, i).body, 1);
+        check('add at the top', addItem(body, i, atTop: true).body, 1);
         check('split', splitItem(body, i, task.text, '').body, 1);
         check('indent', indentItem(body, i)?.body, 0);
         check('outdent', outdentItem(body, i)?.body, 0);

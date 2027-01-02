@@ -56,9 +56,15 @@ String setItemText(String body, int index, String text) {
   return lines.join('\n');
 }
 
-/// Adds a blank item at the end of the checklist holding task [index].
-ItemEdit addItem(String body, int index) {
+/// Adds a blank item at the end of the checklist holding task [index], or above
+/// everything in it when [atTop].
+ItemEdit addItem(String body, int index, {bool atTop = false}) {
   final list = _Lines.of(body, index)!;
+  if (atTop) {
+    final added = list.lines.first.blankLike(0);
+    list.lines.insert(0, added);
+    return list.write(added);
+  }
   final last = list.lines.lastWhere((line) => line.depth == 0);
   final added = last.blankLike(0);
   list.lines.add(added);

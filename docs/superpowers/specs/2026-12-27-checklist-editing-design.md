@@ -36,6 +36,7 @@ The rest was proposed to the owner in outline. Details marked *(my call)* were f
 ## The design
 
 ```
++ Add item
 ☐ Sand the top                ⠿
    ☐ 220 grit▌                ⠿
 ☐ Buy finish                  ⠿
@@ -57,6 +58,7 @@ Numbered, quoted and mixed lists, and items with continuation lines, look and ed
 ### Adding and editing
 
 - **+ Add item** sits after the open items, above the fold, even when everything is ticked. It adds a top-level item at the end of the checklist and focuses it.
+- **A second + Add item at the top** (owner, 2027-01-02) saves scrolling to the end of a long list. It adds above everything else, and Enter carries on below, so items stay in the order typed. Each checklist in a note has its own. It's hidden when there are no open items, where the two would sit together. Considered instead: a top button that adds at the end, which would jump there; and a button in the app bar, which couldn't say which checklist it means.
 - **Tapping an item's text** edits it in place, showing that one line's own Markdown (`**bold**`, links). Tapping a link still opens it. Tapping the box only ticks.
 - **Enter** at the end starts a new item below at the same level. In the middle, it splits the item. On an item with open sub-items, the new item becomes its first sub-item, so the sub-items keep their parent *(my call)*.
 - **Enter on an empty item** moves it out a level; at the top level it finishes editing.
