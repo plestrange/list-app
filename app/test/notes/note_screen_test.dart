@@ -1294,6 +1294,34 @@ void main() {
       }),
     );
 
+    testWidgets('a word being composed is underlined', (tester) async {
+      await openNote(tester, '- [ ] milk');
+      await tapText(tester, 'milk');
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: ' oat milk',
+          selection: TextSelection.collapsed(offset: 4),
+          composing: TextRange(start: 1, end: 4),
+        ),
+      );
+      await tester.pump();
+      final editable = tester
+          .state<EditableTextState>(
+            find.descendant(of: item(), matching: find.byType(EditableText)),
+          )
+          .renderEditable;
+      final underlined = <String>[];
+      editable.text!.visitChildren((span) {
+        if (span is TextSpan &&
+            span.style?.decoration == TextDecoration.underline) {
+          underlined.add(span.text!);
+        }
+        return true;
+      });
+      expect(underlined, ['oat']);
+      expect(editable.text!.toPlainText(), ' oat milk');
+    });
+
     testWidgets('an empty item is as tall as the others', (tester) async {
       await openNote(tester, '- [ ] milk');
       await tapText(tester, 'milk');
