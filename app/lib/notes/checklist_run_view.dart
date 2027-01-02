@@ -88,6 +88,14 @@ class _ChecklistRunViewState extends State<ChecklistRunView> {
   /// The width of a row's box and the gap after it.
   static const _boxWidth = 32.0;
 
+  /// Around an item's text, the same shown and edited, so that it stays put.
+  static const _textPadding = EdgeInsets.fromLTRB(4, 6, 0, 6);
+
+  /// What a field keeps free at the end of its lines for the cursor: its width, and
+  /// Flutter's gap of 1. Kept free when shown too, or the text could wrap elsewhere.
+  static const _cursorWidth = 2.0;
+  static const _cursorRoom = _cursorWidth + 1;
+
   Widget _row(int at, TextStyle? style, {Key? key, Widget? handle}) {
     final item = widget.run.items[at];
     return Padding(
@@ -113,7 +121,7 @@ class _ChecklistRunViewState extends State<ChecklistRunView> {
                         ? null
                         : () => widget.editor.edit(item.index),
                     child: Padding(
-                      padding: const EdgeInsets.only(left: 4, top: 6),
+                      padding: _textPadding.copyWith(right: _cursorRoom),
                       child: widget.markdownBuilder(item.text, style),
                     ),
                   ),
@@ -204,8 +212,7 @@ class _ChecklistRunViewState extends State<ChecklistRunView> {
         : KeyEventResult.handled;
   }
 
-  /// The item being edited. The guard space at its start stands in for the
-  /// gap after the box.
+  /// The item being edited.
   Widget _field(TextStyle? style) {
     final editor = widget.editor;
     return CallbackShortcuts(
@@ -231,6 +238,7 @@ class _ChecklistRunViewState extends State<ChecklistRunView> {
             controller: editor.field,
             focusNode: editor.focus,
             style: style,
+            cursorWidth: _cursorWidth,
             // Wraps, but Enter is an action rather than a new line.
             maxLines: null,
             // The web's input for plain text is one line, which joins pasted lines.
@@ -245,7 +253,7 @@ class _ChecklistRunViewState extends State<ChecklistRunView> {
               isCollapsed: true,
               // Laptops use a tighter density, which would shift the text up.
               visualDensity: VisualDensity.standard,
-              contentPadding: EdgeInsets.symmetric(vertical: 6),
+              contentPadding: _textPadding,
               border: InputBorder.none,
             ),
           ),

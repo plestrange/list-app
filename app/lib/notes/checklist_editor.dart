@@ -32,7 +32,7 @@ class ChecklistEditor extends ChangeNotifier {
   /// keyboards may say nothing when Backspace is pressed in an empty field, but
   /// they do delete the guard. A space, so the first letter is still
   /// capitalised.
-  final field = TextEditingController();
+  final TextEditingController field = _GuardedText();
   final focus = FocusNode();
 
   /// Keeps one field as it moves between rows, so the keyboard stays up.
@@ -477,5 +477,48 @@ class ChecklistEditor extends ChangeNotifier {
     }
     final above = removed.index;
     above == null ? _stop() : _begin(above);
+  }
+}
+
+/// Draws the guard without any width: as wide as a space, it would push only the
+/// first line of an item in, and not as far as where the item is shown.
+class _GuardedText extends TextEditingController {
+  static const _hidden = TextStyle(fontSize: 0.01, letterSpacing: 0);
+
+  @override
+  TextSpan buildTextSpan({
+    required BuildContext context,
+    TextStyle? style,
+    required bool withComposing,
+  }) {
+    const guard = ChecklistEditor._guard;
+    if (!text.startsWith(guard)) {
+      return super.buildTextSpan(
+        context: context,
+        style: style,
+        withComposing: withComposing,
+      );
+    }
+    final composing = value.composing;
+    // As the plain controller does: the word being composed is underlined.
+    final underlined =
+        withComposing &&
+        value.isComposingRangeValid &&
+        composing.start >= guard.length;
+    return TextSpan(
+      style: style,
+      children: [
+        const TextSpan(text: guard, style: _hidden),
+        if (underlined) ...[
+          TextSpan(text: text.substring(guard.length, composing.start)),
+          TextSpan(
+            text: composing.textInside(text),
+            style: const TextStyle(decoration: TextDecoration.underline),
+          ),
+          TextSpan(text: composing.textAfter(text)),
+        ] else
+          TextSpan(text: text.substring(guard.length)),
+      ],
+    );
   }
 }

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart' show RenderEditable, RenderParagraph;
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
@@ -1199,6 +1200,108 @@ void main() {
         TargetPlatform.macOS,
       }),
     );
+
+    testWidgets(
+      'an item looks the same shown and edited, wrapped or not',
+      (tester) async {
+        const long = 'a b c d e f g h i j k l m n o p q r s t u v w x y z';
+        await openNote(tester, '- [ ] milk\n- [ ] $long\n- [ ] eggs');
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+
+        /// Where each line of an item's text is, [skip] characters in.
+        List<Rect> lines(RenderBox box, int length, {int skip = 0}) {
+          final selection = TextSelection(
+            baseOffset: skip,
+            extentOffset: skip + length,
+          );
+          final boxes = switch (box) {
+            // Measured as a field does by itself.
+            final RenderParagraph p => p.getBoxesForSelection(
+              selection,
+              boxHeightStyle: EditableText.defaultSelectionHeightStyle,
+            ),
+            final RenderEditable e => e.getBoxesForSelection(selection),
+            _ => throw StateError('$box'),
+          };
+          return [
+            for (final b in boxes)
+              b.toRect().shift(box.localToGlobal(Offset.zero)),
+          ];
+        }
+
+        // A word more fits every 29 pixels, so at some of these widths one would fit
+        // only without the cursor.
+        for (var width = 400.0; width < 430; width++) {
+          tester.view.physicalSize = Size(width, 800);
+          await tester.pumpAndSettle();
+          for (final text in ['milk', long]) {
+            final shown = lines(
+              tester.renderObject(
+                find.descendant(
+                  of: find.text(text),
+                  matching: find.byType(RichText),
+                  matchRoot: true,
+                ),
+              ),
+              text.length,
+            );
+            final next = tester.getTopLeft(find.text('eggs')).dy;
+            await tapText(tester, text);
+            final editable = tester
+                .state<EditableTextState>(
+                  find.descendant(
+                    of: item(),
+                    matching: find.byType(EditableText),
+                  ),
+                )
+                .renderEditable;
+            // The cursor beside the guard is as tall as elsewhere.
+            final (first, second) = (
+              editable.getLocalRectForCaret(const TextPosition(offset: 1)),
+              editable.getLocalRectForCaret(const TextPosition(offset: 2)),
+            );
+            expect(first.top, closeTo(second.top, 0.5));
+            expect(first.height, closeTo(second.height, 0.5));
+            final edited = lines(
+              editable,
+              text.length,
+              skip: 1, // the guard
+            );
+            final reason = '"$text" at $width';
+            expect(edited, hasLength(shown.length), reason: reason);
+            for (final (i, line) in shown.indexed) {
+              expect(edited[i].left, closeTo(line.left, 0.25), reason: reason);
+              expect(
+                edited[i].right,
+                closeTo(line.right, 0.25),
+                reason: reason,
+              );
+              expect(edited[i].top, closeTo(line.top, 0.25), reason: reason);
+            }
+            expect(
+              tester.getTopLeft(find.text('eggs')).dy,
+              moreOrLessEquals(next),
+              reason: reason,
+            );
+            await tapText(tester, 'Done');
+          }
+        }
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.android,
+        TargetPlatform.macOS,
+      }),
+    );
+
+    testWidgets('an empty item is as tall as the others', (tester) async {
+      await openNote(tester, '- [ ] milk');
+      await tapText(tester, 'milk');
+      final height = tester.getSize(item()).height;
+      await tapText(tester, 'Add item');
+      expect(field(tester), ' ');
+      expect(tester.getSize(item()).height, moreOrLessEquals(height));
+    });
 
     testWidgets('a hidden keyboard comes back for the next item', (
       tester,
